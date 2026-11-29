@@ -1,10 +1,14 @@
 package io.github.itech_mm.apiro.ui.scenario;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -12,6 +16,7 @@ import java.util.concurrent.Executors;
 import io.github.itech_framework.api_client.utils.CancelToken;
 import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_mm.apiro.model.BranchRule;
+import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.EdgeCondition;
 import io.github.itech_mm.apiro.model.Environment;
@@ -22,6 +27,9 @@ import io.github.itech_mm.apiro.model.RunRecord;
 import io.github.itech_mm.apiro.model.RunStep;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.service.scenario.CsvData;
+import io.github.itech_mm.apiro.service.scenario.DatasetListener;
+import io.github.itech_mm.apiro.service.scenario.DatasetResult;
 import io.github.itech_mm.apiro.service.scenario.RunLog;
 import io.github.itech_mm.apiro.service.scenario.RunRecords;
 import io.github.itech_mm.apiro.service.scenario.RunStore;
@@ -63,6 +71,8 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
+import javafx.util.StringConverter;
 
 public final class ScenarioPane extends BorderPane {
 
@@ -84,12 +94,36 @@ public final class ScenarioPane extends BorderPane {
     private static final String STOP = "Stop";
     private static final String CONTINUE = "Continue";
 
+    private static final class IterationView {
+
+        final int rowNumber;
+        final Map<String, String> rowData;
+        final Map<String, StepResult> results = new HashMap<>();
+        final Map<String, List<StepResult>> passes = new HashMap<>();
+        final Map<String, StepResult.State> states = new HashMap<>();
+        final Map<String, Integer> edgeCounts = new HashMap<>();
+        ScenarioResult.State state;
+        long millis;
+
+        IterationView(int rowNumber, Map<String, String> rowData) {
+            this.rowNumber = rowNumber;
+            this.rowData = rowData == null ? Map.of() : Map.copyOf(rowData);
+        }
+    }
+
     private static final class RunView {
 
         final Map<String, StepResult> results = new HashMap<>();
+        final Map<String, List<StepResult>> passes = new HashMap<>();
         final Map<String, StepResult.State> states = new HashMap<>();
+        final Map<String, Integer> edgeCounts = new HashMap<>();
         final Map<String, RunStep> recorded = new HashMap<>();
         final StringBuilder log = new StringBuilder();
+        final List<IterationView> iterations = new ArrayList<>();
+        boolean datasetMode;
+        int totalRows;
+        int selectedIteration = -1;
+        boolean pinnedIteration;
         CancelToken token;
         boolean running;
         String summary = "";
@@ -106,6 +140,15 @@ public final class ScenarioPane extends BorderPane {
     private final Label summary = new Label();
     private final ComboBox<String> policy = new ComboBox<>(FXCollections.observableArrayList(STOP, CONTINUE));
     private final MenuButton addStep = new MenuButton("Add step");
+    private final Button dataButton = new Button("Data");
+    private final HBox iterationBar = new HBox(8);
+    private final Label iterationStatus = new Label();
+    private final Button prevIterationButton = new Button("◀");
+    private final ComboBox<Integer> iterationSelector = new ComboBox<>();
+    private final Button nextIterationButton = new Button("▶");
+    private DatasetConfig cachedDatasetConfig;
+    private List<String> cachedDatasetColumns = List.of();
+    private boolean syncingIteration;
     private final Map<String, List<RunRecord>> saved = new HashMap<>();
     private final HistoryPane historyPane = new HistoryPane(this::openRun);
     private final Button clearHistoryButton = new Button("Clear history");
@@ -239,7 +282,10 @@ public final class ScenarioPane extends BorderPane {
         redoButton.setTooltip(new Tooltip("Redo (Ctrl+Y)"));
         undoButton.setOnAction(event -> undo());
         redoButton.setOnAction(event -> redo());
-        HBox bar = new HBox(8, title, summary, spacer, policyLabel, policy, undoButton, redoButton, addStep, run, stop);
+        dataButton.getStyleClass().add("scenario-data");
+        dataButton.setOnAction(event -> openDatasetDialog());
+        HBox bar = new HBox(8, title, summary, spacer, policyLabel, policy, undoButton, redoButton, dataButton, addStep,
+                run, stop);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(10, 12, 10, 12));
         bar.getStyleClass().add("scenario-bar");
@@ -289,9 +335,45 @@ public final class ScenarioPane extends BorderPane {
         diagramTab.setContent(new StackPane(diagram, stepFloat));
         Tab listTab = tab("List");
         listTab.setContent(list);
+        iterationStatus.getStyleClass().add("dataset-bar-status");
+        prevIterationButton.getStyleClass().addAll("icon-button", "icon-button-sm");
+        nextIterationButton.getStyleClass().addAll("icon-button", "icon-button-sm");
+        iterationSelector.getStyleClass().add("bar-combo");
+        iterationSelector.setMaxWidth(360);
+        iterationSelector.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(Integer idx) {
+                return formatIterationLabel(idx);
+            }
+
+            @Override
+            public Integer fromString(String string) {
+                return null;
+            }
+        });
+        prevIterationButton.setOnAction(event -> selectIterationDelta(-1));
+        nextIterationButton.setOnAction(event -> selectIterationDelta(1));
+        iterationSelector.valueProperty().addListener((obs, oldV, newV) -> {
+            if (!syncingIteration && newV != null) {
+                selectIterationIndex(newV, true);
+            }
+        });
+        Region iterSpacer = new Region();
+        HBox.setHgrow(iterSpacer, Priority.ALWAYS);
+        iterationBar.getChildren().addAll(iterationStatus, iterSpacer, prevIterationButton, iterationSelector,
+                nextIterationButton);
+        iterationBar.setAlignment(Pos.CENTER_LEFT);
+        iterationBar.setPadding(new Insets(6, 12, 6, 12));
+        iterationBar.getStyleClass().add("dataset-bar");
+        iterationBar.setVisible(false);
+        iterationBar.setManaged(false);
+
         TabPane views = tabs(diagramTab, listTab);
         views.setMinWidth(0);
-        horizontal = new SplitPane(views);
+        VBox viewsContainer = new VBox(iterationBar, views);
+        viewsContainer.setMinWidth(0);
+        VBox.setVgrow(views, Priority.ALWAYS);
+        horizontal = new SplitPane(viewsContainer);
         horizontal.getStyleClass().add("main-split");
         views.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
             diagramShown = newValue == diagramTab;
@@ -425,10 +507,69 @@ public final class ScenarioPane extends BorderPane {
 
     private VariableUsage.Result usage() {
         try {
-            return VariableUsage.analyze(host.project(), host.environmentId(), current);
+            return VariableUsage.analyze(host.project(), host.environmentId(), current, datasetColumns(current));
         } catch (RuntimeException e) {
             return VariableUsage.Result.EMPTY;
         }
+    }
+
+    private List<String> datasetColumns(ScenarioItem scenario) {
+        if (scenario == null || scenario.dataset() == null || !scenario.dataset().isConfigured()) {
+            return List.of();
+        }
+        DatasetConfig cfg = scenario.dataset();
+        if (Objects.equals(cachedDatasetConfig, cfg)) {
+            return cachedDatasetColumns;
+        }
+        List<String> cols = List.of();
+        try {
+            Path path = Path.of(cfg.filePath());
+            if (Files.isRegularFile(path)) {
+                cols = CsvData.read(path, new DatasetConfig(cfg.filePath(), cfg.delimiter(),
+                        cfg.hasHeader(), 0, 0, cfg.stopOnFailure())).columns();
+            }
+        } catch (IOException | RuntimeException ignored) {
+            cols = List.of();
+        }
+        cachedDatasetConfig = cfg;
+        cachedDatasetColumns = cols;
+        return cols;
+    }
+
+    private void openDatasetDialog() {
+        if (current == null) {
+            return;
+        }
+        RunView view = viewOf(current);
+        if (view != null && view.running) {
+            return;
+        }
+        DatasetDialog.show(getScene() == null ? null : getScene().getWindow(), current.dataset(), nextConfig -> {
+            cachedDatasetConfig = null;
+            cachedDatasetColumns = List.of();
+            commit(ScenarioEdit.withDataset(current, nextConfig), true);
+            refreshDataButton();
+        });
+    }
+
+    private void refreshDataButton() {
+        if (current == null || current.dataset() == null || !current.dataset().isConfigured()) {
+            dataButton.setText("Data");
+            dataButton.getStyleClass().remove("configured");
+            dataButton.setTooltip(new Tooltip("Attach a CSV dataset to run this scenario once per row"));
+            return;
+        }
+        DatasetConfig cfg = current.dataset();
+        String fileName = Path.of(cfg.filePath()).getFileName() == null
+                ? cfg.filePath()
+                : Path.of(cfg.filePath()).getFileName().toString();
+        dataButton.setText("Data (" + fileName + ")");
+        if (!dataButton.getStyleClass().contains("configured")) {
+            dataButton.getStyleClass().add("configured");
+        }
+        List<String> cols = datasetColumns(current);
+        String colText = cols.isEmpty() ? "File not found or empty" : "Columns: " + String.join(", ", cols);
+        dataButton.setTooltip(new Tooltip(cfg.filePath() + "\n" + colText));
     }
 
     public void show(ScenarioItem scenario) {
@@ -442,6 +583,8 @@ public final class ScenarioPane extends BorderPane {
         if (!same) {
             selectedEdgeId = null;
             shownScenario = null;
+            cachedDatasetConfig = null;
+            cachedDatasetColumns = List.of();
         }
         current = scenario;
         restoreLastRun();
@@ -458,6 +601,8 @@ public final class ScenarioPane extends BorderPane {
         syncing = false;
         inspectSelected();
         diagram.show(scenario, selectedId(), selectedEdgeId, !same, usage());
+        refreshDataButton();
+        refreshIterationBar();
         refreshRunState();
         refreshLog();
         if (!same) {
@@ -486,6 +631,7 @@ public final class ScenarioPane extends BorderPane {
         syncing = false;
         diagram.show(current, selectedId(), selectedEdgeId, false, usage());
         host.save(next);
+        refreshDataButton();
         refreshRunState();
     }
 
@@ -505,29 +651,44 @@ public final class ScenarioPane extends BorderPane {
     }
 
     private boolean canBranch(String fromStepId, String toStepId) {
-        if (current == null || fromStepId == null || toStepId == null || fromStepId.equals(toStepId)) {
+        return current != null && fromStepId != null && toStepId != null;
+    }
+
+    private boolean isLoopTarget(String fromStepId, String toStepId) {
+        if (current == null || fromStepId == null || toStepId == null) {
             return false;
         }
+        if (fromStepId.equals(toStepId)) {
+            return true;
+        }
         ScenarioItem materialized = ScenarioEdit.withMaterializedEdges(current);
-        return !ScenarioGraph.bestEffortAncestors(materialized, fromStepId).contains(toStepId);
+        return ScenarioGraph.bestEffortAncestors(materialized, fromStepId).contains(toStepId);
     }
 
     private void addBranch(String fromStepId, String toStepId) {
         if (!canBranch(fromStepId, toStepId)) {
             return;
         }
+        boolean loop = isLoopTarget(fromStepId, toStepId);
         ScenarioItem next = ScenarioEdit.withMaterializedEdges(current);
         List<Edge> outgoing = outgoingEdges(next, fromStepId);
         Edge created;
         if (outgoing.isEmpty()) {
-            created = Edge.of(fromStepId, toStepId, EdgeCondition.ALWAYS, "");
+            created = loop
+                    ? Edge.loop(fromStepId, toStepId, EdgeCondition.ALWAYS, "", Edge.DEFAULT_LOOP_ITERATIONS, 0)
+                    : Edge.of(fromStepId, toStepId, EdgeCondition.ALWAYS, "");
             next = ScenarioEdit.withEdge(next, created);
         } else if (outgoing.size() == 1 && outgoing.get(0).condition().isUnconditional()) {
             Edge existing = outgoing.get(0);
             next = ScenarioEdit.withEdge(next,
-                    new Edge(existing.id(), existing.from(), existing.to(), EdgeCondition.ELSE, existing.label()));
-            created = Edge.of(fromStepId, toStepId,
-                    EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200")), "");
+                    new Edge(existing.id(), existing.from(), existing.to(), EdgeCondition.ELSE, existing.label(),
+                            existing.maxIterations(), existing.delayMillis()));
+            EdgeCondition defaultCond = loop
+                    ? EdgeCondition.all(BranchRule.stepFailed())
+                    : EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200"));
+            created = loop
+                    ? Edge.loop(fromStepId, toStepId, defaultCond, "", Edge.DEFAULT_LOOP_ITERATIONS, 0)
+                    : Edge.of(fromStepId, toStepId, defaultCond, "");
             next = ScenarioEdit.withEdge(next, created);
             next = ScenarioEdit.withMovedEdge(next, fromStepId, created.id(), 0);
         } else {
@@ -538,14 +699,20 @@ public final class ScenarioPane extends BorderPane {
                     break;
                 }
             }
-            if (elseIndex < 0) {
+            if (elseIndex < 0 && !loop) {
                 created = Edge.of(fromStepId, toStepId, EdgeCondition.ELSE, "");
                 next = ScenarioEdit.withEdge(next, created);
             } else {
-                created = Edge.of(fromStepId, toStepId,
-                        EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200")), "");
+                EdgeCondition defaultCond = loop
+                        ? EdgeCondition.all(BranchRule.stepFailed())
+                        : EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200"));
+                created = loop
+                        ? Edge.loop(fromStepId, toStepId, defaultCond, "", Edge.DEFAULT_LOOP_ITERATIONS, 0)
+                        : Edge.of(fromStepId, toStepId, defaultCond, "");
                 next = ScenarioEdit.withEdge(next, created);
-                next = ScenarioEdit.withMovedEdge(next, fromStepId, created.id(), elseIndex);
+                if (elseIndex >= 0) {
+                    next = ScenarioEdit.withMovedEdge(next, fromStepId, created.id(), elseIndex);
+                }
             }
         }
         selectedEdgeId = created.id();
@@ -575,7 +742,8 @@ public final class ScenarioPane extends BorderPane {
             if (remaining.size() == 1 && remaining.get(0).condition().isElse() && remaining.get(0).label().isBlank()) {
                 Edge only = remaining.get(0);
                 next = ScenarioEdit.withEdge(next,
-                        new Edge(only.id(), only.from(), only.to(), EdgeCondition.ALWAYS, ""));
+                        new Edge(only.id(), only.from(), only.to(), EdgeCondition.ALWAYS, "",
+                                only.maxIterations(), only.delayMillis()));
             }
         }
         if (edgeId.equals(selectedEdgeId)) {
@@ -691,7 +859,10 @@ public final class ScenarioPane extends BorderPane {
                 return;
             }
             try {
-                VariableScope.update(ScenarioScope.afterStep(project, host.environmentId(), current, from));
+                List<String> cols = datasetColumns(current);
+                List<String> dsVars = cols.isEmpty() ? List.of() : CsvData.variableNames(cols);
+                VariableScope.update(ScenarioScope.afterStep(project, host.environmentId(), current, from, cols),
+                        dsVars);
             } catch (RuntimeException error) {
                 VariableScope.update(null);
             }
@@ -703,7 +874,10 @@ public final class ScenarioPane extends BorderPane {
             return;
         }
         try {
-            VariableScope.update(ScenarioScope.forStep(project, host.environmentId(), current, selected));
+            List<String> cols = datasetColumns(current);
+            List<String> dsVars = cols.isEmpty() ? List.of() : CsvData.variableNames(cols);
+            VariableScope.update(ScenarioScope.forStep(project, host.environmentId(), current, selected, cols),
+                    dsVars);
         } catch (RuntimeException error) {
             VariableScope.update(null);
         }
@@ -773,7 +947,7 @@ public final class ScenarioPane extends BorderPane {
             return;
         }
         inspector.show(selected, requestLabel(selected), request(selected.requestId()).orElse(null),
-                inspectedResult(selected.id()), current, usage());
+                passesOf(selected.id()), inspectedResult(selected.id()), current, usage());
         shownScenario = current;
     }
 
@@ -897,7 +1071,7 @@ public final class ScenarioPane extends BorderPane {
 
     private static TabPane tabs(Tab... items) {
         TabPane pane = new TabPane(items);
-        pane.getStyleClass().add("request-tabs");
+        pane.getStyleClass().addAll("request-tabs", "scenario-subtabs");
         pane.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         return pane;
     }
@@ -910,7 +1084,7 @@ public final class ScenarioPane extends BorderPane {
         clearHistoryButton.setOnAction(event -> clearHistory());
         clearHistoryButton.setVisible(false);
         StackPane.setAlignment(clearHistoryButton, Pos.TOP_RIGHT);
-        StackPane.setMargin(clearHistoryButton, new Insets(2, 8, 0, 0));
+        StackPane.setMargin(clearHistoryButton, new Insets(0, 8, 0, 0));
         logPanel = new StackPane(logTabs, clearHistoryButton);
         logPanel.setMinHeight(110);
         logTabs.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
@@ -950,9 +1124,50 @@ public final class ScenarioPane extends BorderPane {
         return scenario == null ? null : runs.get(scenario.id());
     }
 
+    private IterationView activeIteration(RunView view) {
+        if (view == null || !view.datasetMode || view.selectedIteration < 0
+                || view.selectedIteration >= view.iterations.size()) {
+            return null;
+        }
+        return view.iterations.get(view.selectedIteration);
+    }
+
     private StepResult resultOf(String stepId) {
         RunView view = viewOf(current);
-        return view == null ? null : view.results.get(stepId);
+        if (view == null) {
+            return null;
+        }
+        IterationView iter = activeIteration(view);
+        return iter != null ? iter.results.get(stepId) : view.results.get(stepId);
+    }
+
+    private List<StepResult> passesOf(String stepId) {
+        RunView view = viewOf(current);
+        if (view == null) {
+            return List.of();
+        }
+        IterationView iter = activeIteration(view);
+        List<StepResult> list = iter != null ? iter.passes.get(stepId) : view.passes.get(stepId);
+        return list == null ? List.of() : List.copyOf(list);
+    }
+
+    private StepResult.State stateOf(String stepId) {
+        RunView view = viewOf(current);
+        if (view == null) {
+            return null;
+        }
+        IterationView iter = activeIteration(view);
+        return iter != null ? iter.states.get(stepId) : view.states.get(stepId);
+    }
+
+    private int edgeCountOf(String edgeId) {
+        RunView view = viewOf(current);
+        if (view == null || edgeId == null || edgeId.isBlank()) {
+            return 0;
+        }
+        IterationView iter = activeIteration(view);
+        Map<String, Integer> map = iter != null ? iter.edgeCounts : view.edgeCounts;
+        return map.getOrDefault(edgeId, 0);
     }
 
     private StepCell.Support support() {
@@ -964,8 +1179,7 @@ public final class ScenarioPane extends BorderPane {
 
             @Override
             public StepResult.State state(String stepId) {
-                RunView view = viewOf(current);
-                return view == null ? null : view.states.get(stepId);
+                return stateOf(stepId);
             }
 
             @Override
@@ -1073,6 +1287,21 @@ public final class ScenarioPane extends BorderPane {
             public boolean canBranch(String fromStepId, String toStepId) {
                 return ScenarioPane.this.canBranch(fromStepId, toStepId);
             }
+
+            @Override
+            public boolean isLoopTarget(String fromStepId, String toStepId) {
+                return ScenarioPane.this.isLoopTarget(fromStepId, toStepId);
+            }
+
+            @Override
+            public int passCount(String stepId) {
+                return passesOf(stepId).size();
+            }
+
+            @Override
+            public int edgeTakenCount(String edgeId) {
+                return edgeCountOf(edgeId);
+            }
         };
     }
 
@@ -1087,8 +1316,15 @@ public final class ScenarioPane extends BorderPane {
         showLog(true);
         logTabs.getSelectionModel().select(logTab);
         view.results.clear();
+        view.passes.clear();
         view.states.clear();
+        view.edgeCounts.clear();
         view.recorded.clear();
+        view.iterations.clear();
+        view.selectedIteration = -1;
+        view.pinnedIteration = false;
+        view.datasetMode = current.dataset() != null && current.dataset().isConfigured();
+        view.totalRows = 0;
         view.log.setLength(0);
         view.summary = "";
         view.running = true;
@@ -1104,9 +1340,39 @@ public final class ScenarioPane extends BorderPane {
                 : project.findEnvironment(environment).map(Environment::name).orElse("");
         Map<String, String> labels = stepLabels(scenario);
         refreshRunState();
+        refreshIterationBar();
         refreshLog();
         list.refresh();
         diagram.refresh();
+        if (scenario.dataset() != null && scenario.dataset().isConfigured()) {
+            DatasetConfig cfg = scenario.dataset();
+            pool.execute(() -> {
+                try {
+                    CsvData.Table table = CsvData.read(Path.of(cfg.filePath()),
+                            new DatasetConfig(cfg.filePath(), cfg.delimiter(), cfg.hasHeader(),
+                                    0, 0, cfg.stopOnFailure()));
+                    if (table.rows().isEmpty()) {
+                        Platform.runLater(() -> {
+                            view.running = false;
+                            view.summary = "CSV dataset has no rows to run";
+                            view.log.append(view.summary).append('\n');
+                            update(scenario);
+                        });
+                        return;
+                    }
+                    new ScenarioRunner(sender).runDataset(project, environment, scenario, table, token,
+                            datasetListener(scenario, view, store, startedAt, environmentName, labels));
+                } catch (IOException | RuntimeException error) {
+                    Platform.runLater(() -> {
+                        view.running = false;
+                        view.summary = "Dataset run failed: " + error.getMessage();
+                        view.log.append(view.summary).append('\n');
+                        update(scenario);
+                    });
+                }
+            });
+            return;
+        }
         pool.execute(() -> {
             try {
                 new ScenarioRunner(sender).run(project, environment, scenario, token,
@@ -1122,10 +1388,115 @@ public final class ScenarioPane extends BorderPane {
         });
     }
 
+    private DatasetListener datasetListener(ScenarioItem scenario, RunView view, RunStore store, long startedAt,
+                                            String environmentName, Map<String, String> labels) {
+        return new DatasetListener() {
+            @Override
+            public void onDatasetStarted(int totalRows) {
+                Platform.runLater(() -> {
+                    view.datasetMode = true;
+                    view.totalRows = totalRows;
+                    view.log.append("Running dataset (").append(totalRows).append(" rows)...\n");
+                    update(scenario);
+                });
+            }
+
+            @Override
+            public void onIterationStarted(int rowNumber, int totalRows, Map<String, String> rowData) {
+                Platform.runLater(() -> {
+                    IterationView iter = new IterationView(rowNumber, rowData);
+                    view.iterations.add(iter);
+                    if (!view.pinnedIteration || view.selectedIteration < 0) {
+                        view.selectedIteration = view.iterations.size() - 1;
+                    }
+                    view.log.append("\n=== Row ").append(rowNumber).append("/").append(totalRows);
+                    String preview = previewRowData(rowData);
+                    if (!preview.isEmpty()) {
+                        view.log.append("  (").append(preview).append(")");
+                    }
+                    view.log.append(" ===\n");
+                    update(scenario);
+                });
+            }
+
+            @Override
+            public ScenarioListener iterationListener(int rowNumber, int totalRows, Map<String, String> rowData) {
+                return new ScenarioListener() {
+                    @Override
+                    public void onStarted(List<Step> steps) {
+                        Platform.runLater(() -> {
+                            IterationView iter = findIteration(view, rowNumber);
+                            if (iter != null) {
+                                steps.forEach(step -> iter.states.put(step.id(), StepResult.State.PENDING));
+                                update(scenario);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onStepStarted(Step step) {
+                        Platform.runLater(() -> {
+                            IterationView iter = findIteration(view, rowNumber);
+                            if (iter != null) {
+                                iter.states.put(step.id(), StepResult.State.RUNNING);
+                                update(scenario);
+                                followRunningStep(scenario, step, iter);
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onStepFinished(StepResult result) {
+                        Platform.runLater(() -> {
+                            IterationView iter = findIteration(view, rowNumber);
+                            String id = result.step().id();
+                            if (iter != null) {
+                                recordStepResult(iter.results, iter.passes, iter.states, iter.edgeCounts, result);
+                            }
+                            RunLog.stepLines(result, labels.getOrDefault(id, RunLog.label(result.step())))
+                                    .forEach(line -> view.log.append(line).append('\n'));
+                            update(scenario);
+                        });
+                    }
+
+                    @Override
+                    public void onFinished(ScenarioResult result) {
+                        Platform.runLater(() -> {
+                            IterationView iter = findIteration(view, rowNumber);
+                            if (iter != null) {
+                                iter.state = result.state();
+                                iter.millis = result.millis();
+                            }
+                            view.log.append(RunLog.summary(result)).append('\n');
+                            update(scenario);
+                        });
+                    }
+                };
+            }
+
+            @Override
+            public void onDatasetFinished(DatasetResult result) {
+                String logSnapshot = buildDatasetLogText(result, labels);
+                List<RunRecord> persisted = persistDataset(store, scenario, environmentName, startedAt, result, labels,
+                        logSnapshot);
+                Platform.runLater(() -> {
+                    if (persisted != null) {
+                        saved.put(scenario.id(), persisted);
+                        if (current != null && current.id().equals(scenario.id())) {
+                            refreshHistory();
+                        }
+                    }
+                    view.running = false;
+                    view.summary = RunLog.datasetSummary(result);
+                    view.log.append('\n').append(view.summary).append('\n');
+                    update(scenario);
+                });
+            }
+        };
+    }
+
     private ScenarioListener listener(ScenarioItem scenario, RunView view, RunStore store, long startedAt,
                                       String environmentName, Map<String, String> labels) {
-        Map<String, Step> byId = new HashMap<>();
-        scenario.steps().forEach(step -> byId.put(step.id(), step));
         return new ScenarioListener() {
             @Override
             public void onStarted(List<Step> steps) {
@@ -1140,6 +1511,7 @@ public final class ScenarioPane extends BorderPane {
                 Platform.runLater(() -> {
                     view.states.put(step.id(), StepResult.State.RUNNING);
                     update(scenario);
+                    followRunningStep(scenario, step, null);
                 });
             }
 
@@ -1147,8 +1519,7 @@ public final class ScenarioPane extends BorderPane {
             public void onStepFinished(StepResult result) {
                 Platform.runLater(() -> {
                     String id = result.step().id();
-                    view.results.put(id, result);
-                    view.states.put(id, result.state());
+                    recordStepResult(view.results, view.passes, view.states, view.edgeCounts, result);
                     RunLog.stepLines(result, labels.getOrDefault(id, RunLog.label(result.step())))
                             .forEach(line -> view.log.append(line).append('\n'));
                     update(scenario);
@@ -1174,17 +1545,199 @@ public final class ScenarioPane extends BorderPane {
         };
     }
 
+    private static void recordStepResult(Map<String, StepResult> results, Map<String, List<StepResult>> passes,
+                                         Map<String, StepResult.State> states, Map<String, Integer> edgeCounts,
+                                         StepResult result) {
+        String id = result.step().id();
+        results.put(id, result);
+        states.put(id, result.state());
+        if (result.state() != StepResult.State.SKIPPED) {
+            passes.computeIfAbsent(id, k -> new ArrayList<>()).add(result);
+        }
+        if (result.branch() != null && result.branch().taken() && !result.branch().edgeId().isBlank()) {
+            edgeCounts.merge(result.branch().edgeId(), 1, Integer::sum);
+        }
+    }
+
+    private static IterationView findIteration(RunView view, int rowNumber) {
+        for (int i = view.iterations.size() - 1; i >= 0; i--) {
+            if (view.iterations.get(i).rowNumber == rowNumber) {
+                return view.iterations.get(i);
+            }
+        }
+        return null;
+    }
+
+    private static List<RunRecord> persistDataset(RunStore store, ScenarioItem scenario, String environmentName,
+                                                  long startedAt, DatasetResult result, Map<String, String> labels,
+                                                  String fullLog) {
+        try {
+            List<RunStep> steps = new ArrayList<>();
+            if (!result.iterations().isEmpty()) {
+                ScenarioResult last = result.iterations().get(result.iterations().size() - 1).result();
+                if (last != null) {
+                    for (StepResult step : last.steps()) {
+                        steps.add(new RunStep(step.step().id(), labels.getOrDefault(step.step().id(),
+                                RunLog.label(step.step())), step.state().name(), step.status(), step.millis(),
+                                step.message(), StepSummary.describe(step)));
+                    }
+                }
+            }
+            RunRecord record = new RunRecord(String.valueOf(startedAt), startedAt, scenario.name(), environmentName,
+                    result.state().name(), RunLog.datasetSummary(result), result.millis(), steps, fullLog);
+            return store.add(scenario.id(), record);
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    private static String buildDatasetLogText(DatasetResult result, Map<String, String> labels) {
+        StringBuilder sb = new StringBuilder();
+        int total = result.iterations().size();
+        for (DatasetResult.IterationResult iter : result.iterations()) {
+            sb.append("=== Row ").append(iter.rowNumber()).append("/").append(total);
+            String preview = previewRowData(iter.rowData());
+            if (!preview.isEmpty()) {
+                sb.append("  (").append(preview).append(")");
+            }
+            sb.append(" ===\n");
+            if (iter.result() != null) {
+                for (StepResult step : iter.result().steps()) {
+                    RunLog.stepLines(step, labels.getOrDefault(step.step().id(), RunLog.label(step.step())))
+                            .forEach(line -> sb.append(line).append('\n'));
+                }
+                sb.append(RunLog.summary(iter.result())).append('\n');
+            }
+            sb.append('\n');
+        }
+        sb.append(RunLog.datasetSummary(result)).append('\n');
+        return sb.toString();
+    }
+
+    private static String previewRowData(Map<String, String> rowData) {
+        if (rowData == null || rowData.isEmpty()) {
+            return "";
+        }
+        List<String> parts = new ArrayList<>();
+        for (Map.Entry<String, String> entry : rowData.entrySet()) {
+            if (parts.size() >= 3) {
+                break;
+            }
+            String val = entry.getValue() == null ? "" : entry.getValue();
+            if (val.length() > 24) {
+                val = val.substring(0, 23) + "…";
+            }
+            parts.add(entry.getKey() + "=" + val);
+        }
+        return String.join(", ", parts);
+    }
+
+    private void selectIterationDelta(int delta) {
+        RunView view = viewOf(current);
+        if (view == null || view.iterations.isEmpty()) {
+            return;
+        }
+        selectIterationIndex(view.selectedIteration + delta, true);
+    }
+
+    private void selectIterationIndex(int index, boolean pin) {
+        RunView view = viewOf(current);
+        if (view == null || view.iterations.isEmpty()) {
+            return;
+        }
+        int clamped = Math.max(0, Math.min(index, view.iterations.size() - 1));
+        view.selectedIteration = clamped;
+        if (pin) {
+            view.pinnedIteration = true;
+        }
+        update(current);
+    }
+
+    private void refreshIterationBar() {
+        RunView view = viewOf(current);
+        boolean show = view != null && view.datasetMode;
+        iterationBar.setVisible(show);
+        iterationBar.setManaged(show);
+        if (!show) {
+            return;
+        }
+        long passed = view.iterations.stream()
+                .filter(it -> it.state == ScenarioResult.State.PASSED)
+                .count();
+        long finished = view.iterations.stream().filter(it -> it.state != null).count();
+        String statusText;
+        if (view.running) {
+            statusText = "CSV Run: " + finished + "/" + Math.max(view.totalRows, view.iterations.size())
+                    + " rows (" + passed + " passed)";
+        } else {
+            statusText = "CSV Run: " + passed + "/" + view.iterations.size() + " passed";
+        }
+        iterationStatus.setText(statusText);
+
+        syncingIteration = true;
+        List<Integer> indices = new ArrayList<>(view.iterations.size());
+        for (int i = 0; i < view.iterations.size(); i++) {
+            indices.add(i);
+        }
+        iterationSelector.setItems(FXCollections.observableArrayList(indices));
+        if (view.selectedIteration >= 0 && view.selectedIteration < view.iterations.size()) {
+            iterationSelector.setValue(view.selectedIteration);
+        } else {
+            iterationSelector.setValue(null);
+        }
+        syncingIteration = false;
+        prevIterationButton.setDisable(view.selectedIteration <= 0);
+        nextIterationButton.setDisable(view.selectedIteration < 0
+                || view.selectedIteration >= view.iterations.size() - 1);
+    }
+
+    private String formatIterationLabel(Integer idx) {
+        RunView view = viewOf(current);
+        if (view == null || idx == null || idx < 0 || idx >= view.iterations.size()) {
+            return "";
+        }
+        IterationView iter = view.iterations.get(idx);
+        String preview = previewRowData(iter.rowData);
+        String stateText = iter.state == null ? "running..." : iter.state.name().toLowerCase();
+        String dur = iter.millis > 0 ? " (" + iter.millis + " ms)" : "";
+        return "Row " + iter.rowNumber + (preview.isEmpty() ? "" : ": " + preview) + " — " + stateText + dur;
+    }
+
+    private void followRunningStep(ScenarioItem scenario, Step step, IterationView iter) {
+        if (current == null || !current.id().equals(scenario.id()) || step == null || !diagram.isFollowSelected()) {
+            return;
+        }
+        if (iter != null) {
+            RunView view = viewOf(scenario);
+            if (view == null || view.selectedIteration < 0 || view.selectedIteration >= view.iterations.size()
+                    || view.iterations.get(view.selectedIteration) != iter) {
+                return;
+            }
+        }
+        if (diagramShown) {
+            diagram.scrollToStep(step.id());
+            return;
+        }
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).id().equals(step.id())) {
+                list.scrollTo(i);
+                break;
+            }
+        }
+    }
+
     private void update(ScenarioItem scenario) {
         if (current == null || !current.id().equals(scenario.id())) {
             return;
         }
+        refreshIterationBar();
         list.refresh();
         diagram.refresh();
         refreshRunState();
         refreshLog();
         Step selected = list.getSelectionModel().getSelectedItem();
         if (selected != null && selectedEdgeId == null) {
-            inspector.showResult(inspectedResult(selected.id()));
+            inspector.showResults(passesOf(selected.id()), inspectedResult(selected.id()));
         }
     }
 
@@ -1192,6 +1745,7 @@ public final class ScenarioPane extends BorderPane {
         RunView view = viewOf(current);
         boolean running = view != null && view.running;
         run.setDisable(current == null || running || items.isEmpty());
+        dataButton.setDisable(current == null || running);
         clearHistoryButton.setDisable(current == null || running);
         stop.setDisable(!running);
         diagram.syncRun(!run.isDisable(), !stop.isDisable());

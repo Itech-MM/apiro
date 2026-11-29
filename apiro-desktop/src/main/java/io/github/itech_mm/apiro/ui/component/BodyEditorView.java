@@ -17,6 +17,7 @@ import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
+import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableStyler;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.ReadOnlyStringWrapper;
@@ -64,6 +65,7 @@ public class BodyEditorView {
     private FxProvider<KeyValueTableView> formTables;
 
     private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
+    private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
 
     private final ToggleGroup group = new ToggleGroup();
     private final Map<BodyType, ToggleButton> chips = new EnumMap<>(BodyType.class);
@@ -166,6 +168,7 @@ public class BodyEditorView {
         editor.setCompletionProvider(COMPLETION);
         editor.setCompletionAutoOpen(true);
         editor.setCompletionMinChars(1);
+        editor.setDiagnosticsProvider(DIAGNOSTICS);
     }
 
     private void show(Node node, boolean visible) {

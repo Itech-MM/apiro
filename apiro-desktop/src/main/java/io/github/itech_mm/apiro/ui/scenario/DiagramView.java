@@ -25,6 +25,8 @@ import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
+import javafx.beans.property.DoubleProperty;
+import javafx.beans.property.SimpleDoubleProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
@@ -118,6 +120,9 @@ final class DiagramView extends StackPane {
     private final List<Link> links = new ArrayList<>();
     private final List<double[]> dataLabelBounds = new ArrayList<>();
     private final Set<String> cycleEdgeIds = new HashSet<>();
+    private final Set<String> boundedLoopEdgeIds = new HashSet<>();
+    private double wireStartSceneX;
+    private double wireStartSceneY;
     private final Label empty = new Label("Add steps to see them here");
     private final Label validationBanner = new Label();
     private final Label zoomLabel = new Label("100%");
@@ -125,6 +130,7 @@ final class DiagramView extends StackPane {
     private final Button runButton = tool("▶ Run");
     private final Button stopButton = tool("■ Stop");
     private final ToggleButton logButton = new ToggleButton("Logs");
+    private final ToggleButton followButton = new ToggleButton("Follow");
     private ScenarioItem scenario;
     private List<Step> steps = List.of();
     private boolean graphMode;
@@ -141,6 +147,7 @@ final class DiagramView extends StackPane {
     }
 
     private static final String GRID_KEY = "diagramGrid";
+    private static final String FOLLOW_KEY = "diagramFollowStep";
     private static final double GRID_SIZE = 20;
     private static final Color GRID_DOT = Color.rgb(128, 128, 128, 0.42);
     private static final Color GRID_LINE = Color.rgb(128, 128, 128, 0.16);
@@ -153,6 +160,8 @@ final class DiagramView extends StackPane {
     private double panY = MARGIN;
     private double dragX;
     private double dragY;
+    private double rightInset;
+    private Timeline panAnimation;
     private boolean fitPending = true;
     private int cols = 4;
 
@@ -232,13 +241,22 @@ final class DiagramView extends StackPane {
         runButton.getStyleClass().add("run");
         stopButton.getStyleClass().add("stop");
         logButton.getStyleClass().add("diagram-tool");
+        followButton.getStyleClass().add("diagram-tool");
         runButton.setTooltip(new Tooltip("Run the scenario"));
         stopButton.setTooltip(new Tooltip("Stop the run"));
         logButton.setTooltip(new Tooltip("Show or hide the run log"));
+        followButton.setTooltip(new Tooltip("Automatically scroll to the running step"));
+        followButton.setSelected(loadFollowMode());
         runButton.setOnAction(event -> actions.run());
         stopButton.setOnAction(event -> actions.stop());
         logButton.setOnAction(event -> actions.log(logButton.isSelected()));
-        HBox runTools = new HBox(4, runButton, stopButton, logButton);
+        followButton.setOnAction(event -> {
+            saveFollowMode();
+            if (followButton.isSelected()) {
+                scrollToCurrentRunning();
+            }
+        });
+        HBox runTools = new HBox(4, runButton, stopButton, logButton, followButton);
         runTools.setAlignment(Pos.CENTER);
         runTools.getStyleClass().add("diagram-tools");
         runTools.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
@@ -297,6 +315,7 @@ final class DiagramView extends StackPane {
             event.consume();
         });
         viewport.setOnMousePressed(event -> {
+            stopPanAnimation();
             requestFocus();
             dragX = event.getX();
             dragY = event.getY();
@@ -342,6 +361,7 @@ final class DiagramView extends StackPane {
         nodes.clear();
         links.clear();
         cycleEdgeIds.clear();
+        boundedLoopEdgeIds.clear();
 
         ScenarioGraph.Plan plan = nextScenario == null || steps.isEmpty() ? null : ScenarioGraph.plan(nextScenario);
         graphMode = nextScenario != null && !nextScenario.edges().isEmpty()
@@ -355,6 +375,13 @@ final class DiagramView extends StackPane {
             validationBanner.setVisible(true);
             validationBanner.setManaged(true);
         } else {
+            if (plan != null && nextScenario != null) {
+                for (Edge edge : nextScenario.edges()) {
+                    if (plan.isLoopEdge(edge)) {
+                        boundedLoopEdgeIds.add(ScenarioGraph.edgeKey(edge));
+                    }
+                }
+            }
             List<String> warnings = nextScenario == null ? List.of() : ScenarioGraph.warnings(nextScenario);
             validationBanner.setText(warnings.isEmpty() ? "" : "Warning: " + String.join(" | ", warnings));
             validationBanner.setVisible(!warnings.isEmpty());
@@ -429,6 +456,9 @@ final class DiagramView extends StackPane {
                                  Map<String, Integer> state, Set<String> cycleEdges) {
         state.put(nodeId, 1);
         for (Edge edge : outgoing.getOrDefault(nodeId, List.of())) {
+            if (edge.isLoopConfigured()) {
+                continue;
+            }
             int targetState = state.getOrDefault(edge.to(), 0);
             if (edge.from().equals(edge.to()) || targetState == 1) {
                 cycleEdges.add(edge.id());
@@ -569,7 +599,34 @@ final class DiagramView extends StackPane {
     }
 
     void setRightInset(double inset) {
+        this.rightInset = Math.max(0, inset);
         StackPane.setMargin(zoomTools, new Insets(10, 10 + inset, 10, 10));
+    }
+
+    boolean isFollowSelected() {
+        return followButton.isSelected();
+    }
+
+    void scrollToStep(String stepId) {
+        if (!followButton.isSelected() || stepId == null) {
+            return;
+        }
+        StepNode node = nodes.get(stepId);
+        if (node == null) {
+            return;
+        }
+        DiagramLayout.panIntoView(node.getLayoutX(), node.getLayoutY(), NODE_WIDTH, NODE_HEIGHT,
+                panX, panY, zoom, viewport.getWidth(), viewport.getHeight(), rightInset)
+                .ifPresent(target -> animatePan(target.x(), target.y()));
+    }
+
+    private void scrollToCurrentRunning() {
+        for (StepNode node : nodes.values()) {
+            if (support.state(node.step.id()) == StepResult.State.RUNNING) {
+                scrollToStep(node.step.id());
+                return;
+            }
+        }
     }
 
     void syncRun(boolean runEnabled, boolean stopEnabled) {
@@ -705,6 +762,7 @@ final class DiagramView extends StackPane {
     }
 
     private void fit(double floor) {
+        stopPanAnimation();
         double width = viewport.getWidth();
         double height = viewport.getHeight();
         if (steps.isEmpty() || width <= 0 || height <= 0) {
@@ -760,6 +818,7 @@ final class DiagramView extends StackPane {
     }
 
     private void zoomAt(double px, double py, double factor) {
+        stopPanAnimation();
         double next = clamp(zoom * factor);
         double ratio = next / zoom;
         panX = px - (px - panX) * ratio;
@@ -781,6 +840,51 @@ final class DiagramView extends StackPane {
             Preferences.userNodeForPackage(DiagramView.class).put(GRID_KEY, gridMode.name());
         } catch (RuntimeException error) {
             // the choice just is not remembered
+        }
+    }
+
+    private static boolean loadFollowMode() {
+        try {
+            return Preferences.userNodeForPackage(DiagramView.class).getBoolean(FOLLOW_KEY, true);
+        } catch (RuntimeException error) {
+            return true;
+        }
+    }
+
+    private void saveFollowMode() {
+        try {
+            Preferences.userNodeForPackage(DiagramView.class).putBoolean(FOLLOW_KEY, followButton.isSelected());
+        } catch (RuntimeException error) {
+        }
+    }
+
+    private void animatePan(double targetPanX, double targetPanY) {
+        stopPanAnimation();
+        double startX = panX;
+        double startY = panY;
+        if (Math.abs(targetPanX - startX) < 1 && Math.abs(targetPanY - startY) < 1) {
+            panX = targetPanX;
+            panY = targetPanY;
+            apply();
+            return;
+        }
+        DoubleProperty progress = new SimpleDoubleProperty(0);
+        progress.addListener((obs, oldValue, newValue) -> {
+            double t = newValue.doubleValue();
+            panX = startX + (targetPanX - startX) * t;
+            panY = startY + (targetPanY - startY) * t;
+            apply();
+        });
+        panAnimation = new Timeline(
+                new KeyFrame(Duration.ZERO, new KeyValue(progress, 0)),
+                new KeyFrame(Duration.millis(220), new KeyValue(progress, 1, Interpolator.EASE_OUT)));
+        panAnimation.play();
+    }
+
+    private void stopPanAnimation() {
+        if (panAnimation != null) {
+            panAnimation.stop();
+            panAnimation = null;
         }
     }
 
@@ -1077,17 +1181,23 @@ final class DiagramView extends StackPane {
             StepResult.State target = support.state(toId);
             String takenEdge = support.takenEdgeId(fromId);
             boolean cycleEdge = edge != null && cycleEdgeIds.contains(edge.id());
+            boolean boundedLoop = !cycleEdge && edge != null
+                    && (boundedLoopEdgeIds.contains(ScenarioGraph.edgeKey(edge)) || edge.isLoopConfigured());
+            int takenCount = edge != null && !edge.id().isBlank() ? support.edgeTakenCount(edge.id()) : 0;
             String kind = "idle";
             if (cycleEdge) {
                 kind = "failed";
             } else if (target == StepResult.State.RUNNING) {
-                boolean reached = source == StepResult.State.PASSED || source == StepResult.State.FAILED;
+                boolean reached = source == StepResult.State.PASSED || source == StepResult.State.FAILED
+                        || (boundedLoop && takenCount > 0);
                 boolean taken = edge == null || edge.id().isBlank() || takenEdge.isBlank()
-                        || edge.id().equals(takenEdge);
+                        || edge.id().equals(takenEdge) || (boundedLoop && takenCount > 0);
                 kind = reached && taken ? "active" : "dim";
-            } else if (edge != null && !edge.id().isBlank() && !takenEdge.isBlank()) {
+            } else if (edge != null && !edge.id().isBlank() && (!takenEdge.isBlank() || takenCount > 0)) {
                 if (edge.id().equals(takenEdge)) {
                     kind = target == StepResult.State.FAILED ? "failed" : "done";
+                } else if (boundedLoop && takenCount > 0) {
+                    kind = "done";
                 } else {
                     kind = "dim";
                 }
@@ -1110,6 +1220,11 @@ final class DiagramView extends StackPane {
             curve.getStyleClass().add("edge-" + kind);
             arrow.getStyleClass().add("edge-" + kind);
             badge.getStyleClass().add("edge-" + kind);
+            if (boundedLoop) {
+                curve.getStyleClass().add("edge-loop");
+                arrow.getStyleClass().add("edge-loop");
+                badge.getStyleClass().add("edge-loop");
+            }
             if (selected) {
                 curve.getStyleClass().add("edge-selected");
                 arrow.getStyleClass().add("edge-selected");
@@ -1123,30 +1238,48 @@ final class DiagramView extends StackPane {
                 curve.setStrokeDashOffset(0);
                 if (kind.equals("dim")) {
                     curve.getStrokeDashArray().setAll(3.0, 6.0);
-                } else if (cycleEdge || (edge != null && edge.condition().isElse())) {
+                } else if (cycleEdge || boundedLoop || (edge != null && edge.condition().isElse())) {
                     curve.getStrokeDashArray().setAll(6.0, 4.0);
                 } else {
                     curve.getStrokeDashArray().clear();
                 }
             }
 
-            boolean showLabel = edge != null && (!edge.displayLabel().isBlank() || outgoingCount > 1 || cycleEdge);
+            boolean showLabel = edge != null
+                    && (!edge.displayLabel().isBlank() || outgoingCount > 1 || cycleEdge || boundedLoop);
             badge.setVisible(showLabel);
             badge.setManaged(showLabel);
             if (showLabel) {
                 String raw = edge.displayLabel().isBlank() ? "always" : edge.displayLabel();
-                String prefix = (cycleEdge ? "loop • " : "") + (outgoingCount > 1 ? "#" + (priorityIndex + 1) + " " : "");
-                String full = prefix + raw;
-                String shown = full.length() > 26 ? full.substring(0, 25) + "…" : full;
+                String prefix = (cycleEdge ? "loop • " : boundedLoop ? "\u21BB " : "")
+                        + (outgoingCount > 1 ? "#" + (priorityIndex + 1) + " " : "");
+                String loopSuffix = "";
+                if (boundedLoop) {
+                    int max = Math.max(1, edge.maxIterations());
+                    loopSuffix = takenCount > 0 ? " [" + takenCount + "/" + max + "]" : " [max " + max + "]";
+                }
+                String full = prefix + raw + loopSuffix;
+                String shown = full.length() > 30 ? full.substring(0, 29) + "…" : full;
                 badge.setText(shown);
                 List<String> missingVars = edge.id().isBlank() ? List.of() : usage.unresolvedForEdge(edge.id());
                 if (cycleEdge) {
-                    badgeTip.setText(full + "\nForms a loop — right-click and choose Remove branch");
-                } else if (!missingVars.isEmpty()) {
-                    badge.getStyleClass().add("warn");
-                    badgeTip.setText(full + "\nUndefined variable(s): " + String.join(", ", missingVars));
+                    badgeTip.setText(full + "\nUncapped loop — set Max iterations or right-click to remove");
                 } else {
-                    badgeTip.setText(full);
+                    StringBuilder tipText = new StringBuilder(full);
+                    if (boundedLoop) {
+                        tipText.append("\nLoop limit: max ").append(Math.max(1, edge.maxIterations())).append(" iterations");
+                        if (edge.delayMillis() > 0) {
+                            tipText.append("  ·  Delay: ").append(edge.delayMillis()).append(" ms");
+                        }
+                        if (takenCount > 0) {
+                            tipText.append("\nTaken ").append(takenCount).append(takenCount == 1 ? " time" : " times");
+                        }
+                    }
+                    if (!missingVars.isEmpty()) {
+                        badge.getStyleClass().add("warn");
+                        tipText.append("\nUndefined variable(s): ").append(String.join(", ", missingVars));
+                    }
+                    badgeTip.setText(tipText.toString());
                 }
                 Tooltip.install(badge, badgeTip);
             }
@@ -1218,7 +1351,7 @@ final class DiagramView extends StackPane {
             portOut.getStyleClass().addAll("diagram-port", "diagram-port-out");
             portIn.setMouseTransparent(true);
             portOut.setMouseTransparent(false);
-            Tooltip.install(portOut, new Tooltip("Drag to a downstream step to add branch"));
+            Tooltip.install(portOut, new Tooltip("Drag to another step or drop back onto this step to add a branch or loop"));
             getChildren().addAll(card, portIn, portOut);
 
             pulse.setFromValue(1);
@@ -1240,14 +1373,15 @@ final class DiagramView extends StackPane {
                 branchTo.getItems().clear();
                 for (int i = 0; i < steps.size(); i++) {
                     Step target = steps.get(i);
-                    if (!target.id().equals(step.id())) {
-                        String title = target.name().isBlank() ? target.requestId() : target.name();
-                        boolean allowed = support.canBranch(step.id(), target.id());
-                        MenuItem item = new MenuItem((i + 1) + ". " + title + (allowed ? "" : " (loop)"));
-                        item.setDisable(!allowed);
-                        item.setOnAction(e -> support.addBranch(step.id(), target.id()));
-                        branchTo.getItems().add(item);
-                    }
+                    String title = target.name().isBlank() ? target.requestId() : target.name();
+                    boolean self = target.id().equals(step.id());
+                    boolean loop = self || support.isLoopTarget(step.id(), target.id());
+                    boolean allowed = support.canBranch(step.id(), target.id());
+                    String suffix = self ? " (self loop)" : loop ? " (loop)" : "";
+                    MenuItem item = new MenuItem((i + 1) + ". " + title + suffix);
+                    item.setDisable(!allowed);
+                    item.setOnAction(e -> support.addBranch(step.id(), target.id()));
+                    branchTo.getItems().add(item);
                 }
                 branchTo.setDisable(branchTo.getItems().isEmpty());
                 left.setVisible(!graphMode);
@@ -1330,6 +1464,8 @@ final class DiagramView extends StackPane {
                     return;
                 }
                 DiagramView.this.requestFocus();
+                wireStartSceneX = event.getSceneX();
+                wireStartSceneY = event.getSceneY();
                 Point2D start = portOutWorldCenter();
                 wirePreview.getStyleClass().remove("wire-invalid");
                 wirePreview.setStartX(start.getX());
@@ -1362,7 +1498,9 @@ final class DiagramView extends StackPane {
                 wirePreview.setControlX2(wx - handle);
                 wirePreview.setControlY2(wy);
 
-                StepNode candidate = nodeAtWorld(wx, wy, step.id());
+                boolean draggedOut = Math.hypot(event.getSceneX() - wireStartSceneX,
+                        event.getSceneY() - wireStartSceneY) > 14.0;
+                StepNode candidate = nodeAtWorld(wx, wy, draggedOut ? null : step.id());
                 boolean valid = candidate != null && support.canBranch(step.id(), candidate.step.id());
                 if (hoveredDropTarget != candidate || hoveredDropValid != valid) {
                     if (hoveredDropTarget != null) {
@@ -1516,10 +1654,15 @@ final class DiagramView extends StackPane {
                 pill.setOpacity(1);
             }
             long millis = support.millis(step.id());
-            time.setText(millis <= 0 ? "" : StepSummary.duration(millis));
+            int passes = support.passCount(step.id());
+            String dur = millis <= 0 ? "" : StepSummary.duration(millis);
+            String passPrefix = passes > 1 ? passes + "x" + (dur.isEmpty() ? "" : " · ") : "";
+            time.setText(passPrefix + dur);
             String address = request.isPresent() ? request.get().method().name() + " " + url.getText() : "";
             String detail = support.detail(step.id());
-            updateTip(detail.isEmpty() ? address.trim() : (address + "\n\n" + detail).trim());
+            String passNote = passes > 1 ? "Passes: " + passes + "\n" : "";
+            updateTip((detail.isEmpty() ? (address + (passNote.isEmpty() ? "" : "\n" + passNote))
+                    : (address + "\n\n" + passNote + detail)).trim());
             syncSelected();
         }
     }

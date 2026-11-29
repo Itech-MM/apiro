@@ -58,6 +58,12 @@ final class StepCell extends ListCell<Step> {
         void moveEdge(String fromStepId, String edgeId, int targetRelativeIndex);
 
         boolean canBranch(String fromStepId, String toStepId);
+
+        boolean isLoopTarget(String fromStepId, String toStepId);
+
+        int passCount(String stepId);
+
+        int edgeTakenCount(String edgeId);
     }
 
     private final Support support;
@@ -139,14 +145,15 @@ final class StepCell extends ListCell<Step> {
         List<Step> all = support.steps();
         for (int i = 0; i < all.size(); i++) {
             Step target = all.get(i);
-            if (!target.id().equals(current.id())) {
-                String title = target.name().isBlank() ? target.requestId() : target.name();
-                boolean allowed = support.canBranch(current.id(), target.id());
-                MenuItem item = new MenuItem((i + 1) + ". " + title + (allowed ? "" : " (loop)"));
-                item.setDisable(!allowed);
-                item.setOnAction(e -> support.addBranch(current.id(), target.id()));
-                branchMenu.getItems().add(item);
-            }
+            String title = target.name().isBlank() ? target.requestId() : target.name();
+            boolean self = target.id().equals(current.id());
+            boolean loop = self || support.isLoopTarget(current.id(), target.id());
+            boolean allowed = support.canBranch(current.id(), target.id());
+            String suffix = self ? " (self loop)" : loop ? " (loop)" : "";
+            MenuItem item = new MenuItem((i + 1) + ". " + title + suffix);
+            item.setDisable(!allowed);
+            item.setOnAction(e -> support.addBranch(current.id(), target.id()));
+            branchMenu.getItems().add(item);
         }
         branchMenu.setDisable(branchMenu.getItems().isEmpty());
     }
@@ -179,7 +186,10 @@ final class StepCell extends ListCell<Step> {
             dot.getStyleClass().add("state-" + state.name().toLowerCase());
         }
         long millis = support.millis(step.id());
-        time.setText(millis <= 0 ? "" : millis < 1000 ? millis + " ms" : String.format("%.1f s", millis / 1000.0));
+        int passes = support.passCount(step.id());
+        String duration = millis <= 0 ? "" : millis < 1000 ? millis + " ms" : String.format("%.1f s", millis / 1000.0);
+        String passPrefix = passes > 1 ? passes + "x" + (duration.isEmpty() ? "" : "  ") : "";
+        time.setText(passPrefix + duration);
         setContextMenu(menu);
         setGraphic(row);
     }

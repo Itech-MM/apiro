@@ -1,5 +1,7 @@
 package io.github.itech_mm.apiro.service.scenario;
 
+import io.github.itech_framework.api_client.utils.CancelToken;
+import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.EdgeCondition;
 import io.github.itech_mm.apiro.model.OnFailure;
@@ -7,13 +9,13 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
-import io.github.itech_framework.api_client.utils.CancelToken;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
-import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.RequestPreparer;
+import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,10 +30,11 @@ public final class ScenarioRunner {
         void sleep(long millis) throws InterruptedException;
     }
 
-    private record Route(Step next, StepResult.BranchDecision decision, boolean recovered) {
+    private record Route(Step next, StepResult.BranchDecision decision, boolean recovered, int delayMillis) {
     }
 
     private static final long SLICE_MILLIS = 50;
+    private static final int MAX_TOTAL_STEPS = 10000;
     private static final String AFTER_FAILURE = "Skipped after an earlier failure";
     private static final String BRANCH_NOT_TAKEN = "Branch not taken";
     private static final String CANCELLED = "Run cancelled";
@@ -49,15 +52,21 @@ public final class ScenarioRunner {
     }
 
     public ScenarioResult run(Project project, String environmentId, ScenarioItem scenario, CancelToken token) {
-        return run(project, environmentId, scenario, token, ScenarioListener.NONE);
+        return run(project, environmentId, scenario, List.of(), token, ScenarioListener.NONE);
     }
 
     public ScenarioResult run(Project project, String environmentId, ScenarioItem scenario, CancelToken token,
                               ScenarioListener listener) {
+        return run(project, environmentId, scenario, List.of(), token, listener);
+    }
+
+    public ScenarioResult run(Project project, String environmentId, ScenarioItem scenario,
+                              List<Variable> datasetRow, CancelToken token, ScenarioListener listener) {
         Objects.requireNonNull(project);
         Objects.requireNonNull(scenario);
         Objects.requireNonNull(token);
         Objects.requireNonNull(listener);
+        List<Variable> rowVars = datasetRow == null ? List.of() : List.copyOf(datasetRow);
         long started = System.nanoTime();
         ScenarioGraph.Plan plan = ScenarioGraph.plan(scenario);
         if (!plan.valid()) {
@@ -68,20 +77,30 @@ public final class ScenarioRunner {
         Map<String, String> extracted = new LinkedHashMap<>();
         List<StepResult> results = new ArrayList<>();
         Set<String> executed = new LinkedHashSet<>();
+        Map<String, Integer> edgeTraversals = new HashMap<>();
+        Map<String, Integer> stepPasses = new HashMap<>();
         String stopReason = null;
         Set<String> stopReachable = Set.of();
         boolean cancelled = false;
+        boolean safetyLimitHit = false;
         StepResult firstFailure = null;
         List<String> warnings = new ArrayList<>();
+        int totalExecuted = 0;
         Step current = plan.root();
-        while (current != null && executed.add(current.id())) {
+        while (current != null) {
+            if (totalExecuted >= MAX_TOTAL_STEPS) {
+                safetyLimitHit = true;
+                break;
+            }
+            totalExecuted++;
+            int pass = stepPasses.merge(current.id(), 1, Integer::sum);
+            executed.add(current.id());
             listener.onStepStarted(current);
-            StepResult raw = execute(project, environmentId, scenario, current, extracted, token);
-            Route route = selectRoute(project, environmentId, scenario, current, raw, plan, extracted);
-            StepResult result = route.decision() == null
-                    ? raw
-                    : new StepResult(raw.step(), raw.state(), raw.message(), raw.millis(), raw.exchange(),
-                            raw.extractions(), raw.assertions(), route.decision());
+            StepResult raw = execute(project, environmentId, scenario, current, extracted, rowVars, token)
+                    .withPass(pass);
+            Route route = selectRoute(project, environmentId, scenario, current, raw, plan, extracted, rowVars,
+                    edgeTraversals);
+            StepResult result = route.decision() == null ? raw : raw.withBranch(route.decision());
             results.add(result);
             listener.onStepFinished(result);
             if (route.decision() != null) {
@@ -91,8 +110,13 @@ public final class ScenarioRunner {
                             + route.decision().targetName());
                 }
                 if (!route.decision().taken()) {
-                    warnings.add("Warning: no branch condition matched after step " + RunLog.label(current)
-                            + ", the flow ended there");
+                    if (route.decision().reason().startsWith("loop limit reached")) {
+                        warnings.add("Note: step " + RunLog.label(current) + " stopped looping ("
+                                + route.decision().reason() + ")");
+                    } else {
+                        warnings.add("Warning: no branch condition matched after step " + RunLog.label(current)
+                                + ", the flow ended there");
+                    }
                 }
             }
             if (raw.state() == StepResult.State.CANCELLED) {
@@ -111,6 +135,12 @@ public final class ScenarioRunner {
                     break;
                 }
             }
+            if (route.next() != null && route.delayMillis() > 0 && !pause(route.delayMillis(), token)) {
+                cancelled = true;
+                stopReason = CANCELLED;
+                stopReachable = plan.reachableAfter(current.id());
+                break;
+            }
             current = route.next();
         }
         for (Step step : plan.steps()) {
@@ -123,61 +153,187 @@ public final class ScenarioRunner {
                 listener.onStepFinished(skipped);
             }
         }
-        ScenarioResult.State state = cancelled ? ScenarioResult.State.CANCELLED
-                : firstFailure != null ? ScenarioResult.State.FAILED : ScenarioResult.State.PASSED;
-        String message = cancelled ? CANCELLED
-                : firstFailure != null ? describe(firstFailure) : String.join("; ", warnings);
+        ScenarioResult.State state;
+        String message;
+        if (cancelled) {
+            state = ScenarioResult.State.CANCELLED;
+            message = CANCELLED;
+        } else if (safetyLimitHit) {
+            state = ScenarioResult.State.FAILED;
+            message = "Loop safety limit reached (" + MAX_TOTAL_STEPS + " step executions)";
+        } else if (firstFailure != null) {
+            state = ScenarioResult.State.FAILED;
+            message = describe(firstFailure);
+        } else {
+            state = ScenarioResult.State.PASSED;
+            message = String.join("; ", warnings);
+        }
         return finish(listener, new ScenarioResult(scenario.id(), state, message, results, elapsed(started)));
+    }
+
+    public DatasetResult runDataset(Project project, String environmentId, ScenarioItem scenario,
+                                    CsvData.Table table, CancelToken token, DatasetListener listener) {
+        Objects.requireNonNull(project);
+        Objects.requireNonNull(scenario);
+        Objects.requireNonNull(token);
+        Objects.requireNonNull(listener);
+        long started = System.nanoTime();
+        DatasetConfig config = scenario.dataset();
+        CsvData.Table selected = config == null ? table : CsvData.slice(table, config.startRow(), config.endRow());
+        if (selected == null || selected.isEmpty()) {
+            DatasetResult empty = new DatasetResult(scenario.id(), ScenarioResult.State.INVALID,
+                    "Dataset has no rows to run", List.of(), elapsed(started));
+            listener.onDatasetFinished(empty);
+            return empty;
+        }
+        List<Map<String, String>> rows = selected.rows();
+        int total = rows.size();
+        listener.onDatasetStarted(total);
+        List<DatasetResult.IterationResult> iterations = new ArrayList<>(total);
+        boolean cancelled = false;
+        boolean stopOnFailure = config != null && config.stopOnFailure();
+        String firstFailureMessage = "";
+        for (int i = 0; i < total; i++) {
+            if (token.isCancelled()) {
+                cancelled = true;
+                break;
+            }
+            int startOffset = config != null && config.startRow() > 0 ? config.startRow() : 1;
+            int rowNumber = startOffset + i;
+            Map<String, String> rowData = rows.get(i);
+            listener.onIterationStarted(rowNumber, total, rowData);
+            ScenarioListener rowListener = listener.iterationListener(rowNumber, total, rowData);
+            List<Variable> rowVars = CsvData.rowVariables(i, total, rowData);
+            ScenarioResult result = run(project, environmentId, scenario, rowVars, token,
+                    rowListener == null ? ScenarioListener.NONE : rowListener);
+            DatasetResult.IterationResult iteration = new DatasetResult.IterationResult(rowNumber, rowData, result);
+            iterations.add(iteration);
+            listener.onIterationFinished(iteration);
+            if (result.state() == ScenarioResult.State.CANCELLED || token.isCancelled()) {
+                cancelled = true;
+                break;
+            }
+            if ((result.state() == ScenarioResult.State.FAILED || result.state() == ScenarioResult.State.INVALID)
+                    && firstFailureMessage.isEmpty()) {
+                firstFailureMessage = "Row " + rowNumber + ": " + result.message();
+            }
+            if ((result.state() == ScenarioResult.State.FAILED || result.state() == ScenarioResult.State.INVALID)
+                    && stopOnFailure) {
+                break;
+            }
+        }
+        ScenarioResult.State finalState;
+        String message;
+        if (cancelled) {
+            finalState = ScenarioResult.State.CANCELLED;
+            message = CANCELLED;
+        } else if (!firstFailureMessage.isEmpty()) {
+            finalState = ScenarioResult.State.FAILED;
+            long failedCount = iterations.stream()
+                    .filter(it -> it.result().state() != ScenarioResult.State.PASSED).count();
+            message = failedCount + "/" + iterations.size() + " rows failed (" + firstFailureMessage + ")";
+        } else {
+            finalState = ScenarioResult.State.PASSED;
+            message = iterations.size() + "/" + iterations.size() + " rows passed";
+        }
+        DatasetResult datasetResult = new DatasetResult(scenario.id(), finalState, message, iterations,
+                elapsed(started));
+        listener.onDatasetFinished(datasetResult);
+        return datasetResult;
     }
 
     private static Route selectRoute(Project project, String environmentId, ScenarioItem scenario, Step current,
                                      StepResult stepResult, ScenarioGraph.Plan plan,
-                                     Map<String, String> extracted) {
+                                     Map<String, String> extracted, List<Variable> datasetRow,
+                                     Map<String, Integer> edgeTraversals) {
         if (stepResult.state() == StepResult.State.CANCELLED) {
-            return new Route(null, null, false);
+            return new Route(null, null, false, 0);
         }
         List<Edge> outgoing = plan.outgoingOf(current.id());
         if (outgoing.isEmpty()) {
-            return new Route(null, null, false);
+            return new Route(null, null, false, 0);
         }
         VariableResolver resolver = VariableResolver.forItem(project, environmentId, current.requestId(),
-                scenario.variables(), literal(extracted));
+                scenario.variables(), literalLayer(extracted, datasetRow));
+        int exhaustedMax = 0;
         if (stepResult.state() == StepResult.State.FAILED) {
             for (Edge edge : outgoing) {
                 if (BranchEvaluator.usesStepOutcome(edge.condition())
                         && BranchEvaluator.evaluate(edge.condition(), stepResult, resolver).matched()) {
-                    Step next = plan.byId().get(edge.to());
-                    return new Route(next, decision(current, edge, next, "recovered failure"), true);
+                    if (canTake(edge, plan, edgeTraversals)) {
+                        Step next = plan.byId().get(edge.to());
+                        return new Route(next, takeDecision(current, edge, next, "recovered failure",
+                                plan, edgeTraversals), true, loopDelay(edge, plan));
+                    }
+                    exhaustedMax = Math.max(exhaustedMax, edge.maxIterations());
                 }
             }
             if (policyOf(scenario, current) == OnFailure.STOP) {
-                return new Route(null, null, false);
+                return new Route(null, null, false, 0);
             }
         }
         if (outgoing.size() == 1 && outgoing.get(0).condition().isUnconditional()) {
             Edge edge = outgoing.get(0);
+            if (!canTake(edge, plan, edgeTraversals)) {
+                return new Route(null, new StepResult.BranchDecision(current.id(), "", "", "", "",
+                        "loop limit reached (" + edge.maxIterations() + "/" + edge.maxIterations() + ")"), false, 0);
+            }
             Step next = plan.byId().get(edge.to());
-            StepResult.BranchDecision info = edge.label().isBlank() ? null : decision(current, edge, next, "matched");
-            return new Route(next, info, false);
+            StepResult.BranchDecision info = edge.label().isBlank() && !plan.isLoopEdge(edge)
+                    ? null
+                    : takeDecision(current, edge, next, "matched", plan, edgeTraversals);
+            return new Route(next, info, false, loopDelay(edge, plan));
         }
         for (Edge edge : outgoing) {
             EdgeCondition.MatchMode mode = edge.condition().mode();
             if (mode == EdgeCondition.MatchMode.ALL || mode == EdgeCondition.MatchMode.ANY) {
                 BranchEvaluator.Evaluation evaluation = BranchEvaluator.evaluate(edge.condition(), stepResult, resolver);
                 if (evaluation.matched()) {
-                    Step next = plan.byId().get(edge.to());
-                    return new Route(next, decision(current, edge, next, evaluation.reason()), false);
+                    if (canTake(edge, plan, edgeTraversals)) {
+                        Step next = plan.byId().get(edge.to());
+                        return new Route(next, takeDecision(current, edge, next, evaluation.reason(),
+                                plan, edgeTraversals), false, loopDelay(edge, plan));
+                    }
+                    exhaustedMax = Math.max(exhaustedMax, edge.maxIterations());
                 }
             }
         }
         for (Edge edge : outgoing) {
             if (edge.condition().isElse()) {
-                Step next = plan.byId().get(edge.to());
-                return new Route(next, decision(current, edge, next, "else"), false);
+                if (canTake(edge, plan, edgeTraversals)) {
+                    Step next = plan.byId().get(edge.to());
+                    return new Route(next, takeDecision(current, edge, next, "else", plan, edgeTraversals),
+                            false, loopDelay(edge, plan));
+                }
+                exhaustedMax = Math.max(exhaustedMax, edge.maxIterations());
             }
         }
-        return new Route(null, new StepResult.BranchDecision(current.id(), "", "", "", "", "no condition matched"),
-                false);
+        String reason = exhaustedMax > 0
+                ? "loop limit reached (" + exhaustedMax + "/" + exhaustedMax + ")"
+                : "no condition matched";
+        return new Route(null, new StepResult.BranchDecision(current.id(), "", "", "", "", reason), false, 0);
+    }
+
+    private static boolean canTake(Edge edge, ScenarioGraph.Plan plan, Map<String, Integer> traversals) {
+        if (!plan.isLoopEdge(edge)) {
+            return true;
+        }
+        return traversals.getOrDefault(ScenarioGraph.edgeKey(edge), 0) < edge.maxIterations();
+    }
+
+    private static int loopDelay(Edge edge, ScenarioGraph.Plan plan) {
+        return plan.isLoopEdge(edge) ? edge.delayMillis() : 0;
+    }
+
+    private static StepResult.BranchDecision takeDecision(Step from, Edge edge, Step next, String baseReason,
+                                                           ScenarioGraph.Plan plan, Map<String, Integer> traversals) {
+        String reason = baseReason == null ? "" : baseReason;
+        if (plan.isLoopEdge(edge)) {
+            int count = traversals.merge(ScenarioGraph.edgeKey(edge), 1, Integer::sum);
+            String loopNote = "loop " + count + "/" + edge.maxIterations();
+            reason = reason.isEmpty() ? loopNote : reason + " · " + loopNote;
+        }
+        return decision(from, edge, next, reason);
     }
 
     private static StepResult.BranchDecision decision(Step from, Edge edge, Step next, String reason) {
@@ -186,7 +342,7 @@ public final class ScenarioRunner {
     }
 
     private StepResult execute(Project project, String environmentId, ScenarioItem scenario, Step step,
-                               Map<String, String> extracted, CancelToken token) {
+                               Map<String, String> extracted, List<Variable> datasetRow, CancelToken token) {
         if (!pause(step.delayMillis(), token)) {
             return StepResult.of(step, StepResult.State.CANCELLED, CANCELLED);
         }
@@ -197,7 +353,7 @@ public final class ScenarioRunner {
         PreparedRequest prepared;
         try {
             prepared = RequestPreparer.prepare(project, environmentId, step.requestId(),
-                    scenario.variables(), literal(extracted), step.headers(), step.bodyOverride(),
+                    scenario.variables(), literalLayer(extracted, datasetRow), step.headers(), step.bodyOverride(),
                     step.query(), step.urlOverride());
         } catch (RuntimeException error) {
             return failed(step, messageOf(error), started);
@@ -217,12 +373,12 @@ public final class ScenarioRunner {
         if (outcome instanceof SendOutcome.Failed failure) {
             return failed(step, failure.message(), started);
         }
-        return evaluate(project, environmentId, scenario, step, extracted, ((SendOutcome.Done) outcome).result(),
-                started);
+        return evaluate(project, environmentId, scenario, step, extracted, datasetRow,
+                ((SendOutcome.Done) outcome).result(), started);
     }
 
     private static StepResult evaluate(Project project, String environmentId, ScenarioItem scenario, Step step,
-                                       Map<String, String> extracted,
+                                       Map<String, String> extracted, List<Variable> datasetRow,
                                        ExchangeResult exchange, long started) {
         ResponseContext context = ResponseContext.of(exchange.response());
         List<Extractors.Result> extractions = Extractors.extractAll(step.extractors(), context);
@@ -230,7 +386,7 @@ public final class ScenarioRunner {
             extracted.put(variable.key(), variable.value());
         }
         VariableResolver resolver = VariableResolver.forItem(project, environmentId, step.requestId(),
-                scenario.variables(), literal(extracted));
+                scenario.variables(), literalLayer(extracted, datasetRow));
         List<Assertions.Result> assertions = Assertions.checkAll(step.assertions(), context, resolver::resolve);
         List<String> problems = new ArrayList<>();
         for (Extractors.Result extraction : extractions) {
@@ -248,9 +404,12 @@ public final class ScenarioRunner {
                 assertions);
     }
 
-    private static List<Variable> literal(Map<String, String> extracted) {
+    private static List<Variable> literalLayer(Map<String, String> extracted, List<Variable> datasetRow) {
         List<Variable> layer = new ArrayList<>();
         extracted.forEach((name, value) -> layer.add(Variable.of(name, value)));
+        if (datasetRow != null && !datasetRow.isEmpty()) {
+            layer.addAll(datasetRow);
+        }
         return layer;
     }
 
@@ -285,16 +444,18 @@ public final class ScenarioRunner {
         return "Step \"" + name + "\" failed: " + failure.message();
     }
 
-    private static String messageOf(RuntimeException error) {
-        return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
-    }
-
-    private static long elapsed(long startedNanos) {
-        return (System.nanoTime() - startedNanos) / 1_000_000;
-    }
-
     private static ScenarioResult finish(ScenarioListener listener, ScenarioResult result) {
         listener.onFinished(result);
         return result;
+    }
+
+    private static long elapsed(long started) {
+        return Math.max(0, (System.nanoTime() - started) / 1_000_000L);
+    }
+
+    private static String messageOf(Throwable error) {
+        return error.getMessage() == null || error.getMessage().isBlank()
+                ? error.getClass().getSimpleName()
+                : error.getMessage();
     }
 }

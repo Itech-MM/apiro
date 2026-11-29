@@ -1207,8 +1207,8 @@
 .request-tabs {
     -fx-background-color: transparent;
     -fx-padding: 0;
-    -fx-tab-min-height: 36;
-    -fx-tab-max-height: 36;
+    -fx-tab-min-height: 24;
+    -fx-tab-max-height: 24;
 }
 
 .request-tabs > .tab-content-area {
@@ -1222,10 +1222,17 @@
     -fx-border-width: 0 0 1 0;
 }
 
+.tab-pane > .tab-header-area > .headers-region > .tab,
+.tab-pane > .tab-header-area > .headers-region > .tab:top,
+.tab-pane > .tab-header-area > .headers-region > .tab:selected,
+.tab-pane > .tab-header-area > .headers-region > .tab:hover {
+    -fx-background-radius: 0;
+}
+
 .request-tabs > .tab-header-area > .headers-region > .tab {
     -fx-background-color: transparent;
     -fx-background-insets: 0;
-    -fx-background-radius: 6 6 0 0;
+    -fx-background-radius: 0;
     -fx-border-color: transparent transparent transparent transparent;
     -fx-border-width: 0 0 2 0;
     -fx-cursor: hand;
@@ -1534,7 +1541,7 @@
 }
 
 .request-tabs > .tab-header-area > .headers-region > .tab {
-    -fx-padding: 6 8 5 10;
+    -fx-padding: 3 8 2 10;
 }
 
 .breadcrumb-bar {
@@ -2219,8 +2226,8 @@
 .request-tabs {
     -fx-background-color: transparent;
     -fx-padding: 0;
-    -fx-tab-min-height: 26;
-    -fx-tab-max-height: 26;
+    -fx-tab-min-height: 24;
+    -fx-tab-max-height: 24;
 }
 
 .button,
@@ -2417,9 +2424,28 @@
     -fx-background-color: transparent;
 }
 
+.scenario-subtabs {
+    -fx-tab-min-height: 22;
+    -fx-tab-max-height: 22;
+}
+
+.scenario-subtabs > .tab-header-area {
+    -fx-padding: 0 8 0 8;
+}
+
+.scenario-subtabs > .tab-header-area > .headers-region > .tab {
+    -fx-padding: 2 8 2 8;
+    -fx-background-radius: 0;
+}
+
+.scenario-subtabs .tab .tab-label {
+    -fx-padding: 0;
+    -fx-font-size: 12px;
+}
+
 .inspector-tabs {
-    -fx-tab-min-height: 28;
-    -fx-tab-max-height: 28;
+    -fx-tab-min-height: 22;
+    -fx-tab-max-height: 22;
 }
 
 .inspector-tabs > .tab-header-area {
@@ -2427,7 +2453,8 @@
 }
 
 .inspector-tabs > .tab-header-area > .headers-region > .tab {
-    -fx-padding: 6 10 5 10;
+    -fx-padding: 2 10 2 10;
+    -fx-background-radius: 0;
 }
 
 .inspector-tabs .tab .tab-label {
@@ -2435,8 +2462,8 @@
 }
 
 .inspector-subtabs {
-    -fx-tab-min-height: 26;
-    -fx-tab-max-height: 26;
+    -fx-tab-min-height: 22;
+    -fx-tab-max-height: 22;
 }
 
 .inspector-subtabs > .tab-header-area {
@@ -2444,7 +2471,8 @@
 }
 
 .inspector-subtabs > .tab-header-area > .headers-region > .tab {
-    -fx-padding: 4 6 4 6;
+    -fx-padding: 2 6 2 6;
+    -fx-background-radius: 0;
 }
 
 .inspector-subtabs .tab .tab-label {
@@ -2481,4 +2509,55 @@
     -fx-font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
     -fx-font-size: 11px;
     -fx-text-fill: -app-muted;
+}
+
+
+.button.scenario-data,
+.button.scenario-data:focused {
+    -fx-background-color: transparent;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-text-fill: -fx-text-color;
+    -fx-padding: 5 10 5 10;
+    -fx-cursor: hand;
+}
+
+.button.scenario-data:hover {
+    -fx-background-color: -fx-row-hover;
+}
+
+.button.scenario-data.configured {
+    -fx-border-color: -fx-primary;
+    -fx-text-fill: -fx-primary;
+    -fx-background-color: -app-accent-wash;
+}
+
+.dataset-bar {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: transparent transparent -fx-border-base transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.dataset-bar-status {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+
+.diagram-edge.edge-loop.edge-idle {
+    -fx-stroke: -fx-primary;
+}
+
+.diagram-arrow.edge-loop.edge-idle {
+    -fx-fill: -fx-primary;
+}
+
+.diagram-edge-label.edge-loop {
+    -fx-border-color: -fx-primary;
+}
+
+.dataset-preview-table {
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 4;
 }

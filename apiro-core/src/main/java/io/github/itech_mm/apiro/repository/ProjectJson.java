@@ -72,6 +72,9 @@ public final class ProjectJson {
                 if (usesBranches(scenario)) {
                     version = Math.max(version, Project.BRANCHES_VERSION);
                 }
+                if (usesLoopsOrData(scenario)) {
+                    version = Math.max(version, Project.LOOPS_DATA_VERSION);
+                }
             } else if (item instanceof Folder folder) {
                 version = requiredVersion(folder.items(), version);
             } else if (item instanceof RequestItem request && request.manifestEndpointId() != null) {
@@ -95,6 +98,18 @@ public final class ProjectJson {
                 return true;
             }
             if (incoming.merge(edge.to(), 1, Integer::sum) > 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean usesLoopsOrData(ScenarioItem scenario) {
+        if (scenario.dataset() != null && scenario.dataset().isConfigured()) {
+            return true;
+        }
+        for (Edge edge : scenario.edges()) {
+            if (edge.isLoopConfigured() || edge.delayMillis() > 0) {
                 return true;
             }
         }

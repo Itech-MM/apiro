@@ -91,6 +91,9 @@ final class DiagramRouter {
     }
 
     static Route route(Rect from, Rect to, List<Rect> obstacles, Spec spec, int[] lanes) {
+        if (Math.abs(from.x() - to.x()) < 1.0 && Math.abs(from.y() - to.y()) < 1.0) {
+            return selfArc(from, spec, lanes);
+        }
         double gapRight = to.x() - from.right();
         double gapLeft = from.x() - to.right();
         double spread = (spec.pairIndex() - (spec.pairTotal() - 1) / 2.0) * 34.0;
@@ -170,6 +173,25 @@ final class DiagramRouter {
         return List.of(
                 new Segment(x1, y1, x1 + h, y1, xm - h, lane, xm, lane),
                 new Segment(xm, lane, xm + h, lane, x2 - h, y2, x2, y2));
+    }
+
+    private static Route selfArc(Rect from, Spec spec, int[] lanes) {
+        double spread = (spec.pairIndex() - (spec.pairTotal() - 1) / 2.0) * 16.0;
+        double x1 = from.cx() + 34.0 + spread;
+        double x2 = from.cx() - 34.0 + spread;
+        double y1 = from.y();
+        double y2 = from.y();
+        double apex = from.y() - (52.0 + lanes[6] * LANE_STEP);
+        lanes[6]++;
+        double cy = (apex - 0.25 * from.y()) / 0.75;
+        double cx1 = x1 + 26.0;
+        double cx2 = x2 - 26.0;
+        double tx = x2 - cx2;
+        double ty = y2 - cy;
+        double len = Math.hypot(tx, ty);
+        double dx = len > 0 ? tx / len : 0;
+        double dy = len > 0 ? ty / len : 1;
+        return Route.single(x1, y1, cx1, cy, cx2, cy, x2, y2, dx, dy);
     }
 
     private static Route backArc(Rect from, Rect to, List<Rect> obstacles, double outOff, double inOff,

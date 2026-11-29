@@ -72,6 +72,11 @@ public final class VariableUsage {
     }
 
     public static Result analyze(Project project, String environmentId, ScenarioItem scenario) {
+        return analyze(project, environmentId, scenario, List.of());
+    }
+
+    public static Result analyze(Project project, String environmentId, ScenarioItem scenario,
+                                 List<String> datasetColumns) {
         if (project == null || scenario == null) {
             return Result.EMPTY;
         }
@@ -91,12 +96,12 @@ public final class VariableUsage {
             if (request.isEmpty()) {
                 continue;
             }
-            VariableResolver scope = ScenarioScope.forStep(project, environmentId, scenario, step);
+            VariableResolver scope = ScenarioScope.forStep(project, environmentId, scenario, step, datasetColumns);
             Map<String, Set<String>> byProducer = new LinkedHashMap<>();
             Set<String> missing = new LinkedHashSet<>();
             Set<String> somePaths = new LinkedHashSet<>();
             VariableResolver baseline = VariableResolver.forItem(project, environmentId, step.requestId(),
-                    scenario.variables());
+                    scenario.variables(), ScenarioScope.datasetPlaceholders(datasetColumns));
             for (String name : referencedNames(project, request.get(), step, scope)) {
                 List<String> producers = nearestProducers(step.id(), parentsOf, byId, name);
                 if (!producers.isEmpty()) {
@@ -128,7 +133,8 @@ public final class VariableUsage {
             if (from == null) {
                 continue;
             }
-            VariableResolver postStep = ScenarioScope.afterStep(project, environmentId, scenario, from);
+            VariableResolver postStep = ScenarioScope.afterStep(project, environmentId, scenario, from,
+                    datasetColumns);
             Set<String> missing = new LinkedHashSet<>();
             for (BranchRule rule : edge.condition().rules()) {
                 if (rule.source() == BranchRule.Source.VARIABLE) {
@@ -185,8 +191,10 @@ public final class VariableUsage {
             }
             return parents;
         }
+        ScenarioGraph.Plan plan = ScenarioGraph.plan(scenario);
         for (Edge edge : scenario.edges()) {
-            if (!edge.from().isBlank() && !edge.to().isBlank() && !edge.from().equals(edge.to())) {
+            boolean isLoop = plan.valid() ? plan.isLoopEdge(edge) : edge.isLoopConfigured();
+            if (!isLoop && !edge.from().isBlank() && !edge.to().isBlank() && !edge.from().equals(edge.to())) {
                 parents.computeIfAbsent(edge.to(), k -> new ArrayList<>()).add(edge.from());
             }
         }

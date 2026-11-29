@@ -7,6 +7,10 @@ import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.service.http.BodyOverrides;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.JsonPretty;
+import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
+import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
+import io.github.itech_mm.apiro.ui.editor.VariableField;
+import io.github.itech_mm.apiro.ui.editor.VariableStyler;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
@@ -28,6 +32,8 @@ final class BodyOverrideEditor extends VBox {
     private static final String USE = "Use request body";
     private static final String PATCH = "Patch fields";
     private static final String REPLACE = "Replace body";
+    private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
+    private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
 
     private final Consumer<BodyOverride> onChange;
     private final ComboBox<String> mode = new ComboBox<>(FXCollections.observableArrayList(USE, PATCH, REPLACE));
@@ -64,6 +70,11 @@ final class BodyOverrideEditor extends VBox {
         replaceEditor.getStyleClass().add("override-editor");
         replaceEditor.setLanguage("json");
         replaceEditor.setShowLineNumbers(false);
+        replaceEditor.setCompletionProvider(COMPLETION);
+        replaceEditor.setCompletionAutoOpen(true);
+        replaceEditor.setCompletionMinChars(1);
+        replaceEditor.setDiagnosticsProvider(DIAGNOSTICS);
+        VariableStyler.install(replaceEditor);
         replaceEditor.setMinHeight(170);
         replaceEditor.setPrefHeight(170);
         replaceEditor.textProperty().addListener((obs, oldValue, newValue) -> emit());
@@ -183,7 +194,7 @@ final class BodyOverrideEditor extends VBox {
         final Button remove = new Button("×");
         final ComboBox<FieldOverride.ValueType> type = new ComboBox<>(
                 FXCollections.observableArrayList(FieldOverride.ValueType.values()));
-        final TextField value = new TextField();
+        final VariableField value = new VariableField();
         final VBox box;
 
         Row(FieldOverride field) {
@@ -209,7 +220,6 @@ final class BodyOverrideEditor extends VBox {
                 }
             });
             value.getStyleClass().add("kv-field");
-            value.setPromptText("value");
             HBox.setHgrow(value, Priority.ALWAYS);
             HBox second = new HBox(6, type, value);
             second.setAlignment(Pos.CENTER_LEFT);
@@ -221,7 +231,7 @@ final class BodyOverrideEditor extends VBox {
             syncValue();
             enabled.selectedProperty().addListener((obs, oldValue, newValue) -> emit());
             path.textProperty().addListener((obs, oldValue, newValue) -> emit());
-            value.textProperty().addListener((obs, oldValue, newValue) -> emit());
+            value.valueProperty().addListener((obs, oldValue, newValue) -> emit());
             type.valueProperty().addListener((obs, oldValue, newValue) -> {
                 syncValue();
                 emit();
@@ -237,7 +247,6 @@ final class BodyOverrideEditor extends VBox {
             FieldOverride.ValueType selected = type.getValue();
             boolean none = selected == FieldOverride.ValueType.NULL || selected == FieldOverride.ValueType.REMOVE;
             value.setDisable(none);
-            value.setPromptText(selected == FieldOverride.ValueType.JSON ? "{\"id\": 1}" : "value");
         }
 
         FieldOverride value() {
