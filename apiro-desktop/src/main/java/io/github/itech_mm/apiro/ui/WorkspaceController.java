@@ -1,6 +1,8 @@
 package io.github.itech_mm.apiro.ui;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -8,6 +10,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -26,6 +29,7 @@ import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.Project;
@@ -34,6 +38,7 @@ import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.repository.LastRun;
 import io.github.itech_mm.apiro.repository.OpenProjectsStore;
 import io.github.itech_mm.apiro.service.http.FailureKind;
@@ -43,7 +48,9 @@ import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
+import io.github.itech_mm.apiro.service.scenario.CsvData;
 import io.github.itech_mm.apiro.service.scenario.RunStore;
+import io.github.itech_mm.apiro.service.scenario.ScenarioScope;
 import io.github.itech_mm.apiro.service.scenario.ScenarioEdit;
 import io.github.itech_mm.apiro.service.scenario.StepSender;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
@@ -857,6 +864,43 @@ public class WorkspaceController implements Routable {
 		draftTimer.playFromStart();
 	}
 
+	private List<String> datasetColumnsForRequest(Project project, String requestId) {
+		if (project == null || requestId == null || requestId.isBlank()) {
+			return List.of();
+		}
+		Set<String> cols = new LinkedHashSet<>();
+		collectDatasetColumns(project.items(), requestId, cols);
+		return List.copyOf(cols);
+	}
+
+	private void collectDatasetColumns(List<ProjectItem> items, String requestId, Set<String> out) {
+		for (ProjectItem item : items) {
+			if (item instanceof Folder folder) {
+				collectDatasetColumns(folder.items(), requestId, out);
+			} else if (item instanceof ScenarioItem scenario && scenario.dataset() != null
+					&& scenario.dataset().isConfigured() && referencesRequest(scenario, requestId)) {
+				DatasetConfig cfg = scenario.dataset();
+				try {
+					Path path = Path.of(cfg.filePath());
+					if (Files.isRegularFile(path)) {
+						out.addAll(CsvData.read(path, new DatasetConfig(cfg.filePath(), cfg.delimiter(),
+								cfg.hasHeader(), 0, 0, cfg.stopOnFailure())).columns());
+					}
+				} catch (IOException | RuntimeException ignored) {
+				}
+			}
+		}
+	}
+
+	private static boolean referencesRequest(ScenarioItem scenario, String requestId) {
+		for (Step step : scenario.steps()) {
+			if (requestId.equals(step.requestId())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void refreshScope() {
 		if (activeScenario != null) {
 			scenarioPane.refreshScope();
@@ -867,8 +911,17 @@ public class WorkspaceController implements Routable {
 				VariableScope.update(null);
 				return;
 			}
-			VariableScope.update(VariableResolver.forItem(active.owner.project(),
-					active.owner.environmentIdProperty().get(), active.id));
+			Project project = active.owner.project();
+			String envId = active.owner.environmentIdProperty().get();
+			List<String> dsCols = datasetColumnsForRequest(project, active.id);
+			if (dsCols.isEmpty()) {
+				VariableScope.update(VariableResolver.forItem(project, envId, active.id));
+			} else {
+				VariableScope.update(
+						VariableResolver.forItem(project, envId, active.id, List.of(),
+								ScenarioScope.datasetPlaceholders(dsCols)),
+						CsvData.variableNames(dsCols));
+			}
 		} catch (RuntimeException e) {
 			VariableScope.update(null);
 		}

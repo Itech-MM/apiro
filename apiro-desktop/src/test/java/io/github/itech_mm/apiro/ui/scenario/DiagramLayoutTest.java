@@ -123,4 +123,19 @@ class DiagramLayoutTest {
         assertFalse(layout.positions().get("a").equals(layout.positions().get("b")));
         assertFalse(layout.positions().get("a").equals(layout.positions().get("c")));
     }
+
+    @Test
+    void panIntoViewSkipsWhenNodeIsAlreadyVisible() {
+        assertTrue(DiagramLayout.panIntoView(100, 100, W, H, 40, 40, 1.0, 1000, 700, 0).isEmpty());
+    }
+
+    @Test
+    void panIntoViewCentersOffscreenNodeAndRespectsRightInset() {
+        DiagramLayout.Point target = DiagramLayout.panIntoView(1200, -110, W, H, 40, 40, 1.0, 1200, 700, 440)
+                .orElseThrow();
+        double usableWidth = 1200 - 440;
+        assertEquals(usableWidth / 2.0 - (1200 + W / 2.0), target.x(), 0.01);
+        assertEquals(700 / 2.0 - (-110 + H / 2.0), target.y(), 0.01);
+        assertTrue(DiagramLayout.panIntoView(0, 0, W, H, 0, 0, 1.0, 0, 700, 0).isEmpty());
+    }
 }

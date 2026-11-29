@@ -6,7 +6,7 @@ import java.util.List;
 
 public record StepResult(Step step, State state, String message, long millis, ExchangeResult exchange,
                          List<Extractors.Result> extractions, List<Assertions.Result> assertions,
-                         BranchDecision branch) {
+                         BranchDecision branch, int pass) {
 
     public enum State {
         PENDING, RUNNING, PASSED, FAILED, SKIPPED, CANCELLED
@@ -33,15 +33,30 @@ public record StepResult(Step step, State state, String message, long millis, Ex
         message = message == null ? "" : message;
         extractions = extractions == null ? List.of() : List.copyOf(extractions);
         assertions = assertions == null ? List.of() : List.copyOf(assertions);
+        pass = Math.max(1, pass);
+    }
+
+    public StepResult(Step step, State state, String message, long millis, ExchangeResult exchange,
+                      List<Extractors.Result> extractions, List<Assertions.Result> assertions,
+                      BranchDecision branch) {
+        this(step, state, message, millis, exchange, extractions, assertions, branch, 1);
     }
 
     public StepResult(Step step, State state, String message, long millis, ExchangeResult exchange,
                       List<Extractors.Result> extractions, List<Assertions.Result> assertions) {
-        this(step, state, message, millis, exchange, extractions, assertions, null);
+        this(step, state, message, millis, exchange, extractions, assertions, null, 1);
     }
 
     public static StepResult of(Step step, State state, String message) {
-        return new StepResult(step, state, message, 0, null, null, null, null);
+        return new StepResult(step, state, message, 0, null, null, null, null, 1);
+    }
+
+    public StepResult withPass(int nextPass) {
+        return new StepResult(step, state, message, millis, exchange, extractions, assertions, branch, nextPass);
+    }
+
+    public StepResult withBranch(BranchDecision nextBranch) {
+        return new StepResult(step, state, message, millis, exchange, extractions, assertions, nextBranch, pass);
     }
 
     public int status() {

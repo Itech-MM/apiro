@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public final class VariableCompletionProvider implements CompletionProvider {
 
@@ -32,13 +33,15 @@ public final class VariableCompletionProvider implements CompletionProvider {
         }
         boolean closed = caret < text.length() && text.charAt(caret) == '}';
         String needle = typed.toLowerCase(Locale.ROOT);
+        Set<String> dataset = VariableScope.dataset();
         List<CompletionItem> items = new ArrayList<>();
         for (Map.Entry<String, String> entry : VariableScope.current().entrySet()) {
             String name = entry.getKey();
             if (!name.toLowerCase(Locale.ROOT).startsWith(needle)) {
                 continue;
             }
-            items.add(new CompletionItem(name, closed ? name : name + "}", CompletionItem.Kind.VARIABLE, start,
+            String display = dataset.contains(name) ? name + " (dataset)" : name;
+            items.add(new CompletionItem(display, closed ? name : name + "}", CompletionItem.Kind.VARIABLE, start,
                     caret));
         }
         for (String name : DynamicVariables.names()) {

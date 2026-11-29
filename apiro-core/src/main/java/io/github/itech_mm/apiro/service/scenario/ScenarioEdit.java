@@ -1,5 +1,6 @@
 package io.github.itech_mm.apiro.service.scenario;
 
+import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
@@ -16,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -88,7 +90,7 @@ public final class ScenarioEdit {
             return scenario;
         }
         return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), steps, scenario.edges(),
-                scenario.onFailure());
+                scenario.onFailure(), scenario.dataset());
     }
 
     public static ScenarioItem withStep(ScenarioItem scenario, Step updated) {
@@ -99,7 +101,7 @@ public final class ScenarioEdit {
         }
         steps.set(index, updated);
         return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), steps, scenario.edges(),
-                scenario.onFailure());
+                scenario.onFailure(), scenario.dataset());
     }
 
     public static ScenarioItem withMaterializedEdges(ScenarioItem scenario) {
@@ -111,12 +113,13 @@ public final class ScenarioEdit {
             edges.add(Edge.of(scenario.steps().get(i - 1).id(), scenario.steps().get(i).id()));
         }
         return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), scenario.steps(), edges,
-                scenario.onFailure());
+                scenario.onFailure(), scenario.dataset());
     }
 
     public static ScenarioItem withEdge(ScenarioItem scenario, Edge edge) {
         Edge normalized = edge.id().isBlank()
-                ? new Edge(UUID.randomUUID().toString(), edge.from(), edge.to(), edge.condition(), edge.label())
+                ? new Edge(UUID.randomUUID().toString(), edge.from(), edge.to(), edge.condition(), edge.label(),
+                        edge.maxIterations(), edge.delayMillis())
                 : edge;
         List<Edge> edges = new ArrayList<>(scenario.edges());
         for (int i = 0; i < edges.size(); i++) {
@@ -126,12 +129,12 @@ public final class ScenarioEdit {
                 }
                 edges.set(i, normalized);
                 return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), scenario.steps(), edges,
-                        scenario.onFailure());
+                        scenario.onFailure(), scenario.dataset());
             }
         }
         edges.add(normalized);
         return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), scenario.steps(), edges,
-                scenario.onFailure());
+                scenario.onFailure(), scenario.dataset());
     }
 
     public static ScenarioItem withoutEdge(ScenarioItem scenario, String edgeId) {
@@ -143,7 +146,7 @@ public final class ScenarioEdit {
             return scenario;
         }
         return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), scenario.steps(), edges,
-                scenario.onFailure());
+                scenario.onFailure(), scenario.dataset());
     }
 
     public static ScenarioItem withMovedEdge(ScenarioItem scenario, String fromStepId, String edgeId,
@@ -174,17 +177,18 @@ public final class ScenarioEdit {
             all.set(positions.get(i), outgoing.get(i));
         }
         return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), scenario.steps(), all,
-                scenario.onFailure());
+                scenario.onFailure(), scenario.dataset());
     }
 
     public static ScenarioItem withContent(ScenarioItem scenario, ScenarioItem snapshot) {
         return new ScenarioItem(scenario.id(), scenario.name(), snapshot.variables(), snapshot.steps(),
-                snapshot.edges(), snapshot.onFailure());
+                snapshot.edges(), snapshot.onFailure(), snapshot.dataset());
     }
 
     public static boolean sameContent(ScenarioItem first, ScenarioItem second) {
         return first.variables().equals(second.variables()) && first.steps().equals(second.steps())
-                && first.edges().equals(second.edges()) && first.onFailure() == second.onFailure();
+                && first.edges().equals(second.edges()) && first.onFailure() == second.onFailure()
+                && Objects.equals(first.dataset(), second.dataset());
     }
 
     public static ScenarioItem withOnFailure(ScenarioItem scenario, OnFailure policy) {
@@ -192,13 +196,22 @@ public final class ScenarioEdit {
             return scenario;
         }
         return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), scenario.steps(),
-                scenario.edges(), policy);
+                scenario.edges(), policy, scenario.dataset());
     }
 
     public static ScenarioItem withVariables(ScenarioItem scenario, List<Variable> variables) {
         ScenarioItem next = new ScenarioItem(scenario.id(), scenario.name(), variables, scenario.steps(),
-                scenario.edges(), scenario.onFailure());
+                scenario.edges(), scenario.onFailure(), scenario.dataset());
         return next.equals(scenario) ? scenario : next;
+    }
+
+    public static ScenarioItem withDataset(ScenarioItem scenario, DatasetConfig dataset) {
+        DatasetConfig normalized = dataset == null || !dataset.isConfigured() ? null : dataset;
+        if (Objects.equals(scenario.dataset(), normalized)) {
+            return scenario;
+        }
+        return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), scenario.steps(),
+                scenario.edges(), scenario.onFailure(), normalized);
     }
 
     public static List<RequestRef> requests(Project project) {
@@ -247,14 +260,14 @@ public final class ScenarioEdit {
             }
         }
         return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), steps, edges,
-                scenario.onFailure());
+                scenario.onFailure(), scenario.dataset());
     }
 
     private static boolean isSimpleLinearEdges(ScenarioItem scenario) {
         Map<String, Integer> outgoing = new HashMap<>();
         Map<String, Integer> incoming = new HashMap<>();
         for (Edge edge : scenario.edges()) {
-            if (edge.isConditional() || !edge.label().isBlank() || !edge.id().isBlank()) {
+            if (edge.isConditional() || !edge.label().isBlank() || !edge.id().isBlank() || edge.isLoopConfigured()) {
                 return false;
             }
             if (outgoing.merge(edge.from(), 1, Integer::sum) > 1) {

@@ -20,8 +20,10 @@ import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.JsonPretty;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import javafx.util.StringConverter;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -103,7 +105,11 @@ final class StepInspector extends StackPane {
     private final VBox branchRows = new VBox(6);
     private final MenuButton addBranchButton = new MenuButton("Add branch");
     private final Label status = new Label();
+    private final ComboBox<StepResult> passSelector = new ComboBox<>();
+    private final HBox passBar = new HBox(8);
     private final Label logDetails = new Label();
+    private List<StepResult> currentPasses = List.of();
+    private boolean syncingPass;
     private final CodeEditor body = new CodeEditor();
     private final Label overridesTabLabel = new Label("Overrides");
     private final Label extractAssertTabLabel = new Label("Extract & Assert");
@@ -203,7 +209,43 @@ final class StepInspector extends StackPane {
         HBox.setHgrow(logsSpacer, Priority.ALWAYS);
         HBox logsHeaderRow = new HBox(8, responseTitle, logsSpacer, status);
         logsHeaderRow.setAlignment(Pos.CENTER_LEFT);
-        VBox logsHead = new VBox(6, logsHeaderRow, logDetails);
+        Label passLabel = new Label("Pass");
+        passLabel.getStyleClass().add("muted");
+        passSelector.getStyleClass().add("field-combo");
+        passSelector.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(passSelector, Priority.ALWAYS);
+        passSelector.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(StepResult result) {
+                if (result == null) {
+                    return "";
+                }
+                StringBuilder label = new StringBuilder("Pass ").append(result.pass())
+                        .append("  —  ").append(result.state().name().toLowerCase());
+                if (result.status() > 0) {
+                    label.append(" ").append(result.status());
+                }
+                if (result.millis() > 0) {
+                    label.append(" (").append(result.millis()).append(" ms)");
+                }
+                return label.toString();
+            }
+
+            @Override
+            public StepResult fromString(String string) {
+                return null;
+            }
+        });
+        passSelector.valueProperty().addListener((obs, oldValue, newValue) -> {
+            if (!syncingPass && newValue != null) {
+                renderSingleResult(newValue, currentPasses.size());
+            }
+        });
+        passBar.getChildren().addAll(passLabel, passSelector);
+        passBar.setAlignment(Pos.CENTER_LEFT);
+        passBar.setVisible(false);
+        passBar.setManaged(false);
+        VBox logsHead = new VBox(6, logsHeaderRow, passBar, logDetails);
         logsHead.getStyleClass().add("section-body");
         VBox bodyWrap = new VBox(body);
         bodyWrap.setPadding(new Insets(10, 16, 12, 16));
@@ -302,6 +344,11 @@ final class StepInspector extends StackPane {
 
     void show(Step next, String requestLabel, RequestItem owner, StepResult result, ScenarioItem nextScenario,
               VariableUsage.Result nextUsage) {
+        show(next, requestLabel, owner, result == null ? List.of() : List.of(result), result, nextScenario, nextUsage);
+    }
+
+    void show(Step next, String requestLabel, RequestItem owner, List<StepResult> passes, StepResult result,
+              ScenarioItem nextScenario, VariableUsage.Result nextUsage) {
         loading = true;
         selectedEdge = null;
         step = next;
@@ -335,7 +382,7 @@ final class StepInspector extends StackPane {
         updateTabCounts();
         setView(mainTabs);
         loading = false;
-        showResult(result);
+        showResults(passes, result);
     }
 
     void showEdge(Edge edge, ScenarioItem nextScenario, VariableUsage.Result nextUsage) {
@@ -354,13 +401,43 @@ final class StepInspector extends StackPane {
         boolean canUp = index > 0;
         boolean canDown = index >= 0 && index < outgoing.size() - 1;
         List<String> missing = usage.unresolvedForEdge(edge.id());
-        Set<String> blocked = ScenarioGraph.bestEffortAncestors(ScenarioEdit.withMaterializedEdges(scenario), edge.from());
-        edgeEditor.set(edge, scenario.steps(), missing, blocked, canUp, canDown);
+        Set<String> loopTargets = new LinkedHashSet<>(
+                ScenarioGraph.bestEffortAncestors(ScenarioEdit.withMaterializedEdges(scenario), edge.from()));
+        loopTargets.add(edge.from());
+        edgeEditor.set(edge, scenario.steps(), missing, loopTargets, canUp, canDown);
         setView(edgeScroll);
         loading = false;
     }
 
     void showResult(StepResult result) {
+        showResults(result == null ? List.of() : List.of(result), result);
+    }
+
+    void showResults(List<StepResult> passes, StepResult fallback) {
+        List<StepResult> list = passes == null || passes.isEmpty()
+                ? (fallback == null ? List.of() : List.of(fallback))
+                : List.copyOf(passes);
+        currentPasses = list;
+        if (list.size() > 1) {
+            syncingPass = true;
+            passSelector.setItems(FXCollections.observableArrayList(list));
+            StepResult latest = list.get(list.size() - 1);
+            passSelector.setValue(latest);
+            syncingPass = false;
+            passBar.setVisible(true);
+            passBar.setManaged(true);
+            renderSingleResult(latest, list.size());
+        } else {
+            syncingPass = true;
+            passSelector.getItems().clear();
+            syncingPass = false;
+            passBar.setVisible(false);
+            passBar.setManaged(false);
+            renderSingleResult(list.isEmpty() ? null : list.get(0), list.size());
+        }
+    }
+
+    private void renderSingleResult(StepResult result, int totalPasses) {
         if (result == null) {
             status.setText("Not run yet");
             logsTabLabel.setText("Logs");
@@ -368,7 +445,8 @@ final class StepInspector extends StackPane {
             showBody("plaintext", "");
             return;
         }
-        String text = result.state().name().toLowerCase();
+        String text = (totalPasses > 1 ? "Pass " + result.pass() + "/" + totalPasses + "  ·  " : "")
+                + result.state().name().toLowerCase();
         if (result.status() > 0) {
             text += "  " + result.status();
         }
@@ -379,12 +457,13 @@ final class StepInspector extends StackPane {
             text += "  " + result.message();
         }
         status.setText(text);
+        String countSuffix = totalPasses > 1 ? " · " + totalPasses + "x" : "";
         if (result.state() == StepResult.State.PENDING) {
             logsTabLabel.setText("Logs");
         } else if (result.status() > 0) {
-            logsTabLabel.setText("Logs (" + result.status() + ")");
+            logsTabLabel.setText("Logs (" + result.status() + countSuffix + ")");
         } else {
-            logsTabLabel.setText("Logs (" + result.state().name().toLowerCase() + ")");
+            logsTabLabel.setText("Logs (" + result.state().name().toLowerCase() + countSuffix + ")");
         }
         updateLogDetails(buildDetailsSummary(result));
         String payload = result.exchange() == null ? "" : result.exchange().response().body();
@@ -468,7 +547,11 @@ final class StepInspector extends StackPane {
             Edge edge = outgoing.get(i);
             int idx = i;
             String targetName = stepName(edge.to());
-            String summaryText = edge.displayLabel().isBlank() ? "always" : edge.displayLabel();
+            String baseSummary = edge.displayLabel().isBlank() ? "always" : edge.displayLabel();
+            String summaryText = edge.isLoopConfigured()
+                    ? baseSummary + "  ·  loop max " + edge.maxIterations()
+                            + (edge.delayMillis() > 0 ? " (" + edge.delayMillis() + " ms)" : "")
+                    : baseSummary;
             Label title = new Label("#" + (i + 1) + " -> " + targetName);
             title.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(title, Priority.ALWAYS);
@@ -512,19 +595,17 @@ final class StepInspector extends StackPane {
         if (step == null || scenario == null) {
             return;
         }
-        Set<String> blocked = ScenarioGraph.bestEffortAncestors(ScenarioEdit.withMaterializedEdges(scenario), step.id());
+        Set<String> ancestors = ScenarioGraph.bestEffortAncestors(ScenarioEdit.withMaterializedEdges(scenario), step.id());
         List<Step> all = scenario.steps();
         for (int i = 0; i < all.size(); i++) {
             Step target = all.get(i);
-            if (!target.id().equals(step.id())) {
-                boolean allowed = !blocked.contains(target.id());
-                String label = (i + 1) + ". " + (target.name().isBlank() ? target.requestId() : target.name())
-                        + (allowed ? "" : " (loop)");
-                MenuItem item = new MenuItem(label);
-                item.setDisable(!allowed);
-                item.setOnAction(e -> callbacks.onAddBranch(step.id(), target.id()));
-                addBranchButton.getItems().add(item);
-            }
+            boolean self = target.id().equals(step.id());
+            boolean loop = self || ancestors.contains(target.id());
+            String suffix = self ? " (self loop)" : loop ? " (loop)" : "";
+            String label = (i + 1) + ". " + (target.name().isBlank() ? target.requestId() : target.name()) + suffix;
+            MenuItem item = new MenuItem(label);
+            item.setOnAction(e -> callbacks.onAddBranch(step.id(), target.id()));
+            addBranchButton.getItems().add(item);
         }
         addBranchButton.setDisable(addBranchButton.getItems().isEmpty());
     }

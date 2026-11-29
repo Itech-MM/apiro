@@ -18,6 +18,11 @@ public final class ScenarioScope {
     }
 
     public static VariableResolver forStep(Project project, String environmentId, ScenarioItem scenario, Step step) {
+        return forStep(project, environmentId, scenario, step, List.of());
+    }
+
+    public static VariableResolver forStep(Project project, String environmentId, ScenarioItem scenario, Step step,
+                                           List<String> datasetColumns) {
         List<Variable> extracted = new ArrayList<>();
         Map<String, Step> byId = new LinkedHashMap<>();
         for (Step candidate : scenario.steps()) {
@@ -30,10 +35,16 @@ public final class ScenarioScope {
                 addExtracted(extracted, earlier);
             }
         }
+        addDatasetPlaceholders(extracted, datasetColumns);
         return VariableResolver.forItem(project, environmentId, step.requestId(), scenario.variables(), extracted);
     }
 
     public static VariableResolver afterStep(Project project, String environmentId, ScenarioItem scenario, Step step) {
+        return afterStep(project, environmentId, scenario, step, List.of());
+    }
+
+    public static VariableResolver afterStep(Project project, String environmentId, ScenarioItem scenario, Step step,
+                                             List<String> datasetColumns) {
         List<Variable> extracted = new ArrayList<>();
         Map<String, Step> byId = new LinkedHashMap<>();
         for (Step candidate : scenario.steps()) {
@@ -47,7 +58,23 @@ public final class ScenarioScope {
             }
         }
         addExtracted(extracted, step);
+        addDatasetPlaceholders(extracted, datasetColumns);
         return VariableResolver.forItem(project, environmentId, step.requestId(), scenario.variables(), extracted);
+    }
+
+    public static List<Variable> datasetPlaceholders(List<String> datasetColumns) {
+        List<Variable> vars = new ArrayList<>();
+        addDatasetPlaceholders(vars, datasetColumns);
+        return vars;
+    }
+
+    private static void addDatasetPlaceholders(List<Variable> out, List<String> datasetColumns) {
+        if (datasetColumns == null || datasetColumns.isEmpty()) {
+            return;
+        }
+        for (String name : CsvData.variableNames(datasetColumns)) {
+            out.add(Variable.of(name, ""));
+        }
     }
 
     private static void addExtracted(List<Variable> out, Step step) {

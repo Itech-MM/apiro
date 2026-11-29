@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 final class DiagramLayout {
@@ -171,6 +172,9 @@ final class DiagramLayout {
             int r = rank.getOrDefault(step.id(), 0);
             rank.putIfAbsent(step.id(), r);
             for (Edge edge : plan.outgoingOf(step.id())) {
+                if (plan.isLoopEdge(edge)) {
+                    continue;
+                }
                 rank.put(edge.to(), Math.max(rank.getOrDefault(edge.to(), 0), r + 1));
             }
         }
@@ -287,5 +291,29 @@ final class DiagramLayout {
             }
         }
         return best;
+    }
+
+    static Optional<Point> panIntoView(double nodeX, double nodeY, double nodeWidth, double nodeHeight,
+            double panX, double panY, double zoom, double viewportWidth, double viewportHeight, double rightInset) {
+        if (viewportWidth <= 0 || viewportHeight <= 0 || zoom <= 0) {
+            return Optional.empty();
+        }
+        double usableWidth = viewportWidth - rightInset > 160 ? viewportWidth - rightInset : viewportWidth;
+        double left = panX + nodeX * zoom;
+        double right = panX + (nodeX + nodeWidth) * zoom;
+        double top = panY + nodeY * zoom;
+        double bottom = panY + (nodeY + nodeHeight) * zoom;
+        double padX = Math.min(48, usableWidth * 0.15);
+        double padTop = Math.min(56, viewportHeight * 0.2);
+        double padBottom = Math.min(48, viewportHeight * 0.15);
+        if (left >= padX && right <= usableWidth - padX && top >= padTop && bottom <= viewportHeight - padBottom) {
+            return Optional.empty();
+        }
+        double targetPanX = usableWidth / 2.0 - (nodeX + nodeWidth / 2.0) * zoom;
+        double targetPanY = viewportHeight / 2.0 - (nodeY + nodeHeight / 2.0) * zoom;
+        if (Math.abs(targetPanX - panX) < 1 && Math.abs(targetPanY - panY) < 1) {
+            return Optional.empty();
+        }
+        return Optional.of(new Point(targetPanX, targetPanY));
     }
 }

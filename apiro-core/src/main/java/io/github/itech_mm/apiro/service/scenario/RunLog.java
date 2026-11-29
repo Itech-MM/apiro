@@ -16,6 +16,9 @@ public final class RunLog {
     public static List<String> stepLines(StepResult result, String label) {
         List<String> lines = new ArrayList<>();
         StringBuilder head = new StringBuilder("[").append(result.state()).append("] ").append(label);
+        if (result.pass() > 1) {
+            head.append(" #").append(result.pass());
+        }
         if (result.status() > 0) {
             head.append("  ").append(result.status());
         }
@@ -41,8 +44,11 @@ public final class RunLog {
             StepResult.BranchDecision branch = result.branch();
             if (branch.taken()) {
                 String suffix = branch.condition().isBlank() ? "" : " (" + branch.condition() + ")";
-                String recovered = "recovered failure".equals(branch.reason()) ? " [recovered from failure]" : "";
-                lines.add("    branch -> " + branch.targetName() + suffix + recovered);
+                String recovered = branch.reason().startsWith("recovered failure")
+                        ? " [recovered from failure]" : "";
+                String loop = branch.reason().contains("loop ")
+                        ? " [" + branch.reason() + "]" : "";
+                lines.add("    branch -> " + branch.targetName() + suffix + recovered + loop);
             } else if (!branch.reason().isBlank()) {
                 lines.add("    branch: " + branch.reason());
             }
@@ -58,6 +64,20 @@ public final class RunLog {
                     .append(result.count(StepResult.State.FAILED)).append(" failed, ")
                     .append(result.count(StepResult.State.SKIPPED)).append(" skipped");
         }
+        if (!result.message().isBlank()) {
+            text.append(" (").append(result.message()).append(")");
+        }
+        return text.toString();
+    }
+
+    public static String datasetSummary(DatasetResult result) {
+        long passed = result.count(ScenarioResult.State.PASSED);
+        long failed = result.iterations().size() - passed;
+        StringBuilder text = new StringBuilder("Dataset ").append(result.state().name().toLowerCase())
+                .append(" in ").append(result.millis()).append(" ms: ")
+                .append(passed).append(" passed, ")
+                .append(failed).append(" failed (")
+                .append(result.iterations().size()).append(" rows)");
         if (!result.message().isBlank()) {
             text.append(" (").append(result.message()).append(")");
         }

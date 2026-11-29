@@ -41,11 +41,14 @@ final class BranchConditionEditor extends VBox {
     private final Button downButton = new Button("▼");
     private final Button removeButton = new Button("Remove");
     private final Label warningLabel = new Label();
+    private final VBox loopSection = new VBox(8);
+    private final TextField maxIterationsField = new TextField();
+    private final TextField delayMillisField = new TextField();
     private final VBox rulesSection = new VBox(8);
     private final VBox rows = new VBox(8);
     private final List<RuleRow> list = new ArrayList<>();
     private List<Step> scenarioSteps = List.of();
-    private Set<String> blockedTargets = Set.of();
+    private Set<String> loopTargets = Set.of();
     private Edge edge;
     private boolean loading;
 
@@ -67,7 +70,16 @@ final class BranchConditionEditor extends VBox {
         targetBox.setConverter(new StringConverter<>() {
             @Override
             public String toString(Step step) {
-                return step == null ? "" : stepLabel(step) + (blockedTargets.contains(step.id()) ? " (loop)" : "");
+                if (step == null) {
+                    return "";
+                }
+                String suffix = "";
+                if (edge != null && step.id().equals(edge.from())) {
+                    suffix = " (self loop)";
+                } else if (loopTargets.contains(step.id())) {
+                    suffix = " (loop)";
+                }
+                return stepLabel(step) + suffix;
             }
 
             @Override
@@ -123,6 +135,22 @@ final class BranchConditionEditor extends VBox {
         warningLabel.setVisible(false);
         warningLabel.setManaged(false);
 
+        maxIterationsField.getStyleClass().add("kv-field");
+        maxIterationsField.setPromptText(String.valueOf(Edge.DEFAULT_LOOP_ITERATIONS));
+        delayMillisField.getStyleClass().add("kv-field");
+        delayMillisField.setPromptText("0");
+        VBox maxCol = labeled("Max iterations", maxIterationsField);
+        VBox delayCol = labeled("Loop delay (ms)", delayMillisField);
+        HBox.setHgrow(maxCol, Priority.ALWAYS);
+        HBox.setHgrow(delayCol, Priority.ALWAYS);
+        HBox loopFields = new HBox(8, maxCol, delayCol);
+        loopSection.getChildren().addAll(
+                InfoTip.header("Loop settings",
+                        "Maximum times this loop edge can be taken before continuing or stopping, plus optional delay between passes."),
+                loopFields);
+        loopSection.setVisible(false);
+        loopSection.setManaged(false);
+
         Label rulesTitle = new Label("Rules");
         rulesTitle.getStyleClass().add("section-title");
         Button addRule = new Button("Add rule");
@@ -141,9 +169,28 @@ final class BranchConditionEditor extends VBox {
                 labeled("Condition mode", modeBox),
                 priorityBar,
                 warningLabel,
+                loopSection,
                 rulesSection);
 
-        targetBox.valueProperty().addListener((obs, oldValue, newValue) -> emit());
+        targetBox.valueProperty().addListener((obs, oldValue, newValue) -> {
+            if (!loading && newValue != null) {
+                loading = true;
+                if (isLoopTargetId(newValue.id())) {
+                    if (maxIterationsField.getText().isBlank()) {
+                        maxIterationsField.setText(String.valueOf(Edge.DEFAULT_LOOP_ITERATIONS));
+                    }
+                } else {
+                    maxIterationsField.setText("");
+                    delayMillisField.setText("");
+                }
+                loading = false;
+            }
+            if (!loading) {
+                emit();
+            } else {
+                syncLoopVisibility();
+            }
+        });
         labelField.textProperty().addListener((obs, oldValue, newValue) -> emit());
         modeBox.valueProperty().addListener((obs, oldValue, newValue) -> {
             if (!loading && (newValue == EdgeCondition.MatchMode.ALL || newValue == EdgeCondition.MatchMode.ANY)
@@ -153,12 +200,29 @@ final class BranchConditionEditor extends VBox {
             syncRulesVisibility();
             emit();
         });
+        maxIterationsField.textProperty().addListener((obs, oldValue, newValue) -> {
+            if (!newValue.matches("\\d*")) {
+                maxIterationsField.setText(oldValue);
+                return;
+            }
+            emit();
+        });
+        delayMillisField.textProperty().addListener((obs, oldValue, newValue) -> {
+            if (!newValue.matches("\\d*")) {
+                delayMillisField.setText(oldValue);
+                return;
+            }
+            emit();
+        });
     }
 
     private void setupPresets() {
         MenuItem s200 = new MenuItem("Status = 200");
         s200.setOnAction(e -> applyPreset(EdgeCondition.MatchMode.ALL,
                 BranchRule.status(BranchRule.Operator.EQUALS, "200")));
+        MenuItem sNot200 = new MenuItem("Status != 200 (retry)");
+        sNot200.setOnAction(e -> applyPreset(EdgeCondition.MatchMode.ALL,
+                BranchRule.status(BranchRule.Operator.NOT_EQUALS, "200")));
         MenuItem s404 = new MenuItem("Status = 404");
         s404.setOnAction(e -> applyPreset(EdgeCondition.MatchMode.ALL,
                 BranchRule.status(BranchRule.Operator.EQUALS, "404")));
@@ -168,10 +232,10 @@ final class BranchConditionEditor extends VBox {
         MenuItem varEq = new MenuItem("Variable equals...");
         varEq.setOnAction(e -> applyPreset(EdgeCondition.MatchMode.ALL,
                 BranchRule.variable("role", BranchRule.Operator.EQUALS, "admin")));
-        MenuItem failedRecovery = new MenuItem("Step failed (recovery)");
+        MenuItem failedRecovery = new MenuItem("Step failed (recovery / retry)");
         failedRecovery.setOnAction(e -> applyPreset(EdgeCondition.MatchMode.ALL,
                 BranchRule.stepFailed()));
-        presetButton.getItems().addAll(s200, s404, jsonEq, varEq, failedRecovery);
+        presetButton.getItems().addAll(s200, sNot200, s404, jsonEq, varEq, failedRecovery);
     }
 
     private void applyPreset(EdgeCondition.MatchMode mode, BranchRule rule) {
@@ -188,12 +252,12 @@ final class BranchConditionEditor extends VBox {
         emit();
     }
 
-    void set(Edge nextEdge, List<Step> steps, List<String> unresolvedVars, Set<String> blocked, boolean canMoveUp,
-             boolean canMoveDown) {
+    void set(Edge nextEdge, List<Step> steps, List<String> unresolvedVars, Set<String> loopTargetIds,
+             boolean canMoveUp, boolean canMoveDown) {
         loading = true;
         this.edge = nextEdge;
         this.scenarioSteps = steps == null ? List.of() : List.copyOf(steps);
-        this.blockedTargets = blocked == null ? Set.of() : Set.copyOf(blocked);
+        this.loopTargets = loopTargetIds == null ? Set.of() : Set.copyOf(loopTargetIds);
         if (nextEdge == null) {
             rows.getChildren().clear();
             list.clear();
@@ -202,14 +266,18 @@ final class BranchConditionEditor extends VBox {
         }
         Step fromStep = findStep(nextEdge.from());
         fromLabel.setText("From: " + (fromStep == null ? nextEdge.from() : stepLabel(fromStep)));
-        List<Step> targets = scenarioSteps.stream()
-                .filter(s -> !s.id().equals(nextEdge.from())
-                        && (!blockedTargets.contains(s.id()) || s.id().equals(nextEdge.to())))
-                .toList();
-        targetBox.setItems(FXCollections.observableArrayList(targets));
+        targetBox.setItems(FXCollections.observableArrayList(scenarioSteps));
         targetBox.setValue(findStep(nextEdge.to()));
         labelField.setText(nextEdge.label());
         modeBox.setValue(nextEdge.condition().mode());
+        if (nextEdge.maxIterations() > 0) {
+            maxIterationsField.setText(String.valueOf(nextEdge.maxIterations()));
+        } else if (isLoopTargetId(nextEdge.to())) {
+            maxIterationsField.setText(String.valueOf(Edge.DEFAULT_LOOP_ITERATIONS));
+        } else {
+            maxIterationsField.setText("");
+        }
+        delayMillisField.setText(nextEdge.delayMillis() > 0 ? String.valueOf(nextEdge.delayMillis()) : "");
         upButton.setDisable(!canMoveUp);
         downButton.setDisable(!canMoveDown);
 
@@ -217,17 +285,44 @@ final class BranchConditionEditor extends VBox {
         list.clear();
         nextEdge.condition().rules().forEach(this::addRow);
 
-        if (unresolvedVars == null || unresolvedVars.isEmpty()) {
+        updateWarnings(unresolvedVars, isLoopTargetId(nextEdge.to()), nextEdge.maxIterations());
+        syncLoopVisibility();
+        syncRulesVisibility();
+        loading = false;
+    }
+
+    private void updateWarnings(List<String> unresolvedVars, boolean isLoop, int maxIter) {
+        List<String> problems = new ArrayList<>();
+        if (unresolvedVars != null && !unresolvedVars.isEmpty()) {
+            problems.add("Undefined variable(s): " + String.join(", ", unresolvedVars));
+        }
+        if (isLoop && maxIter <= 0) {
+            problems.add("Loop edge needs max iterations >= 1");
+        }
+        if (problems.isEmpty()) {
             warningLabel.setText("");
             warningLabel.setVisible(false);
             warningLabel.setManaged(false);
         } else {
-            warningLabel.setText("Undefined variable(s): " + String.join(", ", unresolvedVars));
+            warningLabel.setText(String.join("\n", problems));
             warningLabel.setVisible(true);
             warningLabel.setManaged(true);
         }
-        syncRulesVisibility();
-        loading = false;
+    }
+
+    private boolean isLoopTargetId(String targetId) {
+        if (edge == null || targetId == null) {
+            return false;
+        }
+        return targetId.equals(edge.from()) || loopTargets.contains(targetId);
+    }
+
+    private void syncLoopVisibility() {
+        Step target = targetBox.getValue();
+        String toId = target != null ? target.id() : (edge == null ? "" : edge.to());
+        boolean show = edge != null && (isLoopTargetId(toId) || edge.isLoopConfigured());
+        loopSection.setVisible(show);
+        loopSection.setManaged(show);
     }
 
     private void syncRulesVisibility() {
@@ -253,9 +348,25 @@ final class BranchConditionEditor extends VBox {
         List<BranchRule> rules = (mode == EdgeCondition.MatchMode.ALL || mode == EdgeCondition.MatchMode.ANY)
                 ? list.stream().map(RuleRow::value).toList()
                 : List.of();
-        Edge updated = new Edge(edge.id(), edge.from(), toId, new EdgeCondition(mode, rules), labelField.getText());
+        boolean loopTarget = isLoopTargetId(toId);
+        int maxIter = loopTarget ? parseDigits(maxIterationsField.getText()) : 0;
+        int delayMs = loopTarget ? parseDigits(delayMillisField.getText()) : 0;
+        Edge updated = new Edge(edge.id(), edge.from(), toId, new EdgeCondition(mode, rules), labelField.getText(),
+                maxIter, delayMs);
         edge = updated;
+        syncLoopVisibility();
         onChange.accept(updated);
+    }
+
+    private static int parseDigits(String text) {
+        if (text == null || text.isBlank()) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(text.trim());
+        } catch (NumberFormatException error) {
+            return 0;
+        }
     }
 
     private Step findStep(String id) {
