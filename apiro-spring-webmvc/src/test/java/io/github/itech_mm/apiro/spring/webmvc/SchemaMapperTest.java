@@ -2,14 +2,17 @@ package io.github.itech_mm.apiro.spring.webmvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import io.github.itech_mm.apiro.spec.Schema;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.core.ResolvableType;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import io.github.itech_mm.apiro.spec.Schema;
 
 class SchemaMapperTest {
     static class Base<T> {
@@ -20,8 +23,6 @@ class SchemaMapperTest {
         @JsonProperty("child_nodes")
         private List<Node> children;
         private String secret;
-        private String cache;
-
         public List<Node> getChildren() {
             return children;
         }

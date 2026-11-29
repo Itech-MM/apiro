@@ -1,19 +1,20 @@
 package io.github.itech_mm.apiro.ui.scenario;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
 import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.FieldOverride;
 import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.service.format.JsonPretty;
 import io.github.itech_mm.apiro.service.http.BodyOverrides;
 import io.github.itech_mm.apiro.ui.EditorStyle;
-import io.github.itech_mm.apiro.ui.JsonPretty;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import io.github.itech_mm.apiro.ui.editor.VariableStyler;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.Consumer;
 import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
