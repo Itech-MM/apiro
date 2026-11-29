@@ -37,19 +37,21 @@ public final class ListCommand implements Command {
 
     @Override
     public String summary() {
-        return "Show the environments, scenarios and requests in a project file";
+        return "Show the environments, scenarios and requests in a project";
     }
 
     @Override
     public String usage() {
         return """
-                Usage: apiro list <project-file> [--json]
+                Usage: apiro list <project> [--json]
 
-                Shows the environments, scenarios and requests of a project file.
+                Shows the environments, scenarios and requests of a project.
+                <project> is a name shown by 'apiro projects', or the path of a project file.
+                Scenarios and requests are shown with their id. Use the id to send a request.
                 Names that sit in folders are shown as "Folder / Name".
 
                 Options:
-                  --json   Print the listing as JSON, including ids
+                  --json   Print the listing as JSON
                 """;
     }
 
@@ -66,7 +68,7 @@ public final class ListCommand implements Command {
     @Override
     public int run(Arguments arguments, PrintStream out, PrintStream err) {
         if (arguments.positionals().size() != 1) {
-            throw new CliException("Expected one project file");
+            throw new CliException("Expected one project");
         }
         Project project = ProjectFiles.open(arguments.positionals().get(0)).project();
         Listing listing = listing(project);
@@ -119,7 +121,8 @@ public final class ListCommand implements Command {
             out.println("  (none)");
         }
         for (ScenarioLine scenario : listing.scenarios()) {
-            out.println("  " + scenario.name() + "  (" + scenario.steps() + (scenario.steps() == 1 ? " step)" : " steps)"));
+            out.println("  " + scenario.id() + "  " + scenario.name() + "  (" + scenario.steps()
+                    + (scenario.steps() == 1 ? " step)" : " steps)"));
         }
         out.println();
         out.println("Requests");
@@ -127,7 +130,7 @@ public final class ListCommand implements Command {
             out.println("  (none)");
         }
         for (RequestLine request : listing.requests()) {
-            out.println(String.format("  %-7s %s", request.method(), request.name()));
+            out.println(String.format("  %s  %-7s %s", request.id(), request.method(), request.name()));
         }
     }
 }

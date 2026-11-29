@@ -12,11 +12,36 @@ public class Dispatcher {
     @Use
     private ListCommand listCommand;
 
+    @Use
+    private SendCommand sendCommand;
+
+    @Use
+    private ImportCommand importCommand;
+
+    @Use
+    private UpdateCommand updateCommand;
+
+    @Use
+    private ProjectsCommand projectsCommand;
+
+    @Use
+    private EnvCommand envCommand;
+
+    @Use
+    private VarCommand varCommand;
+
+    @Use
+    private AddCommand addCommand;
+
+    @Use
+    private RemoveCommand removeCommand;
+
     private List<Command> commands = List.of();
 
     @OnInit
     private void collectCommands() {
-        commands = List.of(listCommand);
+        commands = List.of(listCommand, sendCommand, importCommand, updateCommand, envCommand, varCommand,
+                projectsCommand, addCommand, removeCommand);
     }
 
     int dispatch(List<String> raw, PrintStream out, PrintStream err) {

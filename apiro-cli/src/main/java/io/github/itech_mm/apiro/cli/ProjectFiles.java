@@ -6,13 +6,32 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Optional;
 
 final class ProjectFiles {
 
     private ProjectFiles() {
     }
 
-    static ProjectStore.Opened open(String file) {
+    static ProjectStore.Opened open(String reference) {
+        return openFile(resolve(reference));
+    }
+
+    static String resolve(String reference) {
+        if (!ProjectRegistry.isName(reference)) {
+            return reference;
+        }
+        Optional<ProjectRegistry.Entry> entry = ProjectRegistry.standard().find(reference);
+        if (entry.isPresent()) {
+            return entry.get().file();
+        }
+        if (Files.isRegularFile(Path.of(reference))) {
+            return reference;
+        }
+        throw new CliException(ProjectRegistry.unknown(reference));
+    }
+
+    static ProjectStore.Opened openFile(String file) {
         Path path;
         try {
             path = Path.of(file);

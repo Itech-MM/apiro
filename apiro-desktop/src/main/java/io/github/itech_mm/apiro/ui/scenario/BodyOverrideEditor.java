@@ -6,7 +6,7 @@ import io.github.itech_mm.apiro.model.FieldOverride;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.service.http.BodyOverrides;
 import io.github.itech_mm.apiro.ui.EditorStyle;
-import io.github.itech_mm.apiro.ui.JsonPretty;
+import io.github.itech_mm.apiro.service.format.JsonPretty;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;

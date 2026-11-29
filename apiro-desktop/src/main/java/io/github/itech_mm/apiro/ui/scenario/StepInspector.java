@@ -17,7 +17,7 @@ import io.github.itech_mm.apiro.service.scenario.ScenarioGraph;
 import io.github.itech_mm.apiro.service.scenario.StepResult;
 import io.github.itech_mm.apiro.service.scenario.VariableUsage;
 import io.github.itech_mm.apiro.ui.EditorStyle;
-import io.github.itech_mm.apiro.ui.JsonPretty;
+import io.github.itech_mm.apiro.service.format.JsonPretty;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import java.util.ArrayList;
 import java.util.List;

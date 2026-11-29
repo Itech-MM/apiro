@@ -23,7 +23,7 @@ import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.ui.EditorStyle;
-import io.github.itech_mm.apiro.ui.JsonPretty;
+import io.github.itech_mm.apiro.service.format.JsonPretty;
 import javafx.animation.KeyFrame;
 import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;

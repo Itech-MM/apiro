@@ -12,7 +12,7 @@ final class Usage {
         text.append("Usage: apiro <command> [options]\n\n");
         text.append("Commands:\n");
         for (Command command : commands) {
-            text.append(String.format("  %-8s%s%n", command.name(), command.summary()));
+            text.append(String.format("  %-10s%s%n", command.name(), command.summary()));
         }
         text.append("\nGlobal options:\n");
         text.append(String.format("  %-16s%s%n", "--no-banner", "Do not print the start-up banner"));
