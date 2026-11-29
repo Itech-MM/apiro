@@ -352,9 +352,16 @@ public class WorkspaceController implements Routable {
 
 		savedOrder = new ArrayList<>(tabStore.loadTabs());
 		savedSelected = tabStore.selectedTab();
-		for (OpenProject loaded : List.copyOf(session.projects())) {
-			restoreTabs(loaded);
+		restoring = true;
+		try {
+		    for (OpenProject loaded : List.copyOf(session.projects())) {
+		        restoreTabs(loaded);
+		    }
+		} finally {
+		    restoring = false;
 		}
+		persistTabs();
+		
 		requestTabs.getTabs().addListener((ListChangeListener<Tab>) change -> persistTabs());
 		requestTabs.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> persistTabs());
 
@@ -711,6 +718,7 @@ public class WorkspaceController implements Routable {
 		String prefix = project.id() + "/";
 		Tab before = requestTabs.getSelectionModel().getSelectedItem();
 		boolean any = false;
+		boolean outer = restoring;
 		restoring = true;
 		try {
 			for (String key : List.copyOf(savedOrder)) {
@@ -741,7 +749,7 @@ public class WorkspaceController implements Routable {
 				}
 			}
 		} finally {
-			restoring = false;
+			restoring = outer;
 		}
 		if (!any) {
 			return;
@@ -759,7 +767,9 @@ public class WorkspaceController implements Routable {
 		} else if (before != null) {
 			requestTabs.getSelectionModel().select(before);
 		}
-		persistTabs();
+		if (!restoring) {
+			persistTabs();
+		}
 	}
 
 	private int insertIndex(String key) {
