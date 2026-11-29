@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<StackPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="io.github.itech_mm.apiro.ui.page.history.HistoryController" styleClass="page">
+    <VBox alignment="CENTER" spacing="8" maxWidth="480">
+        <Label text="History" styleClass="welcome-title" />
+        <Label text="Recently sent requests will be listed here." styleClass="welcome-subtitle" />
+    </VBox>
+</StackPane>

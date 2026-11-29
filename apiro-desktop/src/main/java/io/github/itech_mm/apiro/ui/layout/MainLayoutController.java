@@ -21,7 +21,9 @@ import io.github.itech_mm.apiro.ui.AppCommands;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.RunCommand;
-import io.github.itech_mm.apiro.ui.SidePanelState;
+import io.github.itech_mm.apiro.ui.Navigation;
+import io.github.itech_mm.apiro.ui.Pages;
+import io.github.itech_mm.apiro.ui.WorkspaceViewState;
 import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.AuthEditorView;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
@@ -182,14 +184,16 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private AppStatus status;
 
 	@Use
-	private SidePanelState sidePanel;
+	private Navigation navigation;
+
+	@Use
+	private WorkspaceViewState viewState;
 
 	private final Subscriptions subscriptions = new Subscriptions();
 	private final Runnable newProjectCommand = this::onNewProject;
 	private final Runnable openProjectCommand = this::onOpenProject;
 	private final Runnable saveCommand = this::onSave;
 
-	private Button activeRail;
 	private boolean syncingEnvironment;
 
 	@Override
@@ -220,6 +224,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		subscriptions.on(session.activeProperty(), (obs, oldValue, newValue) -> syncEnvironments(session.project()));
 		subscriptions.on(runService.runningIds(), (SetChangeListener<String>) change -> refreshRunState());
 		subscriptions.on(session.selectedRequestIdProperty(), (obs, oldId, newId) -> refreshRunState());
+		subscriptions.on(viewState.treeVisibleProperty(), (obs, oldValue, newValue) -> syncRail());
 		setupMenu();
 		setupSaveState();
 
@@ -343,27 +348,26 @@ public class MainLayoutController extends LayoutController implements Routable {
 		updateEnvIndicator(envCombo.getSelectionModel().getSelectedItem());
 	}
 
-	private void selectRail(Button rail, String title) {
-		boolean present = sidePanel.visibleProperty().get();
-		if (present && rail == activeRail) {
-			sidePanel.visibleProperty().set(false);
-			setActiveRail(null);
+	private void selectRail(String page) {
+		if (page.equals(navigation.current())) {
+			if (Pages.WORKSPACE.equals(page)) {
+				viewState.treeVisibleProperty().set(!viewState.treeVisibleProperty().get());
+			}
 			return;
 		}
-		sidePanel.titleProperty().set(title);
-		sidePanel.visibleProperty().set(true);
-		setActiveRail(rail);
+		if (Pages.WORKSPACE.equals(page)) {
+			viewState.treeVisibleProperty().set(true);
+		}
+		navigation.go(page);
 	}
 
 	private void syncRail() {
-		Button active = null;
-		if (sidePanel.visibleProperty().get()) {
-			active = switch (sidePanel.titleProperty().get()) {
-			case "History" -> historyRailButton;
-			case "Environments" -> environmentsRailButton;
-			default -> requestsRailButton;
-			};
-		}
+		Button active = switch (navigation.current()) {
+		case Pages.HISTORY -> historyRailButton;
+		case Pages.ENVIRONMENTS -> environmentsRailButton;
+		case Pages.WORKSPACE -> viewState.treeVisibleProperty().get() ? requestsRailButton : null;
+		default -> null;
+		};
 		setActiveRail(active);
 	}
 
@@ -373,7 +377,6 @@ public class MainLayoutController extends LayoutController implements Routable {
 		if (active != null) {
 			active.getStyleClass().add(RAIL_ACTIVE);
 		}
-		activeRail = active;
 	}
 
 	@FXML
@@ -484,7 +487,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private void onSettings() {
-		status.show("Settings");
+		navigation.go(Pages.SETTINGS);
 	}
 
 	@FXML
@@ -507,17 +510,17 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private void onRailRequests() {
-		selectRail(requestsRailButton, "Requests");
+		selectRail(Pages.WORKSPACE);
 	}
 
 	@FXML
 	private void onRailHistory() {
-		selectRail(historyRailButton, "History");
+		selectRail(Pages.HISTORY);
 	}
 
 	@FXML
 	private void onRailEnvironments() {
-		selectRail(environmentsRailButton, "Environments");
+		selectRail(Pages.ENVIRONMENTS);
 	}
 
 	private void rebuildRecentMenu() {

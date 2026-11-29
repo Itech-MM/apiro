@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<StackPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="io.github.itech_mm.apiro.ui.page.environments.EnvironmentsController" styleClass="page">
+    <VBox alignment="CENTER" spacing="8" maxWidth="480">
+        <Label text="Environments" styleClass="welcome-title" />
+        <Label text="Manage the environments of the open project here." styleClass="welcome-subtitle" />
+    </VBox>
+</StackPane>

@@ -9,7 +9,9 @@ import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableSet;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,10 +31,15 @@ public class RequestRunService {
     private final ObservableSet<String> running = FXCollections.observableSet();
     private final ObservableSet<String> runningView = FXCollections.unmodifiableObservableSet(running);
     private final Map<String, CancelToken> tokens = new ConcurrentHashMap<>();
+    private final Map<String, Long> started = new ConcurrentHashMap<>();
+    private final Map<String, Result> results = new ConcurrentHashMap<>();
     private final ExecutorService pool = createPool();
 
     @Use
     private RequestExecutor executor;
+
+    public record Result(SendOutcome outcome, List<String> unresolved) {
+    }
 
     public ObservableSet<String> runningIds() {
         return runningView;
@@ -40,6 +47,27 @@ public class RequestRunService {
 
     public boolean isRunning(String requestId) {
         return requestId != null && running.contains(requestId);
+    }
+
+    public long startedNanos(String requestId) {
+        return started.getOrDefault(requestId, System.nanoTime());
+    }
+
+    public Optional<Result> lastResult(String requestId) {
+        return requestId == null ? Optional.empty() : Optional.ofNullable(results.get(requestId));
+    }
+
+    public void remember(String requestId, SendOutcome outcome, List<String> unresolved) {
+        if (requestId != null) {
+            results.put(requestId, new Result(outcome, unresolved == null ? List.of() : List.copyOf(unresolved)));
+        }
+    }
+
+    public void forget(String requestId) {
+        if (requestId != null) {
+            results.remove(requestId);
+            started.remove(requestId);
+        }
     }
 
     public boolean run(String requestId, PreparedRequest request, Consumer<SendOutcome> onFinished) {
@@ -50,13 +78,16 @@ public class RequestRunService {
         if (tokens.putIfAbsent(requestId, token) != null) {
             return false;
         }
+        results.remove(requestId);
+        started.put(requestId, System.nanoTime());
         running.add(requestId);
         try {
             CompletableFuture.supplyAsync(() -> executor.send(request, token), pool)
                     .whenComplete((outcome, error) -> Platform.runLater(
-                            () -> finish(requestId, token, outcome != null ? outcome : failure(error), onFinished)));
+                            () -> finish(requestId, token, outcome != null ? outcome : failure(error),
+                                    request.unresolved(), onFinished)));
         } catch (RejectedExecutionException error) {
-            finish(requestId, token, failure(error), onFinished);
+            finish(requestId, token, failure(error), request.unresolved(), onFinished);
         }
         return true;
     }
@@ -81,10 +112,17 @@ public class RequestRunService {
         pool.shutdownNow();
     }
 
-    private void finish(String requestId, CancelToken token, SendOutcome outcome, Consumer<SendOutcome> onFinished) {
+    private void finish(String requestId, CancelToken token, SendOutcome outcome, List<String> unresolved,
+                        Consumer<SendOutcome> onFinished) {
         tokens.remove(requestId, token);
-        running.remove(requestId);
-        onFinished.accept(outcome);
+        if (started.containsKey(requestId)) {
+            remember(requestId, outcome, unresolved);
+        }
+        try {
+            onFinished.accept(outcome);
+        } finally {
+            running.remove(requestId);
+        }
     }
 
     private static SendOutcome failure(Throwable error) {

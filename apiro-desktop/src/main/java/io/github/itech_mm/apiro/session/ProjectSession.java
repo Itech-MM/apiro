@@ -121,6 +121,13 @@ public class ProjectSession {
         } : next;
     }
 
+    public void unregisterFlush(Runnable current) {
+        if (flush == current) {
+            flush = () -> {
+            };
+        }
+    }
+
     public Optional<ProjectSlot> slotFor(String treeId) {
         return slots.stream().filter(slot -> slot.id().equals(treeId)).findFirst();
     }

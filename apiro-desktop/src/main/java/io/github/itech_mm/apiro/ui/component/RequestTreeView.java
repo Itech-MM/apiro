@@ -24,7 +24,7 @@ import io.github.itech_mm.apiro.ui.AppCommands.Command;
 import io.github.itech_mm.apiro.ui.AppCommands;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.OpenRequests;
-import io.github.itech_mm.apiro.ui.SidePanelState;
+import io.github.itech_mm.apiro.ui.WorkspaceViewState;
 import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.settings.ImportManifestDialog;
 import io.github.itech_mm.apiro.ui.settings.ProjectSettingsDialog;
@@ -113,7 +113,7 @@ public class RequestTreeView {
     private AppStatus status;
 
     @Use
-    private SidePanelState sidePanel;
+    private WorkspaceViewState viewState;
 
     @FxUse(scope = FxScope.PROTOTYPE)
     private FxProvider<AuthEditorView> authEditors;
@@ -128,7 +128,7 @@ public class RequestTreeView {
 
     private boolean rebuilding;
     private boolean syncingSelection;
-    private boolean connected;
+    private Object owner;
 
     private String draggedId;
 
@@ -137,15 +137,14 @@ public class RequestTreeView {
         addRequestButton.setTooltip(new Tooltip("New request"));
         addFolderButton.setTooltip(new Tooltip("New folder"));
         collapseAllButton.setTooltip(new Tooltip("Collapse all"));
-        panelTitleLabel.textProperty().bind(sidePanel.titleProperty());
         setupRequestTree();
     }
 
-    public void connect() {
-        if (connected) {
-            return;
+    public void connect(Object next) {
+        if (owner != null) {
+            release();
         }
-        connected = true;
+        owner = next;
         watchSelection();
         subscriptions.on(session.treeVersionProperty(), (obs, oldValue, newValue) -> rebuild());
         subscriptions.on(session.projectProperty(), (obs, oldValue, newValue) -> refreshValues(newValue));
@@ -155,13 +154,25 @@ public class RequestTreeView {
         rebuild();
     }
 
-    @PreDestroy
-    private void destroy() {
+    public void disconnect(Object previous) {
+        if (owner == null || owner != previous) {
+            return;
+        }
+        release();
+        owner = null;
+    }
+
+    private void release() {
         subscriptions.close();
-        panelTitleLabel.textProperty().unbind();
         commands.unregister(Command.NEW_REQUEST, newRequestCommand);
         commands.unregister(Command.NEW_FOLDER, newFolderCommand);
         commands.unregister(Command.COLLAPSE_ALL, collapseAllCommand);
+    }
+
+    @PreDestroy
+    private void destroy() {
+        release();
+        owner = null;
         requestTree.setRoot(null);
     }
 
@@ -258,6 +269,8 @@ public class RequestTreeView {
                 root.getChildren().add(buildTree(open.project(), expanded));
             }
             requestTree.setRoot(root);
+            root.addEventHandler(TreeItem.<ProjectItem>branchExpandedEvent(), event -> track(event.getTreeItem(), true));
+            root.addEventHandler(TreeItem.<ProjectItem>branchCollapsedEvent(), event -> track(event.getTreeItem(), false));
             if (!selectedId.isEmpty()) {
                 restored = find(root, selectedId);
             }
@@ -297,8 +310,14 @@ public class RequestTreeView {
         node.getChildren().forEach(child -> refresh(child, project));
     }
 
+    private void track(TreeItem<ProjectItem> node, boolean expanded) {
+        if (node != null && node.getValue() instanceof Folder folder) {
+            viewState.setExpanded(folder.id(), expanded);
+        }
+    }
+
     private Set<String> expandedIds() {
-        Set<String> ids = new HashSet<>();
+        Set<String> ids = new HashSet<>(viewState.expandedNodes());
         TreeItem<ProjectItem> root = requestTree.getRoot();
         if (root != null) {
             root.getChildren().forEach(child -> collectExpanded(child, ids));

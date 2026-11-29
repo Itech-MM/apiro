@@ -13,6 +13,13 @@ public class RunCommand {
         } : next;
     }
 
+    public void unregister(Runnable current) {
+        if (handler == current) {
+            handler = () -> {
+            };
+        }
+    }
+
     public void run() {
         handler.run();
     }

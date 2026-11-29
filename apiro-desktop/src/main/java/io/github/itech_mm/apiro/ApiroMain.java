@@ -10,7 +10,11 @@ import io.github.itech_framework.java_fx.ITechJavaFxApplication;
 import io.github.itech_framework.java_fx.router.config.RouterConfig;
 import io.github.itech_framework.java_fx.ui.layout.LayoutConfig;
 import io.github.itech_mm.apiro.ui.MonoFont;
+import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.WorkspaceController;
+import io.github.itech_mm.apiro.ui.page.appsettings.AppSettingsController;
+import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsController;
+import io.github.itech_mm.apiro.ui.page.history.HistoryController;
 import javafx.scene.image.Image;
 import javafx.stage.Stage;
 
@@ -29,7 +33,10 @@ public class ApiroMain extends ITechJavaFxApplication {
 
         router.getConfig().addLayoutConfig("main", new LayoutConfig("/views/layout/main.fxml"));
 
-        router.registerRoute("workspace", "/views/workspace-view.fxml", WorkspaceController.class, null,"main");
+        router.registerRoute(Pages.WORKSPACE, "/views/workspace-view.fxml", WorkspaceController.class, null, "main");
+        router.registerRoute(Pages.ENVIRONMENTS, "/views/page/environments-view.fxml", EnvironmentsController.class, null, "main");
+        router.registerRoute(Pages.HISTORY, "/views/page/history-view.fxml", HistoryController.class, null, "main");
+        router.registerRoute(Pages.SETTINGS, "/views/page/settings-view.fxml", AppSettingsController.class, null, "main");
     }
 
     @Override
@@ -40,7 +47,7 @@ public class ApiroMain extends ITechJavaFxApplication {
         primaryStage.setMinHeight(600);
         router.initialize(ApiroMain.class, primaryStage);
         router.getConfig().addStyleSheets(MonoFont.stylesheet());
-        router.to("workspace");
+        router.to(Pages.WORKSPACE);
         primaryStage.setMaximized(true);
 
         primaryStage.getIcons().addAll(

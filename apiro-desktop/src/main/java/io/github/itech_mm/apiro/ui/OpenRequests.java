@@ -19,6 +19,14 @@ public class OpenRequests {
         } : reload;
     }
 
+    public void unregister(Supplier<Set<String>> dirtyIds, Consumer<Set<String>> reload) {
+        if (dirty == dirtyIds && reloader == reload) {
+            dirty = Set::of;
+            reloader = ids -> {
+            };
+        }
+    }
+
     public Set<String> dirtyIds() {
         return dirty.get();
     }

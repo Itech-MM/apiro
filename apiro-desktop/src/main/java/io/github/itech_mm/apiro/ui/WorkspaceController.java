@@ -17,6 +17,8 @@ import java.util.Objects;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import io.github.itech_framework.core.annotations.dependency.Use;
@@ -69,6 +71,7 @@ import io.github.itech_mm.apiro.ui.component.ResponsePanelView;
 import io.github.itech_mm.apiro.ui.component.WelcomePane;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import io.github.itech_mm.apiro.ui.scenario.ScenarioPane;
+import io.github.itech_mm.apiro.ui.scenario.ScenarioWorkspace;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
@@ -92,6 +95,7 @@ import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SplitPane;
+import javafx.scene.control.SplitPane.Divider;
 import javafx.scene.control.Tab;
 import javafx.scene.control.Tooltip;
 import javafx.scene.control.TabPane;
@@ -165,9 +169,6 @@ public class WorkspaceController implements Routable {
 	@Use
 	private AppCommands commands;
 
-	@Use
-	private SidePanelState sidePanel;
-
 	@FxUse
 	private RequestTreeView tree;
 
@@ -208,6 +209,12 @@ public class WorkspaceController implements Routable {
 	@Use
 	private OpenProjectsStore tabStore;
 
+	@Use
+	private ScenarioWorkspace scenarioWorkspace;
+
+	@Use
+	private WorkspaceViewState viewState;
+
 	private List<String> savedOrder = new ArrayList<>();
 	private String savedSelected = "";
 	private boolean restoring;
@@ -229,6 +236,54 @@ public class WorkspaceController implements Routable {
 
 	private final PauseTransition draftTimer = new PauseTransition(Duration.millis(700));
 
+	private final Runnable sendHandler = this::send;
+
+	private final Supplier<Set<String>> dirtySupplier = this::dirtyRequestIds;
+
+	private final Consumer<Set<String>> reloadConsumer = this::reloadRequests;
+
+	private final Runnable commitHandler = this::commit;
+
+	private final Runnable draftFlush = this::flushDrafts;
+
+	private final ChangeListener<Number> dividerListener = (obs, oldValue, newValue) -> viewState
+			.setSideDivider(newValue.doubleValue());
+
+	private Divider trackedDivider;
+
+	private boolean disposed;
+
+	private final ScenarioPane.Host paneHost = new ScenarioPane.Host() {
+		@Override
+		public Project project() {
+			return activeScenario == null ? session.project() : activeScenario.owner.project();
+		}
+
+		@Override
+		public String environmentId() {
+			return activeScenario == null ? "" : activeScenario.owner.environmentIdProperty().get();
+		}
+
+		@Override
+		public StepSender sender() {
+			return executor::send;
+		}
+
+		@Override
+		public RunStore runStore() {
+			return activeScenario == null ? RunStore.NONE : activeScenario.owner.runStore();
+		}
+
+		@Override
+		public void save(ScenarioItem scenario) {
+			if (activeScenario != null) {
+				activeScenario.draft = scenario;
+				refreshScenarioDirty(activeScenario);
+				draftTimer.playFromStart();
+			}
+		}
+	};
+
 	private static final int HEAVY_ROWS = 6;
 
 	private static final int HEAVY_BODY = 200_000;
@@ -237,6 +292,7 @@ public class WorkspaceController implements Routable {
 
 	@OnInit
 	private void init() {
+		viewState.flushDrafts();
 		setupSidePanel();
 		setupMethodCombo();
 		setupUrlGroup();
@@ -248,44 +304,16 @@ public class WorkspaceController implements Routable {
 
 		welcome = new WelcomePane(commands);
 		welcomeHost.getChildren().setAll(welcome);
-		scenarioPane = new ScenarioPane(new ScenarioPane.Host() {
-			@Override
-			public Project project() {
-				return activeScenario == null ? session.project() : activeScenario.owner.project();
-			}
-
-			@Override
-			public String environmentId() {
-				return activeScenario == null ? "" : activeScenario.owner.environmentIdProperty().get();
-			}
-
-			@Override
-			public StepSender sender() {
-				return executor::send;
-			}
-
-			@Override
-			public RunStore runStore() {
-				return activeScenario == null ? RunStore.NONE : activeScenario.owner.runStore();
-			}
-
-			@Override
-			public void save(ScenarioItem scenario) {
-				if (activeScenario != null) {
-					activeScenario.draft = scenario;
-					refreshScenarioDirty(activeScenario);
-					draftTimer.playFromStart();
-				}
-			}
-		});
+		scenarioPane = scenarioWorkspace.pane();
+		scenarioWorkspace.attach(paneHost);
 		scenarioHost.getChildren().setAll(scenarioPane);
 		requestTabs.getTabs().addListener((ListChangeListener<Tab>) change -> refreshWelcome());
-		session.projectProperty().addListener((obs, oldValue, newValue) -> {
+		subscriptions.on(session.projectProperty(), (obs, oldValue, newValue) -> {
 			refreshWelcome();
 			refreshCrumbs();
 		});
-		session.activeProperty().addListener((obs, oldProject, newProject) -> onProjectActivated(newProject));
-		session.projects().addListener((ListChangeListener<OpenProject>) this::onProjectsChanged);
+		subscriptions.on(session.activeProperty(), (obs, oldProject, newProject) -> onProjectActivated(newProject));
+		subscriptions.on(session.projects(), (ListChangeListener<OpenProject>) this::onProjectsChanged);
 		refreshWelcome();
 
 		requestTabs.getTabs().addListener((ListChangeListener<Tab>) this::onTabsChanged);
@@ -296,27 +324,31 @@ public class WorkspaceController implements Routable {
 			refreshCrumbs();
 		});
 
-		session.selectedRequestIdProperty().addListener((obs, oldId, newId) -> open(newId));
-		session.structureProperty().addListener((obs, oldValue, newValue) -> {
+		subscriptions.on(session.selectedRequestIdProperty(), (obs, oldId, newId) -> open(newId));
+		subscriptions.on(session.structureProperty(), (obs, oldValue, newValue) -> {
 			syncTabs();
 			refreshScope();
 			refreshCrumbs();
 		});
-		session.environmentIdProperty().addListener((obs, oldValue, newValue) -> refreshScope());
-		session.savesProperty().addListener((obs, oldValue, newValue) -> {
+		subscriptions.on(session.environmentIdProperty(), (obs, oldValue, newValue) -> refreshScope());
+		subscriptions.on(session.savesProperty(), (obs, oldValue, newValue) -> {
 			markSaved();
 			refreshScope();
 		});
-		runService.runningIds().addListener((SetChangeListener<String>) change -> {
+		subscriptions.on(runService.runningIds(), (SetChangeListener<String>) change -> {
 			String changed = change.wasAdded() ? change.getElementAdded() : change.getElementRemoved();
 			if (active != null && active.id.equals(changed)) {
+				if (change.wasRemoved()) {
+					showResultOf(active);
+				}
 				updateSend();
 				refreshRunning();
 			}
 		});
-		runCommand.register(this::send);
-		openRequests.register(this::dirtyRequestIds, this::reloadRequests);
-		session.registerFlush(this::commit);
+		runCommand.register(sendHandler);
+		openRequests.register(dirtySupplier, reloadConsumer);
+		session.registerFlush(commitHandler);
+		viewState.registerDraftFlush(draftFlush);
 
 		savedOrder = new ArrayList<>(tabStore.loadTabs());
 		savedSelected = tabStore.selectedTab();
@@ -327,20 +359,38 @@ public class WorkspaceController implements Routable {
 		requestTabs.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> persistTabs());
 
 		draftTimer.setOnFinished(event -> persistDrafts());
-		tree.connect();
+		tree.connect(this);
 	}
 
 	@Override
 	public void dispose() {
 		subscriptions.close();
+		flushDrafts();
+		draftTimer.stop();
+		disposed = true;
+		viewState.unregisterDraftFlush(draftFlush);
+		runCommand.unregister(sendHandler);
+		openRequests.unregister(dirtySupplier, reloadConsumer);
+		session.unregisterFlush(commitHandler);
+		scenarioWorkspace.detach(paneHost);
+		tree.disconnect(this);
+		if (trackedDivider != null) {
+			trackedDivider.positionProperty().removeListener(dividerListener);
+			trackedDivider = null;
+		}
+	}
+
+	private void flushDrafts() {
+		refreshEdits();
+		persistTabs();
 	}
 
 	private void setupSidePanel() {
-		if (sidePanel.visibleProperty().get()) {
+		if (viewState.treeVisibleProperty().get()) {
 			workspaceSplit.getItems().add(0, tree.getRoot());
 			Platform.runLater(this::applyInitialDivider);
 		}
-		subscriptions.on(sidePanel.visibleProperty(), (obs, oldValue, shown) -> {
+		subscriptions.on(viewState.treeVisibleProperty(), (obs, oldValue, shown) -> {
 			boolean present = workspaceSplit.getItems().contains(tree.getRoot());
 			if (shown && !present) {
 				workspaceSplit.getItems().add(0, tree.getRoot());
@@ -354,7 +404,7 @@ public class WorkspaceController implements Routable {
 	private void applyInitialDivider() {
 		double width = workspaceSplit.getWidth();
 		if (width > 0) {
-			workspaceSplit.setDividerPositions(SIDE_PANEL_WIDTH / width);
+			placeDivider(width);
 			return;
 		}
 		ChangeListener<Number> listener = new ChangeListener<>() {
@@ -362,11 +412,24 @@ public class WorkspaceController implements Routable {
 			public void changed(ObservableValue<? extends Number> observable, Number oldValue, Number newValue) {
 				if (newValue.doubleValue() > 0) {
 					observable.removeListener(this);
-					workspaceSplit.setDividerPositions(SIDE_PANEL_WIDTH / newValue.doubleValue());
+					placeDivider(newValue.doubleValue());
 				}
 			}
 		};
 		workspaceSplit.widthProperty().addListener(listener);
+	}
+
+	private void placeDivider(double width) {
+		double saved = viewState.sideDivider();
+		workspaceSplit.setDividerPositions(saved > 0 && saved < 1 ? saved : SIDE_PANEL_WIDTH / width);
+		if (trackedDivider != null) {
+			trackedDivider.positionProperty().removeListener(dividerListener);
+			trackedDivider = null;
+		}
+		if (!workspaceSplit.getDividers().isEmpty()) {
+			trackedDivider = workspaceSplit.getDividers().get(0);
+			trackedDivider.positionProperty().addListener(dividerListener);
+		}
 	}
 
 	private void setupUrlGroup() {
@@ -606,6 +669,7 @@ public class WorkspaceController implements Routable {
 					OpenRequest state = stateOf(tab);
 					if (state != null) {
 						runService.cancel(state.id);
+						runService.forget(state.id);
 						open.remove(state.id);
 					}
 				}
@@ -715,7 +779,7 @@ public class WorkspaceController implements Routable {
 	}
 
 	private void persistTabs() {
-		if (restoring || session.slots().stream().anyMatch(slot -> slot.state() == ProjectSlot.State.LOADING)) {
+		if (disposed || restoring || session.slots().stream().anyMatch(slot -> slot.state() == ProjectSlot.State.LOADING)) {
 			return;
 		}
 		List<String> keys = new ArrayList<>();
@@ -732,7 +796,7 @@ public class WorkspaceController implements Routable {
 	}
 
 	private void persistDrafts() {
-		if (restoring || session.slots().stream().anyMatch(slot -> slot.state() == ProjectSlot.State.LOADING)) {
+		if (disposed || restoring || session.slots().stream().anyMatch(slot -> slot.state() == ProjectSlot.State.LOADING)) {
 			return;
 		}
 		for (OpenProject project : session.projects()) {
@@ -823,11 +887,7 @@ public class WorkspaceController implements Routable {
 		}
 		busy.hide();
 		setEditable(true);
-		if (next.replay != null) {
-			next.replay.run();
-		} else {
-			response.clear();
-		}
+		showResultOf(next);
 		refreshRunning();
 		syncSession(next);
 	}
@@ -912,7 +972,7 @@ public class WorkspaceController implements Routable {
 	}
 
 	private void refreshEdits() {
-		if (active == null || loading) {
+		if (disposed || active == null || loading) {
 			return;
 		}
 		RequestItem edited = collect(active);
@@ -1363,8 +1423,8 @@ public class WorkspaceController implements Routable {
 			Project preview = ProjectTree.withRequest(state.owner.project(), edited);
 			prepared = RequestPreparer.prepare(preview, state.owner.environmentIdProperty().get(), edited.id());
 		} catch (RuntimeException e) {
-			state.replay = () -> response.showFailure(FailureKind.INVALID_REQUEST, message(e));
-			state.replay.run();
+			runService.remember(state.id, new SendOutcome.Failed(FailureKind.INVALID_REQUEST, message(e)), List.of());
+			showResultOf(state);
 			return;
 		}
 		if (prepared.unresolved().isEmpty()) {
@@ -1378,26 +1438,25 @@ public class WorkspaceController implements Routable {
 		if (runService.isRunning(state.id)) {
 			return;
 		}
-		List<String> unresolved = prepared.unresolved();
 		OpenProject target = state.owner;
-		state.replay = null;
-		state.startedNanos = System.nanoTime();
-		long started = state.startedNanos;
-		runService.run(state.id, prepared, outcome -> {
-			state.replay = () -> show(outcome, unresolved);
-			record(target, state.id, outcome, started);
-			if (state == active) {
-				state.replay.run();
-				refreshLastRun();
-			}
-		});
+		long started = System.nanoTime();
+		runService.run(state.id, prepared, outcome -> record(target, state.id, outcome, started));
+	}
+
+	private void showResultOf(OpenRequest state) {
+		Optional<RequestRunService.Result> last = runService.lastResult(state.id);
+		if (last.isPresent()) {
+			show(last.get().outcome(), last.get().unresolved());
+		} else {
+			response.clear();
+		}
 	}
 
 	private void refreshRunning() {
 		boolean here = active != null && runService.isRunning(active.id);
 		sendProgress.setVisible(here);
 		if (here) {
-			response.showSending(active.startedNanos);
+			response.showSending(runService.startedNanos(active.id));
 		}
 		refreshLastRun();
 	}
@@ -1521,8 +1580,6 @@ public class WorkspaceController implements Routable {
 		RequestItem baseline;
 		RequestItem draft;
 		boolean dirty;
-		Runnable replay;
-		long startedNanos;
 
 		OpenRequest(OpenProject owner, RequestItem item) {
 			this.owner = owner;
