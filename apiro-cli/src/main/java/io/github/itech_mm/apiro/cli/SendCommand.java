@@ -30,6 +30,7 @@ public final class SendCommand implements Command {
     private static final String FAIL = "--fail";
     private static final String ALLOW_UNRESOLVED = "--allow-unresolved";
     private static final String PRETTY = "--pretty";
+    private static final String DRY_RUN = "--dry-run";
     private static final int SEND_FAILED = 1;
     private static final int HTTP_ERROR = 3;
 
@@ -64,6 +65,20 @@ public final class SendCommand implements Command {
                   --pretty              Indent a JSON response body
                   --fail                Exit with 3 when the status is 400 or higher
                   --allow-unresolved    Send even when some variables have no value
+                  --dry-run             Print the final request without sending it. Secrets
+                                        and authorization are shown as ***
+
+                Changes for this send only, never saved:
+                  --body <text>         Replace the body
+                  --body-file <file>    Replace the body with the content of a UTF-8 file
+                  --set <path=value>    Set a JSON body field to text. Repeatable
+                  --set <path:=value>   Set it to a number, true, false, null, object or list
+                  --remove <path>       Remove a JSON body field. Repeatable
+                  --query <name=value>  Add or replace a query parameter. Repeatable
+                  -H, --header <text>   Add or replace a header, as "Name: value". Repeatable
+
+                A path names a field, such as customer.name or items[0].qty.
+                Use --body-file when quoting JSON on the command line gets difficult.
 
                 Exit codes:
                   0   A response was received
@@ -75,12 +90,13 @@ public final class SendCommand implements Command {
 
     @Override
     public Set<String> valueOptions() {
-        return Set.of(ENV, ENV_SHORT, VAR);
+        return Set.of(ENV, ENV_SHORT, VAR, SendChanges.BODY, SendChanges.BODY_FILE, SendChanges.SET,
+                SendChanges.REMOVE, SendChanges.QUERY, SendChanges.HEADER, SendChanges.HEADER_SHORT);
     }
 
     @Override
     public Set<String> flagOptions() {
-        return Set.of(INCLUDE, INCLUDE_SHORT, JSON, PRETTY, FAIL, ALLOW_UNRESOLVED);
+        return Set.of(INCLUDE, INCLUDE_SHORT, JSON, PRETTY, FAIL, ALLOW_UNRESOLVED, DRY_RUN);
     }
 
     @Override
@@ -92,11 +108,25 @@ public final class SendCommand implements Command {
         ProjectLookup.Found found = ProjectLookup.request(project, arguments.positionals().get(1));
         Environment environment = environment(project, arguments);
         List<Variable> overrides = variables(arguments.values(VAR));
+        SendChanges changes = SendChanges.of(arguments, found.request().body());
         warnEmptySecrets(environment, overrides, err);
 
-        PreparedRequest prepared = RequestPreparer.prepare(project, environment == null ? "" : environment.id(),
-                found.request().id(), List.of(), overrides);
-        checkUnresolved(project, environment, prepared.unresolved(), arguments.flag(ALLOW_UNRESOLVED), err);
+        boolean dryRun = arguments.flag(DRY_RUN);
+        Project used = dryRun ? DryRun.masked(project) : project;
+        String environmentId = environment == null ? "" : environment.id();
+        PreparedRequest prepared = prepare(used, environmentId, found.request().id(), overrides, changes);
+        checkUnresolved(project, environment, prepared.unresolved(),
+                dryRun || arguments.flag(ALLOW_UNRESOLVED), err);
+        if (dryRun) {
+            DryRun.Result result = DryRun.result(used, found, environmentId, overrides, prepared,
+                    withoutUserInfo(prepared.url()), arguments.flag(PRETTY));
+            if (arguments.flag(JSON)) {
+                SendOutput.json(out, result);
+            } else {
+                DryRun.print(out, result);
+            }
+            return 0;
+        }
 
         String method = prepared.method().name();
         String url = printable(prepared.url());
@@ -129,6 +159,18 @@ public final class SendCommand implements Command {
             err.println("apiro: " + method + " " + url + " failed (" + kind + "): " + message);
         }
         return SEND_FAILED;
+    }
+
+    private static PreparedRequest prepare(Project project, String environmentId, String requestId,
+                                           List<Variable> overrides, SendChanges changes) {
+        try {
+            return RequestPreparer.prepare(project, environmentId, requestId, List.of(), overrides,
+                    changes.headers(), changes.body(), changes.query(), null);
+        } catch (IllegalArgumentException error) {
+            String message = error.getMessage();
+            throw new CliException(message == null ? "The request cannot be prepared"
+                    : message.replace("use Replace instead", "use --body or --body-file instead"));
+        }
     }
 
     private static Environment environment(Project project, Arguments arguments) {
@@ -184,6 +226,10 @@ public final class SendCommand implements Command {
     private static String printable(String url) {
         int query = url.indexOf('?');
         String bare = query < 0 ? url : url.substring(0, query);
-        return bare.replaceFirst("(?<=://)[^/@]*@", "");
+        return withoutUserInfo(bare);
+    }
+
+    private static String withoutUserInfo(String url) {
+        return url.replaceFirst("(?<=://)[^/?#@]*@", "");
     }
 }

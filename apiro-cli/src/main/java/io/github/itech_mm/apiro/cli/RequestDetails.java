@@ -95,7 +95,7 @@ record RequestDetails(String id, String request, String method, String url, List
         return value.isEmpty() || ONLY_REFERENCES.matcher(value).matches() ? value : HIDDEN;
     }
 
-    private static Body body(RequestBody body) {
+    static Body body(RequestBody body) {
         List<Entry> form = body.form().stream().map(RequestDetails::entry).toList();
         List<Part> parts = body.parts().stream()
                 .map(part -> part.kind() == PartKind.FILE
