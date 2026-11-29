@@ -64,12 +64,15 @@ import io.github.itech_mm.apiro.ui.component.BusyOverlay;
 import io.github.itech_mm.apiro.ui.component.CollapsibleSectionView;
 import io.github.itech_mm.apiro.ui.component.KeyValueRow;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
+import io.github.itech_mm.apiro.ui.component.RequestTreeView;
 import io.github.itech_mm.apiro.ui.component.ResponsePanelView;
 import io.github.itech_mm.apiro.ui.component.WelcomePane;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import io.github.itech_mm.apiro.ui.scenario.ScenarioPane;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.SetChangeListener;
@@ -88,6 +91,7 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.Tooltip;
 import javafx.scene.control.TabPane;
@@ -104,6 +108,11 @@ import javafx.util.Duration;
 
 @FxController
 public class WorkspaceController implements Routable {
+
+	private static final double SIDE_PANEL_WIDTH = 240.0;
+
+	@FXML
+	private SplitPane workspaceSplit;
 
 	@FXML
 	private TabPane requestTabs;
@@ -155,6 +164,14 @@ public class WorkspaceController implements Routable {
 
 	@Use
 	private AppCommands commands;
+
+	@Use
+	private SidePanelState sidePanel;
+
+	@FxUse
+	private RequestTreeView tree;
+
+	private final Subscriptions subscriptions = new Subscriptions();
 
 	private WelcomePane welcome;
 
@@ -220,6 +237,7 @@ public class WorkspaceController implements Routable {
 
 	@OnInit
 	private void init() {
+		setupSidePanel();
 		setupMethodCombo();
 		setupUrlGroup();
 		setupSections();
@@ -309,6 +327,46 @@ public class WorkspaceController implements Routable {
 		requestTabs.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> persistTabs());
 
 		draftTimer.setOnFinished(event -> persistDrafts());
+		tree.connect();
+	}
+
+	@Override
+	public void dispose() {
+		subscriptions.close();
+	}
+
+	private void setupSidePanel() {
+		if (sidePanel.visibleProperty().get()) {
+			workspaceSplit.getItems().add(0, tree.getRoot());
+			Platform.runLater(this::applyInitialDivider);
+		}
+		subscriptions.on(sidePanel.visibleProperty(), (obs, oldValue, shown) -> {
+			boolean present = workspaceSplit.getItems().contains(tree.getRoot());
+			if (shown && !present) {
+				workspaceSplit.getItems().add(0, tree.getRoot());
+				Platform.runLater(this::applyInitialDivider);
+			} else if (!shown && present) {
+				workspaceSplit.getItems().remove(tree.getRoot());
+			}
+		});
+	}
+
+	private void applyInitialDivider() {
+		double width = workspaceSplit.getWidth();
+		if (width > 0) {
+			workspaceSplit.setDividerPositions(SIDE_PANEL_WIDTH / width);
+			return;
+		}
+		ChangeListener<Number> listener = new ChangeListener<>() {
+			@Override
+			public void changed(ObservableValue<? extends Number> observable, Number oldValue, Number newValue) {
+				if (newValue.doubleValue() > 0) {
+					observable.removeListener(this);
+					workspaceSplit.setDividerPositions(SIDE_PANEL_WIDTH / newValue.doubleValue());
+				}
+			}
+		};
+		workspaceSplit.widthProperty().addListener(listener);
 	}
 
 	private void setupUrlGroup() {

@@ -14,6 +14,7 @@ public class AppCommands {
         OPEN_PROJECT("Shortcut+O"),
         NEW_REQUEST("Shortcut+N"),
         NEW_FOLDER(null),
+        COLLAPSE_ALL(null),
         SAVE("Shortcut+S");
 
         private final String shortcut;
@@ -31,6 +32,10 @@ public class AppCommands {
 
     public void register(Command command, Runnable handler) {
         handlers.put(command, handler);
+    }
+
+    public void unregister(Command command, Runnable handler) {
+        handlers.remove(command, handler);
     }
 
     public void run(Command command) {

@@ -4,8 +4,10 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<VBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
-      fx:controller="io.github.itech_mm.apiro.ui.WorkspaceController" styleClass="page">
+<SplitPane fx:id="workspaceSplit" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="io.github.itech_mm.apiro.ui.WorkspaceController" styleClass="main-split"
+           dividerPositions="0.17">
+<VBox styleClass="page" minWidth="420">
     <TabPane fx:id="requestTabs" styleClass="request-tabs" tabClosingPolicy="SELECTED_TAB" />
     <StackPane fx:id="welcomeHost" styleClass="page" VBox.vgrow="ALWAYS" />
     <StackPane fx:id="scenarioHost" styleClass="page" VBox.vgrow="ALWAYS" visible="false" managed="false" />
@@ -42,3 +44,4 @@
         </SplitPane>
     </VBox>
 </VBox>
+</SplitPane>

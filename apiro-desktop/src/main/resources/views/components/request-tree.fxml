@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<VBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+      fx:id="root" styleClass="requests-panel" minWidth="180" maxWidth="480" prefWidth="240"
+      SplitPane.resizableWithParent="false">
+    <HBox styleClass="panel-header" alignment="CENTER_LEFT" spacing="2">
+        <Label fx:id="panelTitleLabel" text="Requests" styleClass="panel-title" />
+        <Region HBox.hgrow="ALWAYS" />
+        <Button fx:id="addRequestButton" styleClass="icon-button, icon-button-sm" onAction="#onAddRequest">
+            <graphic>
+                <Region styleClass="icon, icon-plus, icon-sm" />
+            </graphic>
+        </Button>
+        <Button fx:id="addFolderButton" styleClass="icon-button, icon-button-sm" onAction="#onAddFolder">
+            <graphic>
+                <Region styleClass="icon, icon-folder-plus, icon-sm" />
+            </graphic>
+        </Button>
+        <Button fx:id="collapseAllButton" styleClass="icon-button, icon-button-sm" onAction="#onCollapseAll">
+            <graphic>
+                <Region styleClass="icon, icon-minus, icon-sm" />
+            </graphic>
+        </Button>
+    </HBox>
+    <TreeView fx:id="requestTree" styleClass="request-tree" VBox.vgrow="ALWAYS" />
+</VBox>
