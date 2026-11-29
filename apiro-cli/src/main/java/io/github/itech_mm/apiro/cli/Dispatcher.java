@@ -13,6 +13,9 @@ public class Dispatcher {
     private ListCommand listCommand;
 
     @Use
+    private ShowCommand showCommand;
+
+    @Use
     private SendCommand sendCommand;
 
     @Use
@@ -40,7 +43,7 @@ public class Dispatcher {
 
     @OnInit
     private void collectCommands() {
-        commands = List.of(listCommand, sendCommand, importCommand, updateCommand, envCommand, varCommand,
+        commands = List.of(listCommand, showCommand, sendCommand, importCommand, updateCommand, envCommand, varCommand,
                 projectsCommand, addCommand, removeCommand);
     }
 
