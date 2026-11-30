@@ -24,6 +24,11 @@ public final class VariableTable extends VBox {
 
     private final List<Row> rows = new ArrayList<>();
 
+    private Runnable onChange = () -> {
+    };
+
+    private boolean quiet;
+
     public VariableTable(boolean allowSecret) {
         this.allowSecret = allowSecret;
         setSpacing(8);
@@ -33,10 +38,20 @@ public final class VariableTable extends VBox {
         getChildren().addAll(rowBox, addButton);
     }
 
+    public void setOnChange(Runnable next) {
+        onChange = next == null ? () -> {
+        } : next;
+    }
+
     public void setItems(List<Variable> variables) {
-        rows.clear();
-        rowBox.getChildren().clear();
-        variables.forEach(variable -> add(variable, false));
+        quiet = true;
+        try {
+            rows.clear();
+            rowBox.getChildren().clear();
+            variables.forEach(variable -> add(variable, false));
+        } finally {
+            quiet = false;
+        }
     }
 
     public List<Variable> getItems() {
@@ -53,11 +68,19 @@ public final class VariableTable extends VBox {
         if (focus) {
             Platform.runLater(row.key::requestFocus);
         }
+        changed();
     }
 
     private void remove(Row row) {
         rows.remove(row);
         rowBox.getChildren().remove(row.box);
+        changed();
+    }
+
+    private void changed() {
+        if (!quiet) {
+            onChange.run();
+        }
     }
 
     private final class Row {
@@ -113,6 +136,10 @@ public final class VariableTable extends VBox {
                 box.getChildren().add(secret);
             }
             box.getChildren().add(removeButton);
+            key.textProperty().addListener((obs, was, now) -> changed());
+            plain.valueProperty().addListener((obs, was, now) -> changed());
+            enabled.selectedProperty().addListener((obs, was, now) -> changed());
+            secret.selectedProperty().addListener((obs, was, now) -> changed());
         }
 
         private void markDisabled(boolean disabled) {

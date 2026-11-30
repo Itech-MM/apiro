@@ -121,6 +121,9 @@ public class RequestTreeView {
     @FxUse(scope = FxScope.PROTOTYPE)
     private FxProvider<KeyValueTableView> keyValueTables;
 
+    @FxUse(scope = FxScope.PROTOTYPE)
+    private FxProvider<EnvironmentEditorView> environmentEditors;
+
     private final Subscriptions subscriptions = new Subscriptions();
     private final Runnable newRequestCommand = this::onAddRequest;
     private final Runnable newFolderCommand = this::onAddFolder;
@@ -520,7 +523,8 @@ public class RequestTreeView {
 
     private void openProjectSettings(TreeItem<ProjectItem> node) {
         activateOwner(node);
-        ProjectSettingsDialog.open(root.getScene().getWindow(), session, authEditors, keyValueTables);
+        ProjectSettingsDialog.open(root.getScene().getWindow(), session, authEditors, keyValueTables,
+                environmentEditors);
     }
 
     private void renameItem(TreeItem<ProjectItem> node) {

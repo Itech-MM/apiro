@@ -5,6 +5,7 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.service.manifest.ManifestImporter;
 import io.github.itech_mm.apiro.service.manifest.ManifestReimport;
 import io.github.itech_mm.apiro.ui.component.AuthEditorView;
+import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -36,7 +37,7 @@ public final class NewProjectDialog {
 	}
 
 	public static void open(Window owner, Path defaultLocation, FxProvider<AuthEditorView> authEditors,
-			FxProvider<KeyValueTableView> tables, Creator creator) {
+			FxProvider<KeyValueTableView> tables, FxProvider<EnvironmentEditorView> environmentEditors, Creator creator) {
 		ProjectDraft draft = new ProjectDraft(Project.create(DEFAULT_NAME));
 		NewProjectGeneralPage general = new NewProjectGeneralPage(draft, owner, defaultLocation, DEFAULT_NAME);
 		SettingsPage generalPage = general.page();
@@ -54,7 +55,7 @@ public final class NewProjectDialog {
 		List<SettingsPage> pages = List.of(generalPage, manifestPage, reviewPage,
 				new AuthorizationPage(draft, authEditors.create()).page(),
 				new HeadersPage(draft, tables.create()).page(),
-				new VariablesPage(draft, tables.create()).page(), new EnvironmentsPage(draft).page(),
+				new VariablesPage(draft, tables.create()).page(), new EnvironmentsPage(draft, environmentEditors.create()).page(),
 				new RequestDefaultsPage(draft).page());
 		SettingsShell shell = new SettingsShell("New Project", "", pages);
 		shellRef.set(shell);

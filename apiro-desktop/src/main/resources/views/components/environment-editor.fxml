@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<HBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+      fx:id="root" spacing="16">
+    <VBox spacing="8" prefWidth="190" minWidth="190">
+        <ListView fx:id="list" styleClass="settings-env-list" VBox.vgrow="ALWAYS" />
+        <HBox spacing="2">
+            <Button text="Add" styleClass="link-button" onAction="#onAdd" />
+            <Button fx:id="duplicateButton" text="Duplicate" styleClass="link-button" onAction="#onDuplicate" />
+            <Button fx:id="deleteButton" text="Delete" styleClass="link-button" onAction="#onDelete" />
+        </HBox>
+    </VBox>
+    <VBox fx:id="editor" spacing="8" HBox.hgrow="ALWAYS">
+        <Label text="Name" styleClass="settings-field-label" />
+        <TextField fx:id="nameField" />
+        <Label wrapText="true" styleClass="settings-page-hint"
+               text="Secret values are not written to the project file. They are stored in the .apiro folder next to it, so keep that folder out of version control." />
+        <ScrollPane fx:id="scroll" fitToWidth="true" styleClass="settings-scroll" VBox.vgrow="ALWAYS" />
+    </VBox>
+</HBox>

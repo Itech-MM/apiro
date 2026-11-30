@@ -26,6 +26,7 @@ import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.WorkspaceViewState;
 import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.AuthEditorView;
+import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import io.github.itech_mm.apiro.ui.settings.NewProjectDialog;
 import java.io.File;
@@ -167,6 +168,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FxUse(scope = FxScope.PROTOTYPE)
 	private FxProvider<KeyValueTableView> keyValueTables;
+
+	@FxUse(scope = FxScope.PROTOTYPE)
+	private FxProvider<EnvironmentEditorView> environmentEditors;
 
 	@Use
 	private RequestRunService runService;
@@ -433,6 +437,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@FXML
 	private void onNewProject() {
 		NewProjectDialog.open(rootPane.getScene().getWindow(), defaultProjectLocation(), authEditors, keyValueTables,
+				environmentEditors,
 				(file, project) -> {
 					session.create(file, project);
 					status.show("Created " + session.project().name());

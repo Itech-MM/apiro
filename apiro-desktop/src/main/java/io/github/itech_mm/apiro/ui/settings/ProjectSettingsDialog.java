@@ -8,6 +8,7 @@ import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.component.AuthEditorView;
+import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -24,7 +25,7 @@ public final class ProjectSettingsDialog {
 	}
 
 	public static void open(Window owner, ProjectSession session, FxProvider<AuthEditorView> authEditors,
-			FxProvider<KeyValueTableView> tables) {
+			FxProvider<KeyValueTableView> tables, FxProvider<EnvironmentEditorView> environmentEditors) {
 		Project project = session.project();
 		if (project == null) {
 			return;
@@ -34,7 +35,7 @@ public final class ProjectSettingsDialog {
 		AuthorizationPage authorization = new AuthorizationPage(draft, authEditors.create());
 		HeadersPage headers = new HeadersPage(draft, tables.create());
 		VariablesPage variables = new VariablesPage(draft, tables.create());
-		EnvironmentsPage environments = new EnvironmentsPage(draft);
+		EnvironmentsPage environments = new EnvironmentsPage(draft, environmentEditors.create());
 		List<SettingsPage> pages = List.of(overview.page(), authorization.page(), headers.page(), variables.page(),
 				environments.page(), new RequestDefaultsPage(draft).page());
 		String projectName = project.name() == null || project.name().isBlank() ? "Untitled" : project.name();
