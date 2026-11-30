@@ -4,11 +4,15 @@ import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.methods.PreDestroy;
 import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.RunRecord;
 import io.github.itech_mm.apiro.repository.RequestHistoryStore;
+import io.github.itech_mm.apiro.repository.RunHistoryStore;
+import io.github.itech_mm.apiro.service.scenario.RunRecords;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
 import io.github.itech_mm.apiro.session.OpenProject;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,6 +40,21 @@ public class RequestHistory {
         return RequestHistoryStore.load(project.file(), project.id());
     }
 
+    public List<HistoryItem> items(OpenProject project) {
+        List<HistoryItem> requests = entries(project).stream().map(HistoryItems::ofRequest).toList();
+        List<HistoryItem> runs = new ArrayList<>();
+        for (String scenarioId : RunRecords.scenarioIds(project.project())) {
+            for (RunRecord run : RunHistoryStore.load(project.file(), project.id(), scenarioId)) {
+                runs.add(HistoryItems.ofRun(scenarioId, run));
+            }
+        }
+        return HistoryItems.merge(requests, runs);
+    }
+
+    public void touch() {
+        Platform.runLater(this::changed);
+    }
+
     public void record(OpenProject project, RequestItem sent, String environmentName, long sentAtMillis,
                        long elapsedMillis, SendOutcome outcome) {
         RequestHistories.of(sent, environmentName, sentAtMillis, elapsedMillis, outcome)
@@ -49,10 +68,21 @@ public class RequestHistory {
             try {
                 RequestHistoryStore.delete(file, projectId);
             } catch (IOException error) {
+                clearRuns(file, projectId);
                 return;
             }
-            Platform.runLater(this::changed);
+            clearRuns(file, projectId);
         });
+    }
+
+    private void clearRuns(Path file, String projectId) {
+        try {
+            RunHistoryStore.deleteAll(file, projectId);
+        } catch (IOException error) {
+            touch();
+            return;
+        }
+        touch();
     }
 
     @PreDestroy

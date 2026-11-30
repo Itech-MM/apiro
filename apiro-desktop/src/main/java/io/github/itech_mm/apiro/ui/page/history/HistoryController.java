@@ -11,9 +11,11 @@ import io.github.itech_framework.java_fx.annotations.components.FxScope;
 import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
-import io.github.itech_mm.apiro.model.RequestHistoryEntry;
+import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestItem;
-import io.github.itech_mm.apiro.service.history.RequestHistories;
+import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.service.history.HistoryItem;
+import io.github.itech_mm.apiro.service.history.HistoryItems;
 import io.github.itech_mm.apiro.service.history.RequestHistory;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
@@ -24,8 +26,10 @@ import io.github.itech_mm.apiro.ui.Navigation;
 import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.HistoryRowView;
+import javafx.animation.PauseTransition;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -34,6 +38,8 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.util.Duration;
+import javafx.util.StringConverter;
 
 @FxController
 public class HistoryController implements Routable {
@@ -45,7 +51,7 @@ public class HistoryController implements Routable {
     private VBox emptyState;
 
     @FXML
-    private Label projectLabel;
+    private ComboBox<OpenProject> projectCombo;
 
     @FXML
     private TextField filterField;
@@ -54,7 +60,7 @@ public class HistoryController implements Routable {
     private Button clearButton;
 
     @FXML
-    private ListView<RequestHistoryEntry> list;
+    private ListView<HistoryItem> list;
 
     @Use
     private ProjectSession session;
@@ -78,9 +84,13 @@ public class HistoryController implements Routable {
 
     private final Label placeholder = new Label();
 
+    private final PauseTransition reloadTimer = new PauseTransition(Duration.millis(250));
+
     private OpenProject target;
 
-    private List<RequestHistoryEntry> all = List.of();
+    private List<HistoryItem> all = List.of();
+
+    private boolean syncingProjects;
 
     @OnInit
     private void init() {
@@ -93,16 +103,29 @@ public class HistoryController implements Routable {
                 open(list.getSelectionModel().getSelectedItem());
             }
         });
+        projectCombo.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(OpenProject project) {
+                return project == null ? "" : displayName(project);
+            }
+
+            @Override
+            public OpenProject fromString(String text) {
+                return null;
+            }
+        });
+        reloadTimer.setOnFinished(event -> reload());
+        subscriptions.on(projectCombo.valueProperty(), (obs, oldValue, newValue) -> onProjectPicked(newValue));
         subscriptions.on(filterField.textProperty(), (obs, oldValue, newValue) -> applyFilter());
-        subscriptions.on(session.activeProperty(), (obs, oldValue, newValue) -> select(fallback()));
         subscriptions.on(session.projects(), change -> onProjectsChanged());
-        subscriptions.on(history.versionProperty(), (obs, oldValue, newValue) -> reload());
+        subscriptions.on(history.versionProperty(), (obs, oldValue, newValue) -> reloadTimer.playFromStart());
         select(fallback());
     }
 
     @Override
     public void dispose() {
         subscriptions.close();
+        reloadTimer.stop();
         rows.releaseAll();
     }
 
@@ -118,14 +141,36 @@ public class HistoryController implements Routable {
             return;
         }
         AlertDialog.builder().level(AlertDialog.Level.WARNING).title("Clear history")
-                .message("Remove all " + all.size() + " entries from the history of this project?")
+                .message("Remove all " + all.size() + " entries (requests and scenario runs) from the history of this project?")
                 .addOwner(owner()).addButton("Clear", () -> history.clear(cleared)).addButton("Cancel", null)
                 .build().showAsync();
+    }
+
+    private void onProjectPicked(OpenProject picked) {
+        if (!syncingProjects && picked != null && picked != target) {
+            select(picked);
+        }
     }
 
     private void onProjectsChanged() {
         if (target == null || !session.projects().contains(target)) {
             select(fallback());
+        } else {
+            syncCombo();
+        }
+    }
+
+    private void syncCombo() {
+        syncingProjects = true;
+        try {
+            if (!projectCombo.getItems().equals(session.projects())) {
+                projectCombo.getItems().setAll(session.projects());
+            }
+            if (projectCombo.getValue() != target) {
+                projectCombo.setValue(target);
+            }
+        } finally {
+            syncingProjects = false;
         }
     }
 
@@ -147,7 +192,7 @@ public class HistoryController implements Routable {
         content.setManaged(open);
         emptyState.setVisible(!open);
         emptyState.setManaged(!open);
-        projectLabel.setText(open ? displayName(next) : "");
+        syncCombo();
         reload();
     }
 
@@ -157,28 +202,29 @@ public class HistoryController implements Routable {
     }
 
     private void reload() {
-        all = target == null ? List.of() : history.entries(target);
+        all = target == null ? List.of() : history.items(target);
         clearButton.setDisable(all.isEmpty());
         applyFilter();
     }
 
     private void applyFilter() {
-        List<RequestHistoryEntry> shown = RequestHistories.matching(all, filterField.getText());
+        List<HistoryItem> shown = HistoryItems.matching(all, filterField.getText());
         list.getItems().setAll(shown);
-        placeholder.setText(all.isEmpty() ? "No requests sent yet." : "No matching requests.");
+        placeholder.setText(all.isEmpty() ? "No requests or scenario runs yet." : "No matching entries.");
     }
 
-    private void open(RequestHistoryEntry entry) {
-        if (entry == null || target == null) {
+    private void open(HistoryItem item) {
+        if (item == null || target == null) {
             return;
         }
-        Optional<RequestItem> request = target.project().findItem(entry.requestId())
-                .filter(RequestItem.class::isInstance).map(RequestItem.class::cast);
-        if (request.isEmpty()) {
-            status.show("That request no longer exists");
+        Optional<ProjectItem> found = target.project().findItem(item.targetId());
+        boolean exists = item.scenario() ? found.filter(ScenarioItem.class::isInstance).isPresent()
+                : found.filter(RequestItem.class::isInstance).isPresent();
+        if (!exists) {
+            status.show(item.scenario() ? "That scenario no longer exists" : "That request no longer exists");
             return;
         }
-        session.selectRequest(target.id(), entry.requestId());
+        session.selectRequest(target.id(), item.targetId());
         navigation.go(Pages.WORKSPACE);
     }
 
@@ -186,7 +232,7 @@ public class HistoryController implements Routable {
         return content.getScene() != null && content.getScene().getWindow() instanceof Stage stage ? stage : null;
     }
 
-    private final class HistoryCell extends ListCell<RequestHistoryEntry> {
+    private final class HistoryCell extends ListCell<HistoryItem> {
 
         private final HistoryRowView row = rows.create();
 
@@ -199,13 +245,13 @@ public class HistoryController implements Routable {
         }
 
         @Override
-        protected void updateItem(RequestHistoryEntry entry, boolean empty) {
-            super.updateItem(entry, empty);
-            if (empty || entry == null) {
+        protected void updateItem(HistoryItem item, boolean empty) {
+            super.updateItem(item, empty);
+            if (empty || item == null) {
                 setGraphic(null);
                 return;
             }
-            row.setEntry(entry);
+            row.setItem(item);
             setGraphic(row.getRoot());
         }
     }

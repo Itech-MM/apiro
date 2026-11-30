@@ -391,6 +391,7 @@ final class DiagramView extends StackPane {
         for (int i = 0; i < steps.size(); i++) {
             StepNode node = new StepNode(steps.get(i), i);
             nodes.put(steps.get(i).id(), node);
+            node.resize(NODE_WIDTH, NODE_HEIGHT);
             nodeLayer.getChildren().add(node);
         }
 
@@ -430,6 +431,8 @@ final class DiagramView extends StackPane {
         empty.setVisible(steps.isEmpty());
         relayout();
         refresh();
+        nodeLayer.applyCss();
+        nodeLayer.layout();
         if (refit) {
             fitPending = true;
             tryFit();

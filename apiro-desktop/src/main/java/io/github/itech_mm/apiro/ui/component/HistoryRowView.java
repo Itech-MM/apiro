@@ -9,7 +9,7 @@ import java.util.Locale;
 
 import io.github.itech_framework.java_fx.annotations.components.FxComponent;
 import io.github.itech_framework.java_fx.annotations.components.Root;
-import io.github.itech_mm.apiro.model.RequestHistoryEntry;
+import io.github.itech_mm.apiro.service.history.HistoryItem;
 import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.scenario.StepSummary;
 import javafx.fxml.FXML;
@@ -55,26 +55,43 @@ public class HistoryRowView {
         return root;
     }
 
-    public void setEntry(RequestHistoryEntry entry) {
+    public void setItem(HistoryItem item) {
         methodLabel.getStyleClass().removeIf(style -> style.startsWith("method-") && !style.equals("method-text"));
-        methodLabel.getStyleClass().add("method-" + entry.method().toLowerCase(Locale.ROOT));
-        methodLabel.setText(entry.method());
-        nameLabel.setText(entry.requestName().isBlank() ? "Untitled request" : entry.requestName());
-        urlLabel.setText(entry.urlTemplate());
-        environmentLabel.setText(entry.environmentName());
+        methodLabel.getStyleClass().remove("scenario-text");
+        if (item.scenario()) {
+            methodLabel.getStyleClass().add("scenario-text");
+        } else {
+            methodLabel.getStyleClass().add("method-" + item.method().toLowerCase(Locale.ROOT));
+        }
+        methodLabel.setText(item.method());
+        nameLabel.setText(item.name().isBlank() ? (item.scenario() ? "Untitled scenario" : "Untitled request")
+                : item.name());
+        urlLabel.setText(item.detail());
+        environmentLabel.setText(item.environmentName());
         statusLabel.getStyleClass().removeIf(style -> style.startsWith("status-") && !style.equals("status-text"));
-        statusLabel.getStyleClass().add(styleFor(entry));
-        statusLabel.setText(statusText(entry));
-        durationLabel.setText(StepSummary.duration(entry.durationMillis()));
-        sizeLabel.setText(entry.failed() ? "" : formatSize(entry.sizeBytes()));
-        timeLabel.setText(formatTime(entry.sentAtMillis()));
+        statusLabel.getStyleClass().add(styleFor(item));
+        statusLabel.setText(statusText(item));
+        durationLabel.setText(StepSummary.duration(item.durationMillis()));
+        sizeLabel.setText(item.scenario() || !item.failure().isEmpty() ? "" : formatSize(item.sizeBytes()));
+        timeLabel.setText(formatTime(item.sentAtMillis()));
     }
 
-    private static String statusText(RequestHistoryEntry entry) {
-        if (entry.failed()) {
-            return failureText(entry.failure());
+    private static String statusText(HistoryItem item) {
+        if (item.scenario()) {
+            return stateText(item.state());
         }
-        return entry.status() > 0 ? String.valueOf(entry.status()) : "\u2014";
+        if (!item.failure().isEmpty()) {
+            return failureText(item.failure());
+        }
+        return item.status() > 0 ? String.valueOf(item.status()) : "\u2014";
+    }
+
+    private static String stateText(String state) {
+        if (state.isEmpty()) {
+            return "\u2014";
+        }
+        String lower = state.toLowerCase(Locale.ROOT);
+        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
     }
 
     private static String failureText(String failure) {
@@ -94,9 +111,17 @@ public class HistoryRowView {
         }
     }
 
-    private static String styleFor(RequestHistoryEntry entry) {
-        int status = entry.status();
-        if (entry.failed()) {
+    private static String styleFor(HistoryItem item) {
+        if (item.scenario()) {
+            return switch (item.state()) {
+                case "PASSED" -> "status-ok";
+                case "CANCELLED" -> "status-redirect";
+                case "FAILED", "INVALID" -> "status-error";
+                default -> "status-info";
+            };
+        }
+        int status = item.status();
+        if (!item.failure().isEmpty()) {
             return "status-error";
         }
         if (status >= 200 && status < 300) {

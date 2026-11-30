@@ -8,7 +8,7 @@
     <VBox fx:id="content" spacing="12" styleClass="settings-content">
         <HBox alignment="CENTER_LEFT" spacing="8">
             <Label text="History" styleClass="settings-page-title" />
-            <Label fx:id="projectLabel" styleClass="settings-page-hint" />
+            <ComboBox fx:id="projectCombo" prefWidth="220" />
             <Region HBox.hgrow="ALWAYS" />
             <TextField fx:id="filterField" promptText="Filter" prefWidth="220" />
             <Button fx:id="clearButton" text="Clear history" styleClass="link-button" onAction="#onClear" />
@@ -17,7 +17,7 @@
     </VBox>
     <VBox fx:id="emptyState" alignment="CENTER" spacing="8" maxWidth="480" visible="false" managed="false">
         <Label text="History" styleClass="welcome-title" />
-        <Label text="Open a project to see the requests you sent." styleClass="welcome-subtitle" />
+        <Label text="Open a project to see the requests and scenario runs you sent." styleClass="welcome-subtitle" />
         <Button text="Open Project" styleClass="link-button" onAction="#onOpenProject" />
     </VBox>
 </StackPane>

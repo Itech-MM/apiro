@@ -3,11 +3,14 @@ package io.github.itech_mm.apiro.ui.scenario;
 import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RunRecord;
 import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.service.history.RequestHistory;
 import io.github.itech_mm.apiro.service.http.RequestExecutor;
 import io.github.itech_mm.apiro.service.scenario.RunStore;
 import io.github.itech_mm.apiro.service.scenario.StepSender;
 import io.github.itech_mm.apiro.session.ProjectSession;
+import java.util.List;
 
 @Service
 public class ScenarioWorkspace {
@@ -17,6 +20,9 @@ public class ScenarioWorkspace {
 
     @Use
     private RequestExecutor executor;
+
+    @Use
+    private RequestHistory history;
 
     private ScenarioPane pane;
 
@@ -47,9 +53,32 @@ public class ScenarioWorkspace {
 
         @Override
         public RunStore runStore() {
-            return delegate == null ? RunStore.NONE : delegate.runStore();
+            RunStore store = delegate == null ? RunStore.NONE : delegate.runStore();
+            return store == RunStore.NONE ? store : observed(store);
         }
     };
+
+    private RunStore observed(RunStore store) {
+        return new RunStore() {
+            @Override
+            public List<RunRecord> load(String scenarioId) {
+                return store.load(scenarioId);
+            }
+
+            @Override
+            public List<RunRecord> add(String scenarioId, RunRecord record) {
+                List<RunRecord> next = store.add(scenarioId, record);
+                history.touch();
+                return next;
+            }
+
+            @Override
+            public void clear(String scenarioId) {
+                store.clear(scenarioId);
+                history.touch();
+            }
+        };
+    }
 
     public ScenarioPane pane() {
         if (pane == null) {
