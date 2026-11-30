@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<HBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+      fx:id="root" alignment="CENTER_LEFT" spacing="12">
+    <Label fx:id="methodLabel" styleClass="method-text" minWidth="52" prefWidth="52" />
+    <VBox HBox.hgrow="ALWAYS" minWidth="0" spacing="1">
+        <Label fx:id="nameLabel" styleClass="history-name" />
+        <Label fx:id="urlLabel" styleClass="history-url" />
+    </VBox>
+    <Label fx:id="environmentLabel" styleClass="history-meta" minWidth="80" prefWidth="80" />
+    <Label fx:id="statusLabel" styleClass="status-text" minWidth="104" prefWidth="104" />
+    <Label fx:id="durationLabel" styleClass="history-meta" alignment="CENTER_RIGHT" minWidth="64" prefWidth="64" />
+    <Label fx:id="sizeLabel" styleClass="history-meta" alignment="CENTER_RIGHT" minWidth="70" prefWidth="70" />
+    <Label fx:id="timeLabel" styleClass="history-meta" alignment="CENTER_RIGHT" minWidth="116" prefWidth="116" />
+</HBox>

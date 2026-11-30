@@ -227,3 +227,32 @@
 .dialog-root > .alert-container > HBox > .dialog-close-button:pressed {
     -fx-background-color: -fx-control-pressed;
 }
+
+.history-list {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+    -fx-border-color: transparent;
+}
+
+.history-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 6 8 6 8;
+    -fx-border-color: transparent transparent -fx-border-base transparent;
+}
+
+.history-list .list-cell:filled:hover { -fx-background-color: -fx-row-hover; }
+.history-list .list-cell:filled:selected { -fx-background-color: -app-tree-selected; }
+
+.history-name {
+    -fx-font-weight: bold;
+}
+
+.history-url,
+.history-meta {
+    -fx-text-fill: -app-muted;
+}
+
+.history-url {
+    -fx-font-size: 11px;
+}

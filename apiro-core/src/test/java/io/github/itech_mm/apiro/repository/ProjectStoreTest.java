@@ -12,6 +12,7 @@ import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
+import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.Variable;
 import java.io.IOException;
@@ -88,5 +89,18 @@ class ProjectStoreTest {
         Files.delete(LocalStateStore.pathFor(file, "p1"));
         ProjectStore.Opened opened = ProjectStore.open(file);
         assertEquals("", opened.project().findEnvironment("e1").orElseThrow().find("token").orElseThrow().value());
+    }
+
+    @Test
+    void deleteAlsoRemovesTheRequestHistoryAndTheEmptyLocalFolder(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("shop.apiro.json");
+        ProjectStore.save(sample(), LocalState.empty(), file);
+        RequestHistoryStore.save(file, "p1", List.of(new RequestHistoryEntry(null, "r1", "List users",
+                "GET", "{{baseUrl}}/users", "Dev", 1, 200, 10, 10, null)));
+
+        ProjectStore.delete(file, "p1");
+
+        assertFalse(Files.exists(RequestHistoryStore.pathFor(file, "p1")));
+        assertFalse(Files.exists(dir.resolve(".apiro")));
     }
 }

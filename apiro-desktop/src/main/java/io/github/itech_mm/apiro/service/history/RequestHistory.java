@@ -1,0 +1,84 @@
+package io.github.itech_mm.apiro.service.history;
+
+import io.github.itech_framework.core.annotations.components.levels.Service;
+import io.github.itech_framework.core.annotations.methods.PreDestroy;
+import io.github.itech_mm.apiro.model.RequestHistoryEntry;
+import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.repository.RequestHistoryStore;
+import io.github.itech_mm.apiro.service.http.SendOutcome;
+import io.github.itech_mm.apiro.session.OpenProject;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyIntegerProperty;
+import javafx.beans.property.ReadOnlyIntegerWrapper;
+
+@Service
+public class RequestHistory {
+
+    private final ExecutorService writer = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "apiro-history");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private final ReadOnlyIntegerWrapper version = new ReadOnlyIntegerWrapper();
+
+    public ReadOnlyIntegerProperty versionProperty() {
+        return version.getReadOnlyProperty();
+    }
+
+    public List<RequestHistoryEntry> entries(OpenProject project) {
+        return RequestHistoryStore.load(project.file(), project.id());
+    }
+
+    public void record(OpenProject project, RequestItem sent, String environmentName, long sentAtMillis,
+                       long elapsedMillis, SendOutcome outcome) {
+        RequestHistories.of(sent, environmentName, sentAtMillis, elapsedMillis, outcome)
+                .ifPresent(entry -> append(project.file(), project.id(), entry));
+    }
+
+    public void clear(OpenProject project) {
+        Path file = project.file();
+        String projectId = project.id();
+        writer.execute(() -> {
+            try {
+                RequestHistoryStore.delete(file, projectId);
+            } catch (IOException error) {
+                return;
+            }
+            Platform.runLater(this::changed);
+        });
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        writer.shutdown();
+        try {
+            writer.awaitTermination(2, TimeUnit.SECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void append(Path file, String projectId, RequestHistoryEntry entry) {
+        writer.execute(() -> {
+            List<RequestHistoryEntry> next = RequestHistories.add(RequestHistoryStore.load(file, projectId), entry,
+                    RequestHistories.LIMIT);
+            try {
+                RequestHistoryStore.save(file, projectId, next);
+            } catch (IOException error) {
+                return;
+            }
+            Platform.runLater(this::changed);
+        });
+    }
+
+    private void changed() {
+        version.set(version.get() + 1);
+    }
+}

@@ -32,6 +32,7 @@ import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.DatasetConfig;
+import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.Project;
@@ -43,6 +44,7 @@ import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.repository.LastRun;
 import io.github.itech_mm.apiro.repository.OpenProjectsStore;
+import io.github.itech_mm.apiro.service.history.RequestHistory;
 import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.http.RequestExecutor;
 import io.github.itech_mm.apiro.service.http.RequestPreparer;
@@ -196,6 +198,9 @@ public class WorkspaceController implements Routable {
 
 	@Use
 	private RequestRunService runService;
+
+	@Use
+	private RequestHistory history;
 
 	@Use
 	private RequestExecutor executor;
@@ -366,6 +371,7 @@ public class WorkspaceController implements Routable {
 		requestTabs.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> persistTabs());
 
 		draftTimer.setOnFinished(event -> persistDrafts());
+		open(session.selectedRequestIdProperty().get());
 		tree.connect(this);
 	}
 
@@ -1438,19 +1444,25 @@ public class WorkspaceController implements Routable {
 			return;
 		}
 		if (prepared.unresolved().isEmpty()) {
-			dispatch(state, prepared);
+			dispatch(state, edited, prepared);
 			return;
 		}
-		confirmUnresolved(prepared.unresolved(), () -> dispatch(state, prepared));
+		confirmUnresolved(prepared.unresolved(), () -> dispatch(state, edited, prepared));
 	}
 
-	private void dispatch(OpenRequest state, PreparedRequest prepared) {
+	private void dispatch(OpenRequest state, RequestItem sent, PreparedRequest prepared) {
 		if (runService.isRunning(state.id)) {
 			return;
 		}
 		OpenProject target = state.owner;
+		String environmentName = target.project().findEnvironment(target.environmentIdProperty().get())
+				.map(Environment::name).orElse("");
+		long sentAt = System.currentTimeMillis();
 		long started = System.nanoTime();
-		runService.run(state.id, prepared, outcome -> record(target, state.id, outcome, started));
+		runService.run(state.id, prepared, outcome -> {
+			record(target, state.id, outcome, started);
+			history.record(target, sent, environmentName, sentAt, (System.nanoTime() - started) / 1_000_000, outcome);
+		});
 	}
 
 	private void showResultOf(OpenRequest state) {

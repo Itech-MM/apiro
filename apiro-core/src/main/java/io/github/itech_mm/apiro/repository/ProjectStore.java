@@ -38,6 +38,7 @@ public final class ProjectStore {
         try {
             Files.deleteIfExists(state);
             RunHistoryStore.deleteAll(file, projectId);
+            RequestHistoryStore.delete(file, projectId);
             Path directory = state.getParent();
             if (directory != null && Files.isDirectory(directory)) {
                 try (var entries = Files.list(directory)) {
