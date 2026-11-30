@@ -355,6 +355,8 @@ public class WorkspaceController implements Routable {
 		session.registerFlush(commitHandler);
 		viewState.registerDraftFlush(draftFlush);
 
+		OpenProject requestedOwner = session.activeProperty().get();
+		String requestedId = session.selectedRequestIdProperty().get();
 		savedOrder = new ArrayList<>(tabStore.loadTabs());
 		savedSelected = tabStore.selectedTab();
 		restoring = true;
@@ -371,7 +373,7 @@ public class WorkspaceController implements Routable {
 		requestTabs.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> persistTabs());
 
 		draftTimer.setOnFinished(event -> persistDrafts());
-		open(session.selectedRequestIdProperty().get());
+		openRequested(requestedOwner, requestedId);
 		tree.connect(this);
 	}
 
@@ -391,6 +393,15 @@ public class WorkspaceController implements Routable {
 			trackedDivider.positionProperty().removeListener(dividerListener);
 			trackedDivider = null;
 		}
+	}
+
+	private void openRequested(OpenProject owner, String id) {
+		if (owner == null || id == null || owner.project().findItem(id).isEmpty()) {
+			open(session.selectedRequestIdProperty().get());
+			return;
+		}
+		session.selectRequest(owner.id(), id);
+		open(id);
 	}
 
 	private void flushDrafts() {
