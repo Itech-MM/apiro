@@ -13,6 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Optional;
+import javafx.beans.property.ReadOnlyBooleanProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyIntegerProperty;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
 
@@ -24,6 +26,8 @@ public class AppSettings {
     private static final String MAX_RECENT_KEY = "apiro.settings.maxRecentProjects";
     private static final String HISTORY_LIMIT_KEY = "apiro.settings.historyLimit";
     private static final String DEFAULT_LOCATION_KEY = "apiro.settings.defaultProjectLocation";
+    private static final String SSL_VERIFICATION_KEY = "apiro.settings.sslVerification";
+    private static final String COOKIES_ENABLED_KEY = "apiro.settings.cookiesEnabled";
 
     @Property(key = "apiro.settings.connect-timeout-ms", defaultValue = "10000")
     private String configuredConnectTimeout = "10000";
@@ -40,12 +44,22 @@ public class AppSettings {
     @Property(key = "apiro.settings.default-project-location", defaultValue = "")
     private String configuredDefaultLocation = "";
 
+    @Property(key = "apiro.settings.ssl-verification", defaultValue = "true")
+    private String configuredSslVerification = "true";
+
+    @Property(key = "apiro.settings.cookies-enabled", defaultValue = "true")
+    private String configuredCookiesEnabled = "true";
+
     private int connectTimeoutMillis = AppSettingsValidator.DEFAULT_CONNECT_TIMEOUT_MILLIS;
     private int socketTimeoutMillis = AppSettingsValidator.DEFAULT_SOCKET_TIMEOUT_MILLIS;
     private final ReadOnlyIntegerWrapper maxRecentProjects =
             new ReadOnlyIntegerWrapper(AppSettingsValidator.DEFAULT_MAX_RECENT_PROJECTS);
     private int historyLimit = AppSettingsValidator.DEFAULT_HISTORY_LIMIT;
     private String defaultProjectLocation = "";
+    private final ReadOnlyBooleanWrapper sslVerification =
+            new ReadOnlyBooleanWrapper(AppSettingsValidator.DEFAULT_SSL_VERIFICATION);
+    private final ReadOnlyBooleanWrapper cookiesEnabled =
+            new ReadOnlyBooleanWrapper(AppSettingsValidator.DEFAULT_COOKIES_ENABLED);
 
     @OnInit
     private void init() {
@@ -58,12 +72,16 @@ public class AppSettings {
         int baseHistory = AppSettingsValidator.parseBoundedInt(configuredHistoryLimit,
                 AppSettingsValidator.DEFAULT_HISTORY_LIMIT, 1, AppSettingsValidator.MAX_HISTORY_LIMIT);
         String baseLocation = configuredDefaultLocation == null ? "" : configuredDefaultLocation.trim();
+        boolean baseSsl = parseBoolean(configuredSslVerification, AppSettingsValidator.DEFAULT_SSL_VERIFICATION);
+        boolean baseCookies = parseBoolean(configuredCookiesEnabled, AppSettingsValidator.DEFAULT_COOKIES_ENABLED);
 
         connectTimeoutMillis = loadInt(CONNECT_TIMEOUT_KEY, baseConnect, 0, Integer.MAX_VALUE);
         socketTimeoutMillis = loadInt(SOCKET_TIMEOUT_KEY, baseSocket, 0, Integer.MAX_VALUE);
         maxRecentProjects.set(loadInt(MAX_RECENT_KEY, baseRecent, 1, AppSettingsValidator.MAX_RECENT_PROJECTS));
         historyLimit = loadInt(HISTORY_LIMIT_KEY, baseHistory, 1, AppSettingsValidator.MAX_HISTORY_LIMIT);
         defaultProjectLocation = loadString(DEFAULT_LOCATION_KEY, baseLocation);
+        sslVerification.set(loadBoolean(SSL_VERIFICATION_KEY, baseSsl));
+        cookiesEnabled.set(loadBoolean(COOKIES_ENABLED_KEY, baseCookies));
     }
 
     public boolean isDarkTheme() {
@@ -104,6 +122,32 @@ public class AppSettings {
         return defaultProjectLocation;
     }
 
+    public boolean isSslVerification() {
+        return sslVerification.get();
+    }
+
+    public ReadOnlyBooleanProperty sslVerificationProperty() {
+        return sslVerification.getReadOnlyProperty();
+    }
+
+    public void setSslVerification(boolean verify) {
+        sslVerification.set(verify);
+        saveValue(SSL_VERIFICATION_KEY, String.valueOf(verify));
+    }
+
+    public boolean isCookiesEnabled() {
+        return cookiesEnabled.get();
+    }
+
+    public ReadOnlyBooleanProperty cookiesEnabledProperty() {
+        return cookiesEnabled.getReadOnlyProperty();
+    }
+
+    public void setCookiesEnabled(boolean enabled) {
+        cookiesEnabled.set(enabled);
+        saveValue(COOKIES_ENABLED_KEY, String.valueOf(enabled));
+    }
+
     public Optional<Path> defaultProjectDirectory() {
         if (defaultProjectLocation.isBlank()) {
             return Optional.empty();
@@ -122,7 +166,8 @@ public class AppSettings {
 
     public Values snapshot() {
         return new Values(isDarkTheme(), connectTimeoutMillis, socketTimeoutMillis,
-                maxRecentProjects.get(), historyLimit, defaultProjectLocation);
+                maxRecentProjects.get(), historyLimit, defaultProjectLocation,
+                sslVerification.get(), cookiesEnabled.get());
     }
 
     public void save(Values values) {
@@ -142,6 +187,8 @@ public class AppSettings {
         saveValue(DEFAULT_LOCATION_KEY, defaultProjectLocation.isEmpty() ? null : defaultProjectLocation);
 
         maxRecentProjects.set(nextRecent);
+        setSslVerification(values.sslVerification());
+        setCookiesEnabled(values.cookiesEnabled());
         setDarkTheme(values.darkTheme());
     }
 
@@ -156,6 +203,32 @@ public class AppSettings {
         } catch (RuntimeException error) {
             return fallback;
         }
+    }
+
+    private static boolean loadBoolean(String key, boolean fallback) {
+        try {
+            Object raw = DataStorageUtil.load(key);
+            if (raw == null) {
+                return fallback;
+            }
+            return parseBoolean(String.valueOf(raw).replace("\"", ""), fallback);
+        } catch (RuntimeException error) {
+            return fallback;
+        }
+    }
+
+    private static boolean parseBoolean(String raw, boolean fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        String text = raw.trim();
+        if ("true".equalsIgnoreCase(text)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(text)) {
+            return false;
+        }
+        return fallback;
     }
 
     private static String loadString(String key, String fallback) {

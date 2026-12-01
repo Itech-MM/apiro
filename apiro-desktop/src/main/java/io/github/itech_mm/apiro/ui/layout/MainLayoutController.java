@@ -9,6 +9,7 @@ import io.github.itech_framework.java_fx.router.Router;
 import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.layout.LayoutController;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.RecentProjects;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
@@ -18,6 +19,7 @@ import io.github.itech_mm.apiro.session.ProjectSlot;
 import io.github.itech_mm.apiro.ui.AppCommands.Command;
 import io.github.itech_mm.apiro.ui.AppCommands;
 import io.github.itech_mm.apiro.ui.AppStatus;
+import io.github.itech_mm.apiro.ui.EditorCursor;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.RunCommand;
 import io.github.itech_mm.apiro.ui.Navigation;
@@ -30,6 +32,7 @@ import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsDraft;
 import io.github.itech_mm.apiro.ui.search.SearchDialog;
 import io.github.itech_mm.apiro.ui.settings.AppSettingsDialog;
+import io.github.itech_mm.apiro.ui.editor.VariableField;
 import io.github.itech_mm.apiro.ui.settings.NewProjectDialog;
 import java.io.File;
 import java.io.IOException;
@@ -39,11 +42,14 @@ import java.util.List;
 import java.util.Optional;
 import javafx.application.Platform;
 import javafx.beans.binding.BooleanBinding;
+import javafx.beans.value.ChangeListener;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.SetChangeListener;
 import javafx.fxml.FXML;
+import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -66,6 +72,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private static final String RAIL_ACTIVE = "rail-active";
 	private static final String SAVE_FAILED = "save-failed";
 	private static final String EXTENSION = ".apiro.json";
+	private static final String STATUS_WARNING = "status-warning";
 
 	@FXML
 	private BorderPane rootPane;
@@ -81,15 +88,6 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private Label cursorLabel;
-
-	@FXML
-	private Label syntaxLabel;
-
-	@FXML
-	private Label encodingLabel;
-
-	@FXML
-	private Label lineEndingLabel;
 
 	@FXML
 	private Label envStatusLabel;
@@ -212,6 +210,16 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private final Runnable searchCommand = this::onSearch;
 
 	private boolean syncingEnvironment;
+	private CodeEditor trackedEditor;
+	private Scene trackedScene;
+	private final ChangeListener<Integer> caretListener = (obs, oldValue, newValue) -> refreshCursor();
+	private final ChangeListener<String> editorTextListener = (obs, oldValue, newValue) -> refreshCursor();
+	private final ChangeListener<Scene> editorSceneListener = (obs, oldValue, newValue) -> {
+		if (newValue == null) {
+			detachTrackedEditor(true);
+		}
+	};
+	private final ChangeListener<Node> focusOwnerListener = (obs, oldNode, newNode) -> onFocusOwnerChanged(newNode);
 
 	@Override
 	public void setContent(Parent content) {
@@ -246,6 +254,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 		subscriptions.on(viewState.treeVisibleProperty(), (obs, oldValue, newValue) -> syncRail());
 		setupMenu();
 		setupSaveState();
+		setupStatusToggles();
+		setupCursorTracker();
 
 		subscriptions.on(recents.items(), (ListChangeListener<Path>) change -> rebuildRecentMenu());
 		rebuildRecentMenu();
@@ -259,6 +269,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@Override
 	public void dispose() {
+		detachTrackedEditor(false);
+		attachScene(null);
 		subscriptions.close();
 		statusLabel.textProperty().unbind();
 		commands.unregister(Command.NEW_PROJECT, newProjectCommand);
@@ -358,6 +370,114 @@ public class MainLayoutController extends LayoutController implements Routable {
 		if (!envCombo.getItems().isEmpty()) {
 			envCombo.show();
 		}
+	}
+
+	private void setupStatusToggles() {
+		Tooltip.install(tlsLabel, new Tooltip("Toggle TLS certificate verification"));
+		Tooltip.install(cookiesLabel, new Tooltip("Toggle session cookies"));
+		subscriptions.on(appSettings.sslVerificationProperty(), (obs, oldValue, newValue) -> refreshTlsStatus());
+		subscriptions.on(appSettings.cookiesEnabledProperty(), (obs, oldValue, newValue) -> refreshCookiesStatus());
+		refreshTlsStatus();
+		refreshCookiesStatus();
+	}
+
+	private void refreshTlsStatus() {
+		boolean verify = appSettings.isSslVerification();
+		tlsLabel.setText(verify ? "TLS verify: on" : "TLS verify: off");
+		tlsLabel.getStyleClass().remove(STATUS_WARNING);
+		if (!verify) {
+			tlsLabel.getStyleClass().add(STATUS_WARNING);
+		}
+	}
+
+	private void refreshCookiesStatus() {
+		boolean enabled = appSettings.isCookiesEnabled();
+		cookiesLabel.setText(enabled ? "Cookies: on" : "Cookies: off");
+	}
+
+	@FXML
+	private void onTlsClicked() {
+		boolean next = !appSettings.isSslVerification();
+		appSettings.setSslVerification(next);
+		status.show(next ? "TLS verification enabled" : "TLS verification disabled");
+	}
+
+	@FXML
+	private void onCookiesClicked() {
+		boolean next = !appSettings.isCookiesEnabled();
+		appSettings.setCookiesEnabled(next);
+		status.show(next ? "Cookies enabled" : "Cookies disabled");
+	}
+
+	private void setupCursorTracker() {
+		subscriptions.on(rootPane.sceneProperty(), (obs, oldScene, newScene) -> attachScene(newScene));
+		subscriptions.on(session.projectProperty(), (obs, oldProject, newProject) -> detachTrackedEditor(true));
+		subscriptions.on(session.selectedRequestIdProperty(), (obs, oldId, newId) -> detachTrackedEditor(true));
+		attachScene(rootPane.getScene());
+		refreshCursor();
+	}
+
+	private void attachScene(Scene scene) {
+		if (trackedScene == scene) {
+			return;
+		}
+		if (trackedScene != null) {
+			trackedScene.focusOwnerProperty().removeListener(focusOwnerListener);
+		}
+		trackedScene = scene;
+		if (trackedScene != null) {
+			trackedScene.focusOwnerProperty().addListener(focusOwnerListener);
+			onFocusOwnerChanged(trackedScene.getFocusOwner());
+		} else {
+			detachTrackedEditor(true);
+		}
+	}
+
+	private void onFocusOwnerChanged(Node focusOwner) {
+		CodeEditor editor = findCodeEditor(focusOwner);
+		if (editor != null) {
+			attachEditor(editor);
+		}
+	}
+
+	private static CodeEditor findCodeEditor(Node node) {
+		Node current = node;
+		while (current != null) {
+			if (current instanceof CodeEditor editor) {
+				return editor instanceof VariableField || editor.isSingleLine() ? null : editor;
+			}
+			current = current.getParent();
+		}
+		return null;
+	}
+
+	private void attachEditor(CodeEditor editor) {
+		if (trackedEditor == editor) {
+			refreshCursor();
+			return;
+		}
+		detachTrackedEditor(false);
+		trackedEditor = editor;
+		trackedEditor.caretPositionProperty().addListener(caretListener);
+		trackedEditor.textProperty().addListener(editorTextListener);
+		trackedEditor.sceneProperty().addListener(editorSceneListener);
+		refreshCursor();
+	}
+
+	private void detachTrackedEditor(boolean reset) {
+		if (trackedEditor != null) {
+			trackedEditor.caretPositionProperty().removeListener(caretListener);
+			trackedEditor.textProperty().removeListener(editorTextListener);
+			trackedEditor.sceneProperty().removeListener(editorSceneListener);
+			trackedEditor = null;
+		}
+		if (reset) {
+			cursorLabel.setText(EditorCursor.DEFAULT);
+		}
+	}
+
+	private void refreshCursor() {
+		cursorLabel.setText(trackedEditor == null ? EditorCursor.DEFAULT : EditorCursor.format(trackedEditor));
 	}
 
 	private void syncEnvironments(Project project) {

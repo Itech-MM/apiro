@@ -276,7 +276,9 @@ public class WorkspaceController implements Routable {
 
 		@Override
 		public StepSender sender() {
-			return executor::send;
+			return (request, token) -> executor.send(request, token,
+					appSettings == null || appSettings.isSslVerification(),
+					appSettings == null || appSettings.isCookiesEnabled());
 		}
 
 		@Override

@@ -14,6 +14,7 @@ import javafx.beans.InvalidationListener;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -68,7 +69,9 @@ public final class AppSettingsDialog {
                 requests.socketTimeoutMillis(),
                 general.maxRecentProjects(),
                 history.historyLimit(),
-                general.defaultLocation());
+                general.defaultLocation(),
+                requests.sslVerification(),
+                requests.cookiesEnabled());
         boolean themeChanged = next.darkTheme() != settings.isDarkTheme();
         settings.save(next);
         closeCurrent();
@@ -226,6 +229,8 @@ public final class AppSettingsDialog {
 
         private final TextField connect = new TextField();
         private final TextField socket = new TextField();
+        private final CheckBox sslVerification = new CheckBox("Verify TLS certificates");
+        private final CheckBox cookiesEnabled = new CheckBox("Enable cookies");
         private final Label error = errorLabel();
         private final VBox root;
 
@@ -234,13 +239,20 @@ public final class AppSettingsDialog {
             socket.setText(String.valueOf(initial.socketTimeoutMillis()));
             connect.setPromptText(String.valueOf(AppSettingsValidator.DEFAULT_CONNECT_TIMEOUT_MILLIS));
             socket.setPromptText(String.valueOf(AppSettingsValidator.DEFAULT_SOCKET_TIMEOUT_MILLIS));
+            sslVerification.setSelected(initial.sslVerification());
+            cookiesEnabled.setSelected(initial.cookiesEnabled());
 
             GridPane form = formGrid();
             addRow(form, 0, "Default connect timeout (ms)", connect, true);
             addRow(form, 1, "Default socket timeout (ms)", socket, true);
+            GridPane.setColumnSpan(sslVerification, 2);
+            form.add(sslVerification, 0, 2);
+            GridPane.setColumnSpan(cookiesEnabled, 2);
+            form.add(cookiesEnabled, 0, 3);
 
             root = new VBox(14,
-                    hint("Applied when a project, folder, or request does not specify its own timeout."),
+                    hint("Applied when a project, folder, or request does not specify its own timeout, along with "
+                            + "global TLS verification and session cookies."),
                     form,
                     error);
 
@@ -268,6 +280,14 @@ public final class AppSettingsDialog {
 
         private int socketTimeoutMillis() {
             return Integer.parseInt(socket.getText().trim());
+        }
+
+        private boolean sslVerification() {
+            return sslVerification.isSelected();
+        }
+
+        private boolean cookiesEnabled() {
+            return cookiesEnabled.isSelected();
         }
     }
 

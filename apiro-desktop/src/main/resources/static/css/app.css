@@ -1199,6 +1199,11 @@
     -fx-cursor: hand;
 }
 
+.status-bar .label.status-warning,
+.status-bar .label.status-widget.status-warning:hover {
+    -fx-text-fill: -fx-warning;
+}
+
 /**workspace**/
 .page {
     -fx-background-color: -fx-surface;

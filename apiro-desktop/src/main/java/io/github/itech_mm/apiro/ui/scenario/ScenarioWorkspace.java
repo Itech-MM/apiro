@@ -46,7 +46,12 @@ public class ScenarioWorkspace {
 
         @Override
         public StepSender sender() {
-            return delegate == null ? executor::send : delegate.sender();
+            if (delegate != null) {
+                return delegate.sender();
+            }
+            return (request, token) -> executor.send(request, token,
+                    appSettings == null || appSettings.isSslVerification(),
+                    appSettings == null || appSettings.isCookiesEnabled());
         }
 
         @Override

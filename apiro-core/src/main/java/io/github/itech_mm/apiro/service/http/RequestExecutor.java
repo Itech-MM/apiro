@@ -36,20 +36,64 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import io.github.itech_framework.api_client.config.ApiClientConfig;
+import io.github.itech_framework.api_client.handlers.DynamicApiClientInvocationHandler;
 import io.github.itech_framework.core.annotations.components.levels.Service;
+import io.github.itech_framework.core.annotations.methods.PreDestroy;
+import io.github.itech_framework.core.utils.PropertiesLoader;
+import org.apache.http.client.CookieStore;
+import org.apache.http.impl.client.BasicCookieStore;
+import java.lang.reflect.Proxy;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class RequestExecutor {
 
     private static final Pattern CHARSET = Pattern.compile("charset=\"?([^;\"\\s]+)", Pattern.CASE_INSENSITIVE);
 
+    private static final long DEFAULT_MAX_BODY_BYTES = 52_428_800L;
+    private static final int DEFAULT_MAX_CONNECTIONS = 32;
+
+    private record ClientKey(boolean sslVerification, boolean cookiesEnabled) {
+    }
+
+    private record ClientEntry(HttpCalls calls, DynamicApiClientInvocationHandler handler) {
+    }
+
     private final HttpCalls calls;
+    private final boolean defaultSslVerification;
+    private final boolean defaultCookiesEnabled;
+    private final int maxConnections;
+    private final long maxBodyBytes;
+    private final CookieStore cookieStore = new BasicCookieStore();
+    private final ConcurrentHashMap<ClientKey, ClientEntry> clients = new ConcurrentHashMap<>();
 
     public RequestExecutor(HttpCalls calls) {
         this.calls = Objects.requireNonNull(calls);
+        this.defaultSslVerification = propertyBoolean("api.client.httpcalls.ssl.verification", true);
+        this.defaultCookiesEnabled = propertyBoolean("api.client.httpcalls.cookies.enabled", false);
+        this.maxConnections = propertyInt("api.client.httpcalls.max.connections", DEFAULT_MAX_CONNECTIONS);
+        this.maxBodyBytes = propertyLong("api.client.httpcalls.max.body.bytes", DEFAULT_MAX_BODY_BYTES);
     }
 
     public SendOutcome send(PreparedRequest request, CancelToken token) {
+        return send(request, token, calls);
+    }
+
+    public SendOutcome send(PreparedRequest request, CancelToken token,
+                            boolean sslVerification, boolean cookiesEnabled) {
+        return send(request, token, clientFor(sslVerification, cookiesEnabled));
+    }
+
+    @PreDestroy
+    public void close() {
+        for (ClientEntry entry : clients.values()) {
+            entry.handler().close();
+        }
+        clients.clear();
+    }
+
+    private SendOutcome send(PreparedRequest request, CancelToken token, HttpCalls target) {
         Objects.requireNonNull(request);
         Objects.requireNonNull(token);
         String url = request.url() == null ? "" : request.url().trim();
@@ -66,7 +110,7 @@ public class RequestExecutor {
         Object payload = payloadFor(body);
         RequestOptions options = optionsFor(request.settings());
         try {
-            ApiExchange<byte[]> exchange = dispatch(request.method(), url, headers, payload, options, token);
+            ApiExchange<byte[]> exchange = dispatch(target, request.method(), url, headers, payload, options, token);
             return new SendOutcome.Done(map(exchange));
         } catch (ApiException error) {
             return classify(error, token);
@@ -78,16 +122,81 @@ public class RequestExecutor {
         }
     }
 
-    private ApiExchange<byte[]> dispatch(HttpMethod method, String url, List<NameValuePair> headers, Object body,
-                                         RequestOptions options, CancelToken token) {
+    private HttpCalls clientFor(boolean sslVerification, boolean cookiesEnabled) {
+        if (sslVerification == defaultSslVerification && cookiesEnabled == defaultCookiesEnabled) {
+            return calls;
+        }
+        ClientKey key = new ClientKey(sslVerification, cookiesEnabled);
+        return clients.computeIfAbsent(key, this::buildClient).calls();
+    }
+
+    private ClientEntry buildClient(ClientKey key) {
+        ApiClientConfig.Builder builder = ApiClientConfig.builder()
+                .throwOnError(false)
+                .normalizeUri(false)
+                .maxRetries(0)
+                .maxConnections(Math.max(1, maxConnections))
+                .maxBodyBytes(Math.max(0L, maxBodyBytes))
+                .sslVerification(key.sslVerification())
+                .cookiesEnabled(key.cookiesEnabled())
+                .enableAsync(false)
+                .enableLogging(false);
+        if (key.cookiesEnabled()) {
+            builder.cookieStore(cookieStore);
+        }
+        DynamicApiClientInvocationHandler handler = new DynamicApiClientInvocationHandler(HttpCalls.class, builder.build());
+        HttpCalls proxy = (HttpCalls) Proxy.newProxyInstance(
+                HttpCalls.class.getClassLoader(), new Class<?>[] { HttpCalls.class }, handler);
+        return new ClientEntry(proxy, handler);
+    }
+
+    private static boolean propertyBoolean(String key, boolean fallback) {
+        try {
+            String value = PropertiesLoader.getProperty(key, "");
+            if (value == null || value.isBlank()) {
+                return fallback;
+            }
+            return Boolean.parseBoolean(value.trim());
+        } catch (RuntimeException error) {
+            return fallback;
+        }
+    }
+
+    private static int propertyInt(String key, int fallback) {
+        try {
+            String value = PropertiesLoader.getProperty(key, "");
+            if (value == null || value.isBlank()) {
+                return fallback;
+            }
+            return Integer.parseInt(value.trim());
+        } catch (RuntimeException error) {
+            return fallback;
+        }
+    }
+
+    private static long propertyLong(String key, long fallback) {
+        try {
+            String value = PropertiesLoader.getProperty(key, "");
+            if (value == null || value.isBlank()) {
+                return fallback;
+            }
+            return Long.parseLong(value.trim());
+        } catch (RuntimeException error) {
+            return fallback;
+        }
+    }
+
+    private static ApiExchange<byte[]> dispatch(HttpCalls target, HttpMethod method, String url,
+                                                List<NameValuePair> headers, Object body,
+                                                RequestOptions options, CancelToken token) {
         return switch (method) {
-            case GET -> calls.get(url, headers, body, options, token);
-            case POST -> calls.post(url, headers, body, options, token);
-            case PUT -> calls.put(url, headers, body, options, token);
-            case PATCH -> calls.patch(url, headers, body, options, token);
-            case DELETE -> calls.delete(url, headers, body, options, token);
-            case OPTIONS -> calls.options(url, headers, body, options, token);
-            case HEAD -> calls.head(url, headers, options, token);
+            case GET -> target.get(url, headers, body, options, token);
+            case POST -> target.post(url, headers, body, options, token);
+            case PUT -> target.put(url, headers, body, options, token);
+            case PATCH -> target.patch(url, headers, body, options, token);
+            case DELETE -> target.delete(url, headers, body, options, token);
+            case OPTIONS -> target.options(url, headers, body, options, token);
+            case HEAD -> target.head(url, headers, options, token);
         };
     }
 

@@ -14,7 +14,7 @@ class AppSettingsValidatorTest {
 
     @Test
     void acceptsValidValues(@TempDir Path temp) {
-        Result result = AppSettingsValidator.validateAll(true, "5000", "15000", "12", "500", temp.toString());
+        Result result = AppSettingsValidator.validateAll(true, "5000", "15000", "12", "500", temp.toString(), false, false);
         assertTrue(result.valid());
         assertTrue(result.values().darkTheme());
         assertEquals(5000, result.values().connectTimeoutMillis());
@@ -22,6 +22,8 @@ class AppSettingsValidatorTest {
         assertEquals(12, result.values().maxRecentProjects());
         assertEquals(500, result.values().historyLimit());
         assertEquals(temp.toString(), result.values().defaultProjectLocation());
+        assertFalse(result.values().sslVerification());
+        assertFalse(result.values().cookiesEnabled());
     }
 
     @Test
@@ -29,6 +31,8 @@ class AppSettingsValidatorTest {
         Result result = AppSettingsValidator.validateAll(false, "10000", "30000", "10", "200", "   ");
         assertTrue(result.valid());
         assertEquals("", result.values().defaultProjectLocation());
+        assertTrue(result.values().sslVerification());
+        assertTrue(result.values().cookiesEnabled());
     }
 
     @Test

@@ -5,6 +5,7 @@ import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_framework.core.annotations.methods.PreDestroy;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableSet;
@@ -37,6 +38,9 @@ public class RequestRunService {
 
     @Use
     private RequestExecutor executor;
+
+    @Use
+    private AppSettings appSettings;
 
     public record Result(SendOutcome outcome, List<String> unresolved) {
     }
@@ -81,8 +85,10 @@ public class RequestRunService {
         results.remove(requestId);
         started.put(requestId, System.nanoTime());
         running.add(requestId);
+        boolean sslVerification = appSettings == null || appSettings.isSslVerification();
+        boolean cookiesEnabled = appSettings == null || appSettings.isCookiesEnabled();
         try {
-            CompletableFuture.supplyAsync(() -> executor.send(request, token), pool)
+            CompletableFuture.supplyAsync(() -> executor.send(request, token, sslVerification, cookiesEnabled), pool)
                     .whenComplete((outcome, error) -> Platform.runLater(
                             () -> finish(requestId, token, outcome != null ? outcome : failure(error),
                                     request.unresolved(), onFinished)));

@@ -418,4 +418,24 @@ class RequestExecutorTest {
         failed(executor.send(prepared, new CancelToken()), FailureKind.INVALID_REQUEST);
         assertFalse(prepared.url().startsWith("http"));
     }
+
+    @Test
+    void cookiesEnabledSharesSessionCookiesAcrossRequestsAndDisabledSkipsThem() {
+        try {
+            SendOutcome cookieResponse = executor.send(get("/cookie"), new CancelToken(), true, true);
+            assertInstanceOf(SendOutcome.Done.class, cookieResponse);
+
+            SendOutcome withCookies = executor.send(get("/echo"), new CancelToken(), true, true);
+            assertInstanceOf(SendOutcome.Done.class, withCookies);
+            String cookieHeader = last.get().headers().getOrDefault("Cookie", List.of()).stream()
+                    .findFirst().orElse("");
+            assertTrue(cookieHeader.contains("sid=abc"));
+
+            SendOutcome withoutCookies = executor.send(get("/echo"), new CancelToken(), true, false);
+            assertInstanceOf(SendOutcome.Done.class, withoutCookies);
+            assertFalse(last.get().headers().containsKey("Cookie"));
+        } finally {
+            executor.close();
+        }
+    }
 }

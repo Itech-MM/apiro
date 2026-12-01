@@ -14,6 +14,8 @@ public final class AppSettingsValidator {
     public static final int MAX_RECENT_PROJECTS = 100;
     public static final int DEFAULT_HISTORY_LIMIT = 200;
     public static final int MAX_HISTORY_LIMIT = 10000;
+    public static final boolean DEFAULT_SSL_VERIFICATION = true;
+    public static final boolean DEFAULT_COOKIES_ENABLED = true;
 
     private static final Pattern WHOLE = Pattern.compile("-?\\d+");
     private static final BigInteger INT_MAX = BigInteger.valueOf(Integer.MAX_VALUE);
@@ -22,10 +24,17 @@ public final class AppSettingsValidator {
     }
 
     public record Values(boolean darkTheme, int connectTimeoutMillis, int socketTimeoutMillis,
-                         int maxRecentProjects, int historyLimit, String defaultProjectLocation) {
+                         int maxRecentProjects, int historyLimit, String defaultProjectLocation,
+                         boolean sslVerification, boolean cookiesEnabled) {
 
         public Values {
             defaultProjectLocation = defaultProjectLocation == null ? "" : defaultProjectLocation.trim();
+        }
+
+        public Values(boolean darkTheme, int connectTimeoutMillis, int socketTimeoutMillis,
+                      int maxRecentProjects, int historyLimit, String defaultProjectLocation) {
+            this(darkTheme, connectTimeoutMillis, socketTimeoutMillis, maxRecentProjects, historyLimit,
+                    defaultProjectLocation, DEFAULT_SSL_VERIFICATION, DEFAULT_COOKIES_ENABLED);
         }
     }
 
@@ -81,6 +90,13 @@ public final class AppSettingsValidator {
 
     public static Result validateAll(boolean darkTheme, String connectTimeout, String socketTimeout,
                                      String maxRecentProjects, String historyLimit, String defaultProjectLocation) {
+        return validateAll(darkTheme, connectTimeout, socketTimeout, maxRecentProjects, historyLimit,
+                defaultProjectLocation, DEFAULT_SSL_VERIFICATION, DEFAULT_COOKIES_ENABLED);
+    }
+
+    public static Result validateAll(boolean darkTheme, String connectTimeout, String socketTimeout,
+                                     String maxRecentProjects, String historyLimit, String defaultProjectLocation,
+                                     boolean sslVerification, boolean cookiesEnabled) {
         String connectProblem = validateTimeout("Default connect timeout", connectTimeout);
         if (!connectProblem.isEmpty()) {
             return new Result(null, connectProblem);
@@ -107,7 +123,9 @@ public final class AppSettingsValidator {
                 Integer.parseInt(trim(socketTimeout)),
                 Integer.parseInt(trim(maxRecentProjects)),
                 Integer.parseInt(trim(historyLimit)),
-                trim(defaultProjectLocation)), "");
+                trim(defaultProjectLocation),
+                sslVerification,
+                cookiesEnabled), "");
     }
 
     public static int parseBoundedInt(String raw, int fallback, int min, int max) {
