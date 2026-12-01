@@ -16,7 +16,7 @@
         <dependency>
             <groupId>io.github.itech-mm.apiro</groupId>
             <artifactId>apiro-spec</artifactId>
-            <version>${project.version}</version>
+            <version>${apiro.spec.version}</version>
         </dependency>
         <dependency>
             <groupId>io.github.itech-framework</groupId>
