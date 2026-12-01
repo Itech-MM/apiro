@@ -6,6 +6,7 @@ import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.EdgeCondition;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
@@ -41,14 +42,26 @@ public final class ScenarioRunner {
 
     private final StepSender sender;
     private final Sleeper sleeper;
+    private final RequestSettings defaultSettings;
 
     public ScenarioRunner(StepSender sender) {
-        this(sender, Thread::sleep);
+        this(sender, Thread::sleep, null);
+    }
+
+    public ScenarioRunner(StepSender sender, RequestSettings defaultSettings) {
+        this(sender, Thread::sleep, defaultSettings);
     }
 
     public ScenarioRunner(StepSender sender, Sleeper sleeper) {
+        this(sender, sleeper, null);
+    }
+
+    public ScenarioRunner(StepSender sender, Sleeper sleeper, RequestSettings defaultSettings) {
         this.sender = Objects.requireNonNull(sender);
         this.sleeper = Objects.requireNonNull(sleeper);
+        this.defaultSettings = defaultSettings == null
+                ? RequestSettings.defaults().withDefaults()
+                : defaultSettings.withDefaults();
     }
 
     public ScenarioResult run(Project project, String environmentId, ScenarioItem scenario, CancelToken token) {
@@ -354,7 +367,7 @@ public final class ScenarioRunner {
         try {
             prepared = RequestPreparer.prepare(project, environmentId, step.requestId(),
                     scenario.variables(), literalLayer(extracted, datasetRow), step.headers(), step.bodyOverride(),
-                    step.query(), step.urlOverride());
+                    step.query(), step.urlOverride(), defaultSettings);
         } catch (RuntimeException error) {
             return failed(step, messageOf(error), started);
         }

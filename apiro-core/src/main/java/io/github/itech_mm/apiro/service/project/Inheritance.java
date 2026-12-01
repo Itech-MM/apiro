@@ -23,10 +23,14 @@ public final class Inheritance {
     }
 
     public static Optional<Effective> forItem(Project project, String itemId) {
-        return path(project.items(), itemId).map(chain -> build(project, chain));
+        return forItem(project, itemId, null);
     }
 
-    private static Effective build(Project project, List<ProjectItem> chain) {
+    public static Optional<Effective> forItem(Project project, String itemId, RequestSettings defaultSettings) {
+        return path(project.items(), itemId).map(chain -> build(project, chain, defaultSettings));
+    }
+
+    private static Effective build(Project project, List<ProjectItem> chain, RequestSettings defaultSettings) {
         AuthConfig auth = project.auth();
         RequestSettings settings = project.settings();
         Map<String, KeyValue> headers = new LinkedHashMap<>();
@@ -39,7 +43,11 @@ public final class Inheritance {
             settings = merge(settings, settingsOf(item));
             applyHeaders(headers, headersOf(item));
         }
-        return new Effective(auth, settings.withDefaults(), List.copyOf(headers.values()));
+        RequestSettings fallback = defaultSettings == null
+                ? RequestSettings.defaults().withDefaults()
+                : defaultSettings.withDefaults();
+        return new Effective(auth, settings.withDefaults(fallback.connectTimeoutMillis(), fallback.socketTimeoutMillis()),
+                List.copyOf(headers.values()));
     }
 
     private static void applyHeaders(Map<String, KeyValue> target, List<KeyValue> layer) {

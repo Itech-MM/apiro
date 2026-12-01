@@ -106,4 +106,14 @@ class InheritanceTest {
         Project project = project(AuthConfig.inherit(), null, null, List.of(request("r", null, null)));
         assertEquals(AuthType.NONE, Inheritance.forItem(project, "r").orElseThrow().auth().type());
     }
+
+    @Test
+    void customDefaultTimeoutsApplyOnlyWhenUnset() {
+        RequestSettings projectSettings = new RequestSettings(4500, null, null, null, null, null);
+        Project project = project(null, null, projectSettings, List.of(request("r", null, null)));
+        RequestSettings defaults = new RequestSettings(12000, 45000, null, null, null, null);
+        RequestSettings effective = Inheritance.forItem(project, "r", defaults).orElseThrow().settings();
+        assertEquals(4500, effective.connectTimeoutMillis());
+        assertEquals(45000, effective.socketTimeoutMillis());
+    }
 }

@@ -31,7 +31,13 @@ public final class RequestPreparer {
     }
 
     public static PreparedRequest prepare(Project project, String environmentId, String requestId) {
-        return prepare(project, environmentId, requestId, List.of());
+        return prepare(project, environmentId, requestId, (RequestSettings) null);
+    }
+
+    public static PreparedRequest prepare(Project project, String environmentId, String requestId,
+                                          RequestSettings defaultSettings) {
+        return prepare(project, environmentId, requestId, List.of(), List.of(), List.of(), null, List.of(), "",
+                defaultSettings);
     }
 
     public static PreparedRequest prepare(Project project, String environmentId, String requestId,
@@ -61,12 +67,21 @@ public final class RequestPreparer {
                                           List<Variable> runtime, List<Variable> literal,
                                           List<KeyValue> headerOverrides, BodyOverride bodyOverride,
                                           List<KeyValue> queryOverrides, String urlOverride) {
+        return prepare(project, environmentId, requestId, runtime, literal, headerOverrides, bodyOverride,
+                queryOverrides, urlOverride, null);
+    }
+
+    public static PreparedRequest prepare(Project project, String environmentId, String requestId,
+                                          List<Variable> runtime, List<Variable> literal,
+                                          List<KeyValue> headerOverrides, BodyOverride bodyOverride,
+                                          List<KeyValue> queryOverrides, String urlOverride,
+                                          RequestSettings defaultSettings) {
         RequestItem original = project.findItem(requestId)
                 .filter(RequestItem.class::isInstance)
                 .map(RequestItem.class::cast)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown request: " + requestId));
         RequestItem request = BodyOverrides.apply(original, bodyOverride);
-        Inheritance.Effective effective = Inheritance.forItem(project, requestId).orElseThrow();
+        Inheritance.Effective effective = Inheritance.forItem(project, requestId, defaultSettings).orElseThrow();
         VariableResolver resolver = VariableResolver.forItem(project, environmentId, requestId, runtime, literal);
 
         String rawUrl = urlOverride != null && !urlOverride.isBlank() ? urlOverride : request.url();

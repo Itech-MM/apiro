@@ -114,6 +114,19 @@ public class EnvironmentEditorView {
         list.refresh();
     }
 
+    public void selectEnvironment(String id) {
+        if (id == null || id.isBlank()) {
+            return;
+        }
+        for (Entry entry : entries) {
+            if (entry.id.equals(id)) {
+                list.getSelectionModel().select(entry);
+                list.scrollTo(entry);
+                return;
+            }
+        }
+    }
+
     public void setEnvironments(List<Environment> environments) {
         current = null;
         entries.clear();

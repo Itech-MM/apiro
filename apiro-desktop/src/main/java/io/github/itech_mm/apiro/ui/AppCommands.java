@@ -15,7 +15,8 @@ public class AppCommands {
         NEW_REQUEST("Shortcut+N"),
         NEW_FOLDER(null),
         COLLAPSE_ALL(null),
-        SAVE("Shortcut+S");
+        SAVE("Shortcut+S"),
+        SEARCH("Shortcut+K");
 
         private final String shortcut;
 

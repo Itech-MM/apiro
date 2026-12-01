@@ -1,0 +1,45 @@
+package io.github.itech_mm.apiro.ui.settings;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.itech_mm.apiro.ui.settings.AppSettingsValidator.Result;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class AppSettingsValidatorTest {
+
+    @Test
+    void acceptsValidValues(@TempDir Path temp) {
+        Result result = AppSettingsValidator.validateAll(true, "5000", "15000", "12", "500", temp.toString());
+        assertTrue(result.valid());
+        assertTrue(result.values().darkTheme());
+        assertEquals(5000, result.values().connectTimeoutMillis());
+        assertEquals(15000, result.values().socketTimeoutMillis());
+        assertEquals(12, result.values().maxRecentProjects());
+        assertEquals(500, result.values().historyLimit());
+        assertEquals(temp.toString(), result.values().defaultProjectLocation());
+    }
+
+    @Test
+    void allowsBlankDefaultProjectLocation() {
+        Result result = AppSettingsValidator.validateAll(false, "10000", "30000", "10", "200", "   ");
+        assertTrue(result.valid());
+        assertEquals("", result.values().defaultProjectLocation());
+    }
+
+    @Test
+    void rejectsNegativeAndOutOfRangeValues(@TempDir Path temp) throws Exception {
+        assertFalse(AppSettingsValidator.validateAll(false, "-1", "30000", "10", "200", "").valid());
+        assertFalse(AppSettingsValidator.validateAll(false, "10000", "abc", "10", "200", "").valid());
+        assertFalse(AppSettingsValidator.validateAll(false, "10000", "30000", "0", "200", "").valid());
+        assertFalse(AppSettingsValidator.validateAll(false, "10000", "30000", "10", "0", "").valid());
+        Path file = Files.createFile(temp.resolve("not-a-dir.txt"));
+        assertFalse(AppSettingsValidator.validateAll(false, "10000", "30000", "10", "200", file.toString()).valid());
+        assertFalse(AppSettingsValidator.validateAll(false, "10000", "30000", "10", "200",
+                temp.resolve("missing").toString()).valid());
+    }
+}

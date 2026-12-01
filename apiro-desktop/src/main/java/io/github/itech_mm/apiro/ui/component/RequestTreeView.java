@@ -17,6 +17,7 @@ import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.session.ProjectSlot;
@@ -115,6 +116,9 @@ public class RequestTreeView {
     @Use
     private WorkspaceViewState viewState;
 
+    @Use
+    private AppSettings appSettings;
+
     @FxUse(scope = FxScope.PROTOTYPE)
     private FxProvider<AuthEditorView> authEditors;
 
@@ -151,10 +155,12 @@ public class RequestTreeView {
         watchSelection();
         subscriptions.on(session.treeVersionProperty(), (obs, oldValue, newValue) -> rebuild());
         subscriptions.on(session.projectProperty(), (obs, oldValue, newValue) -> refreshValues(newValue));
+        subscriptions.on(viewState.revealItemIdProperty(), (obs, oldValue, newValue) -> revealItem(newValue));
         commands.register(Command.NEW_REQUEST, newRequestCommand);
         commands.register(Command.NEW_FOLDER, newFolderCommand);
         commands.register(Command.COLLAPSE_ALL, collapseAllCommand);
         rebuild();
+        revealItem(viewState.revealItemIdProperty().get());
     }
 
     public void disconnect(Object previous) {
@@ -378,6 +384,31 @@ public class RequestTreeView {
         reveal(item);
     }
 
+    private void revealItem(String id) {
+        if (id == null || id.isEmpty()) {
+            return;
+        }
+        TreeItem<ProjectItem> root = requestTree.getRoot();
+        TreeItem<ProjectItem> item = root == null ? null : find(root, id);
+        if (item == null) {
+            return;
+        }
+        viewState.revealItemIdProperty().set("");
+        for (TreeItem<ProjectItem> parent = item.getParent(); parent != null; parent = parent.getParent()) {
+            parent.setExpanded(true);
+        }
+        if (item.getValue() instanceof Folder) {
+            item.setExpanded(true);
+        }
+        syncingSelection = true;
+        try {
+            requestTree.getSelectionModel().select(item);
+        } finally {
+            syncingSelection = false;
+        }
+        reveal(item);
+    }
+
     private void reveal(TreeItem<ProjectItem> item) {
         int row = requestTree.getRow(item);
         if (row >= 0) {
@@ -524,7 +555,7 @@ public class RequestTreeView {
     private void openProjectSettings(TreeItem<ProjectItem> node) {
         activateOwner(node);
         ProjectSettingsDialog.open(root.getScene().getWindow(), session, authEditors, keyValueTables,
-                environmentEditors);
+                environmentEditors, appSettings == null ? null : appSettings.defaultRequestSettings());
     }
 
     private void renameItem(TreeItem<ProjectItem> node) {

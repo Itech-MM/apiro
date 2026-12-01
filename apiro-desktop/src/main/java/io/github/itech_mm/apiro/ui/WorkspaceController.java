@@ -39,6 +39,7 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
@@ -57,6 +58,7 @@ import io.github.itech_mm.apiro.service.scenario.RunStore;
 import io.github.itech_mm.apiro.service.scenario.ScenarioScope;
 import io.github.itech_mm.apiro.service.scenario.ScenarioEdit;
 import io.github.itech_mm.apiro.service.scenario.StepSender;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import io.github.itech_mm.apiro.service.variables.VariableScope;
 import io.github.itech_mm.apiro.session.OpenProject;
@@ -220,6 +222,9 @@ public class WorkspaceController implements Routable {
 	@Use
 	private WorkspaceViewState viewState;
 
+	@Use
+	private AppSettings appSettings;
+
 	private List<String> savedOrder = new ArrayList<>();
 	private String savedSelected = "";
 	private boolean restoring;
@@ -272,6 +277,12 @@ public class WorkspaceController implements Routable {
 		@Override
 		public StepSender sender() {
 			return executor::send;
+		}
+
+		@Override
+		public RequestSettings defaultSettings() {
+			return appSettings == null ? RequestSettings.defaults().withDefaults()
+					: appSettings.defaultRequestSettings();
 		}
 
 		@Override
@@ -1448,7 +1459,9 @@ public class WorkspaceController implements Routable {
 		PreparedRequest prepared;
 		try {
 			Project preview = ProjectTree.withRequest(state.owner.project(), edited);
-			prepared = RequestPreparer.prepare(preview, state.owner.environmentIdProperty().get(), edited.id());
+			RequestSettings defaultSettings = appSettings == null ? null : appSettings.defaultRequestSettings();
+			prepared = RequestPreparer.prepare(preview, state.owner.environmentIdProperty().get(), edited.id(),
+					defaultSettings);
 		} catch (RuntimeException e) {
 			runService.remember(state.id, new SendOutcome.Failed(FailureKind.INVALID_REQUEST, message(e)), List.of());
 			showResultOf(state);

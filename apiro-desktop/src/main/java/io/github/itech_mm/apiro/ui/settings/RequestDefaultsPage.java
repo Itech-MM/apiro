@@ -42,15 +42,20 @@ public final class RequestDefaultsPage {
     private final VBox root;
 
     public RequestDefaultsPage(ProjectDraft draft) {
+        this(draft, DEFAULTS);
+    }
+
+    public RequestDefaultsPage(ProjectDraft draft, RequestSettings appDefaults) {
         this.draft = draft;
+        RequestSettings fallback = appDefaults == null ? DEFAULTS : appDefaults.withDefaults();
         RequestSettings current = draft.getSettings();
         connect.setText(text(current.connectTimeoutMillis()));
         socket.setText(text(current.socketTimeoutMillis()));
         maxRedirects.setText(text(current.maxRedirects()));
         proxyHost.setText(current.proxyHost() == null ? "" : current.proxyHost());
         proxyPort.setText(text(current.proxyPort()));
-        connect.setPromptText(String.valueOf(DEFAULTS.connectTimeoutMillis()));
-        socket.setPromptText(String.valueOf(DEFAULTS.socketTimeoutMillis()));
+        connect.setPromptText(String.valueOf(fallback.connectTimeoutMillis()));
+        socket.setPromptText(String.valueOf(fallback.socketTimeoutMillis()));
         maxRedirects.setPromptText(String.valueOf(DEFAULTS.maxRedirects()));
         proxyHost.setPromptText("none");
         proxyPort.setPromptText("none");

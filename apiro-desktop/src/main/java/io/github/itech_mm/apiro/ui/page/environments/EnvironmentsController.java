@@ -95,7 +95,23 @@ public class EnvironmentsController implements Routable {
         });
         subscriptions.on(projectCombo.valueProperty(), (obs, oldValue, newValue) -> onProjectPicked(newValue));
         subscriptions.on(session.projects(), change -> onProjectsChanged());
+        subscriptions.on(pending.targetVersionProperty(), (obs, oldValue, newValue) -> applyRequestedTarget());
         select(fallback());
+        applyRequestedTarget();
+    }
+
+    private void applyRequestedTarget() {
+        pending.takeTarget().ifPresent(requested -> {
+            for (OpenProject open : session.projects()) {
+                if (open.id().equals(requested.projectId())) {
+                    select(open);
+                    if (editor != null && !requested.environmentId().isBlank()) {
+                        editor.selectEnvironment(requested.environmentId());
+                    }
+                    return;
+                }
+            }
+        });
     }
 
     @Override

@@ -23,6 +23,7 @@ import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.RunRecord;
 import io.github.itech_mm.apiro.model.RunStep;
 import io.github.itech_mm.apiro.model.ScenarioItem;
@@ -83,6 +84,10 @@ public final class ScenarioPane extends BorderPane {
         String environmentId();
 
         StepSender sender();
+
+        default RequestSettings defaultSettings() {
+            return RequestSettings.defaults().withDefaults();
+        }
 
         void save(ScenarioItem scenario);
 
@@ -1334,6 +1339,7 @@ public final class ScenarioPane extends BorderPane {
         Project project = host.project();
         String environment = host.environmentId();
         StepSender sender = host.sender();
+        RequestSettings defaultSettings = host.defaultSettings();
         RunStore store = host.runStore();
         long startedAt = System.currentTimeMillis();
         String environmentName = project == null ? ""
@@ -1360,7 +1366,7 @@ public final class ScenarioPane extends BorderPane {
                         });
                         return;
                     }
-                    new ScenarioRunner(sender).runDataset(project, environment, scenario, table, token,
+                    new ScenarioRunner(sender, defaultSettings).runDataset(project, environment, scenario, table, token,
                             datasetListener(scenario, view, store, startedAt, environmentName, labels));
                 } catch (IOException | RuntimeException error) {
                     Platform.runLater(() -> {
@@ -1375,7 +1381,7 @@ public final class ScenarioPane extends BorderPane {
         }
         pool.execute(() -> {
             try {
-                new ScenarioRunner(sender).run(project, environment, scenario, token,
+                new ScenarioRunner(sender, defaultSettings).run(project, environment, scenario, token,
                         listener(scenario, view, store, startedAt, environmentName, labels));
             } catch (RuntimeException error) {
                 Platform.runLater(() -> {

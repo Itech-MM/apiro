@@ -3,12 +3,14 @@ package io.github.itech_mm.apiro.ui.scenario;
 import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.RunRecord;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.service.history.RequestHistory;
 import io.github.itech_mm.apiro.service.http.RequestExecutor;
 import io.github.itech_mm.apiro.service.scenario.RunStore;
 import io.github.itech_mm.apiro.service.scenario.StepSender;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import java.util.List;
 
@@ -23,6 +25,9 @@ public class ScenarioWorkspace {
 
     @Use
     private RequestHistory history;
+
+    @Use
+    private AppSettings appSettings;
 
     private ScenarioPane pane;
 
@@ -42,6 +47,15 @@ public class ScenarioWorkspace {
         @Override
         public StepSender sender() {
             return delegate == null ? executor::send : delegate.sender();
+        }
+
+        @Override
+        public RequestSettings defaultSettings() {
+            if (delegate != null) {
+                return delegate.defaultSettings();
+            }
+            return appSettings == null ? RequestSettings.defaults().withDefaults()
+                    : appSettings.defaultRequestSettings();
         }
 
         @Override

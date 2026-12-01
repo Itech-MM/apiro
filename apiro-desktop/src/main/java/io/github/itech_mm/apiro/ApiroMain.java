@@ -12,7 +12,6 @@ import io.github.itech_framework.java_fx.ui.layout.LayoutConfig;
 import io.github.itech_mm.apiro.ui.MonoFont;
 import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.WorkspaceController;
-import io.github.itech_mm.apiro.ui.page.appsettings.AppSettingsController;
 import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsController;
 import io.github.itech_mm.apiro.ui.page.history.HistoryController;
 import javafx.scene.image.Image;
@@ -36,7 +35,6 @@ public class ApiroMain extends ITechJavaFxApplication {
         router.registerRoute(Pages.WORKSPACE, "/views/workspace-view.fxml", WorkspaceController.class, null, "main");
         router.registerRoute(Pages.ENVIRONMENTS, "/views/page/environments-view.fxml", EnvironmentsController.class, null, "main");
         router.registerRoute(Pages.HISTORY, "/views/page/history-view.fxml", HistoryController.class, null, "main");
-        router.registerRoute(Pages.SETTINGS, "/views/page/settings-view.fxml", AppSettingsController.class, null, "main");
     }
 
     @Override

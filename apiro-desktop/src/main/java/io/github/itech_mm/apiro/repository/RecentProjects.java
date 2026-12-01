@@ -1,8 +1,10 @@
 package io.github.itech_mm.apiro.repository;
 
 import io.github.itech_framework.core.annotations.components.levels.Service;
+import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_framework.core.annotations.methods.OnInit;
 import io.github.itech_framework.core.utils.DataStorageUtil;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 
@@ -27,6 +29,9 @@ public class RecentProjects {
 
     private String last = "";
 
+    @Use
+    private AppSettings appSettings;
+
     private boolean startupTaken;
 
     @OnInit
@@ -44,6 +49,14 @@ public class RecentProjects {
             items.clear();
             last = "";
         }
+        trimToLimit();
+        if (appSettings != null) {
+            appSettings.maxRecentProjectsProperty().addListener((obs, oldValue, newValue) -> {
+                if (trimToLimit()) {
+                    persist();
+                }
+            });
+        }
     }
 
     public ObservableList<Path> items() {
@@ -57,11 +70,23 @@ public class RecentProjects {
         Path normal = path.toAbsolutePath().normalize();
         items.remove(normal);
         items.add(0, normal);
-        while (items.size() > LIMIT) {
-            items.remove(items.size() - 1);
-        }
+        trimToLimit();
         last = normal.toString();
         persist();
+    }
+
+    private int limit() {
+        return appSettings == null ? LIMIT : Math.max(1, appSettings.maxRecentProjects());
+    }
+
+    private boolean trimToLimit() {
+        int max = limit();
+        boolean removed = false;
+        while (items.size() > max) {
+            items.remove(items.size() - 1);
+            removed = true;
+        }
+        return removed;
     }
 
     public void remove(Path path) {

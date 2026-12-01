@@ -1,19 +1,18 @@
 package io.github.itech_mm.apiro.ui.layout;
 
 import io.github.itech_framework.core.annotations.dependency.Use;
-import io.github.itech_framework.core.utils.DataStorageUtil;
 import io.github.itech_framework.java_fx.annotations.FxController;
 import io.github.itech_framework.java_fx.annotations.FxUse;
 import io.github.itech_framework.java_fx.annotations.components.FxScope;
 import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_framework.java_fx.router.Router;
-import io.github.itech_framework.java_fx.router.config.RouterConfig;
 import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.layout.LayoutController;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.RecentProjects;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.session.ProjectSlot;
 import io.github.itech_mm.apiro.ui.AppCommands.Command;
@@ -28,12 +27,16 @@ import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.AuthEditorView;
 import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
+import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsDraft;
+import io.github.itech_mm.apiro.ui.search.SearchDialog;
+import io.github.itech_mm.apiro.ui.settings.AppSettingsDialog;
 import io.github.itech_mm.apiro.ui.settings.NewProjectDialog;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import javafx.application.Platform;
 import javafx.beans.binding.BooleanBinding;
 import javafx.collections.FXCollections;
@@ -157,6 +160,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@FXML
 	private Menu recentMenu;
 
+	@FXML
+	private MenuItem findItem;
+
 	@Use
 	private Router router;
 
@@ -193,10 +199,17 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@Use
 	private WorkspaceViewState viewState;
 
+	@Use
+	private AppSettings appSettings;
+
+	@Use
+	private EnvironmentsDraft environmentsDraft;
+
 	private final Subscriptions subscriptions = new Subscriptions();
 	private final Runnable newProjectCommand = this::onNewProject;
 	private final Runnable openProjectCommand = this::onOpenProject;
 	private final Runnable saveCommand = this::onSave;
+	private final Runnable searchCommand = this::onSearch;
 
 	private boolean syncingEnvironment;
 
@@ -216,8 +229,10 @@ public class MainLayoutController extends LayoutController implements Routable {
 		stopButton.setDisable(true);
 		runButton.setTooltip(new Tooltip("Run request (Ctrl+Enter)"));
 		stopButton.setTooltip(new Tooltip("Stop"));
-		searchButton.setTooltip(new Tooltip("Find"));
+		searchButton.setTooltip(new Tooltip("Find (Ctrl+K)"));
 		settingsButton.setTooltip(new Tooltip("Settings"));
+		EditorStyle.darkProperty().set(appSettings.isDarkTheme());
+		subscriptions.on(EditorStyle.darkProperty(), (obs, oldValue, newValue) -> updateThemeButton());
 		updateThemeButton();
 		requestsRailButton.setTooltip(new Tooltip("Requests"));
 		historyRailButton.setTooltip(new Tooltip("History"));
@@ -249,16 +264,19 @@ public class MainLayoutController extends LayoutController implements Routable {
 		commands.unregister(Command.NEW_PROJECT, newProjectCommand);
 		commands.unregister(Command.OPEN_PROJECT, openProjectCommand);
 		commands.unregister(Command.SAVE, saveCommand);
+		commands.unregister(Command.SEARCH, searchCommand);
 	}
 
 	private void setupMenu() {
 		commands.register(Command.NEW_PROJECT, newProjectCommand);
 		commands.register(Command.OPEN_PROJECT, openProjectCommand);
 		commands.register(Command.SAVE, saveCommand);
+		commands.register(Command.SEARCH, searchCommand);
 		newProjectItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Shift+N"));
 		openProjectItem.setAccelerator(KeyCombination.keyCombination("Shortcut+O"));
 		newRequestItem.setAccelerator(KeyCombination.keyCombination("Shortcut+N"));
 		saveItem.setAccelerator(KeyCombination.keyCombination("Shortcut+S"));
+		findItem.setAccelerator(KeyCombination.keyCombination("Shortcut+K"));
 		runItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Enter"));
 		exitItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Q"));
 		BooleanBinding noProject = session.projectProperty().isNull();
@@ -445,6 +463,10 @@ public class MainLayoutController extends LayoutController implements Routable {
 	}
 
 	private Path defaultProjectLocation() {
+		Optional<Path> configured = appSettings.defaultProjectDirectory();
+		if (configured.isPresent()) {
+			return configured.get();
+		}
 		for (Path recent : recents.items()) {
 			Path parent = recent.getParent();
 			if (parent != null && Files.isDirectory(parent)) {
@@ -456,7 +478,12 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private void onOpenProject() {
-		Path path = toPath(chooser("Open project").showOpenDialog(rootPane.getScene().getWindow()));
+		FileChooser dialog = chooser("Open project");
+		Path initial = defaultProjectLocation();
+		if (Files.isDirectory(initial)) {
+			dialog.setInitialDirectory(initial.toFile());
+		}
+		Path path = toPath(dialog.showOpenDialog(rootPane.getScene().getWindow()));
 		if (path == null) {
 			return;
 		}
@@ -487,30 +514,22 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private void onSearch() {
-		status.show("Search");
+		SearchDialog.open(rootPane.getScene().getWindow(), session, viewState, environmentsDraft, navigation, status);
 	}
 
 	@FXML
 	private void onSettings() {
-		navigation.go(Pages.SETTINGS);
+		AppSettingsDialog.open(rootPane.getScene().getWindow(), appSettings, router, status);
 	}
 
 	@FXML
 	private void onToggleTheme() {
-		boolean dark = !isDark();
-		DataStorageUtil.save(RouterConfig.getDarkModeKey(), dark);
-		EditorStyle.darkProperty().set(dark);
+		appSettings.setDarkTheme(!appSettings.isDarkTheme());
 		router.refreshTheme();
-		updateThemeButton();
-	}
-
-	private boolean isDark() {
-		Object stored = DataStorageUtil.load(RouterConfig.getDarkModeKey());
-		return Boolean.parseBoolean(String.valueOf(stored).replace("\"", ""));
 	}
 
 	private void updateThemeButton() {
-		themeButton.setTooltip(new Tooltip(isDark() ? "Switch to light mode" : "Switch to dark mode"));
+		themeButton.setTooltip(new Tooltip(appSettings.isDarkTheme() ? "Switch to light mode" : "Switch to dark mode"));
 	}
 
 	@FXML

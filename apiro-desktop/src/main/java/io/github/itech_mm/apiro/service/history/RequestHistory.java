@@ -1,7 +1,9 @@
 package io.github.itech_mm.apiro.service.history;
 
 import io.github.itech_framework.core.annotations.components.levels.Service;
+import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_framework.core.annotations.methods.PreDestroy;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RunRecord;
@@ -29,6 +31,9 @@ public class RequestHistory {
         thread.setDaemon(true);
         return thread;
     });
+
+    @Use
+    private AppSettings appSettings;
 
     private final ReadOnlyIntegerWrapper version = new ReadOnlyIntegerWrapper();
 
@@ -96,9 +101,10 @@ public class RequestHistory {
     }
 
     private void append(Path file, String projectId, RequestHistoryEntry entry) {
+        int limit = appSettings == null ? RequestHistories.LIMIT : Math.max(1, appSettings.historyLimit());
         writer.execute(() -> {
             List<RequestHistoryEntry> next = RequestHistories.add(RequestHistoryStore.load(file, projectId), entry,
-                    RequestHistories.LIMIT);
+                    limit);
             try {
                 RequestHistoryStore.save(file, projectId, next);
             } catch (IOException error) {

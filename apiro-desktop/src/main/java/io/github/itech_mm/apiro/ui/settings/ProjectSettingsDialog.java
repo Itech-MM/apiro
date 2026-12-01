@@ -6,6 +6,7 @@ import java.util.List;
 import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.component.AuthEditorView;
 import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
@@ -26,6 +27,12 @@ public final class ProjectSettingsDialog {
 
 	public static void open(Window owner, ProjectSession session, FxProvider<AuthEditorView> authEditors,
 			FxProvider<KeyValueTableView> tables, FxProvider<EnvironmentEditorView> environmentEditors) {
+		open(owner, session, authEditors, tables, environmentEditors, null);
+	}
+
+	public static void open(Window owner, ProjectSession session, FxProvider<AuthEditorView> authEditors,
+			FxProvider<KeyValueTableView> tables, FxProvider<EnvironmentEditorView> environmentEditors,
+			RequestSettings defaultSettings) {
 		Project project = session.project();
 		if (project == null) {
 			return;
@@ -37,7 +44,7 @@ public final class ProjectSettingsDialog {
 		VariablesPage variables = new VariablesPage(draft, tables.create());
 		EnvironmentsPage environments = new EnvironmentsPage(draft, environmentEditors.create());
 		List<SettingsPage> pages = List.of(overview.page(), authorization.page(), headers.page(), variables.page(),
-				environments.page(), new RequestDefaultsPage(draft).page());
+				environments.page(), new RequestDefaultsPage(draft, defaultSettings).page());
 		String projectName = project.name() == null || project.name().isBlank() ? "Untitled" : project.name();
 		SettingsShell shell = new SettingsShell("Project Settings", projectName, pages);
 		SettingsModal.create(owner instanceof Stage stage ? stage : null,

@@ -63,6 +63,7 @@ public final class WelcomePane extends VBox {
         if (open) {
             actions.getChildren().addAll(action("New request", Command.NEW_REQUEST),
                     action("New folder", Command.NEW_FOLDER), action("Save project", Command.SAVE),
+                    action("Search open projects", Command.SEARCH),
                     action("Open another project", Command.OPEN_PROJECT));
         } else {
             actions.getChildren().addAll(action("New project", Command.NEW_PROJECT),

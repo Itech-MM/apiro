@@ -32,7 +32,7 @@
                             <MenuItem text="Environments" onAction="#onRailEnvironments" />
                             <SeparatorMenuItem />
                             <MenuItem text="Collapse All" onAction="#onCollapseAll" />
-                            <MenuItem text="Find..." onAction="#onSearch" />
+                            <MenuItem fx:id="findItem" text="Find..." onAction="#onSearch" />
                         </Menu>
                         <Menu text="Run">
                             <MenuItem fx:id="runItem" text="Run Request" onAction="#onRun" />

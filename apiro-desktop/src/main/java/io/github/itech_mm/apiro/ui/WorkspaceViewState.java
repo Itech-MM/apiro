@@ -6,6 +6,8 @@ import java.util.Set;
 import io.github.itech_framework.core.annotations.components.levels.Service;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.property.SimpleStringProperty;
+import javafx.beans.property.StringProperty;
 
 @Service
 public class WorkspaceViewState {
@@ -14,6 +16,8 @@ public class WorkspaceViewState {
 
     private final BooleanProperty treeVisible = new SimpleBooleanProperty(true);
 
+    private final StringProperty revealItemId = new SimpleStringProperty("");
+
     private double sideDivider = -1;
 
     private Runnable draftFlush = () -> {
@@ -21,6 +25,16 @@ public class WorkspaceViewState {
 
     public BooleanProperty treeVisibleProperty() {
         return treeVisible;
+    }
+
+    public StringProperty revealItemIdProperty() {
+        return revealItemId;
+    }
+
+    public void requestReveal(String id) {
+        String next = id == null ? "" : id;
+        revealItemId.set("");
+        revealItemId.set(next);
     }
 
     public Set<String> expandedNodes() {
