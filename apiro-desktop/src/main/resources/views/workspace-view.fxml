@@ -32,6 +32,8 @@
 		        <Separator orientation="VERTICAL" styleClass="url-group-divider" />
 		        <Label text="HTTP/1.1" styleClass="protocol-label" />
 		    </HBox>
+		    <Button fx:id="beforeSendButton" text="Before send" styleClass="link-button" minWidth="-Infinity"
+		            onAction="#onBeforeSend" />
 		</HBox>
         <ProgressBar fx:id="sendProgress" styleClass="send-progress" progress="-1" maxWidth="Infinity" visible="false" />
         <SplitPane fx:id="editorSplit" styleClass="editor-split" orientation="VERTICAL" dividerPositions="0.55" VBox.vgrow="ALWAYS">

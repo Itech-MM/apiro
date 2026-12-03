@@ -37,7 +37,8 @@ final class AuthVariables {
                     && !untouched.contains(request.id())) {
                 result.add(new RequestItem(request.id(), request.name(), request.method(), request.url(),
                         request.query(), request.headers(), filled(request.auth(), names), request.body(),
-                        request.settings(), request.manifestEndpointId(), request.imported()));
+                        request.settings(), request.manifestEndpointId(), request.imported(),
+                        request.computed()));
             } else {
                 result.add(item);
             }

@@ -5,7 +5,8 @@ import java.util.UUID;
 
 public record RequestItem(String id, String name, HttpMethod method, String url, List<KeyValue> query,
                           List<KeyValue> headers, AuthConfig auth, RequestBody body,
-                          RequestSettings settings, String manifestEndpointId, ImportedSnapshot imported)
+                          RequestSettings settings, String manifestEndpointId, ImportedSnapshot imported,
+                          List<ComputedVariable> computed)
         implements ProjectItem {
 
     public RequestItem {
@@ -17,6 +18,13 @@ public record RequestItem(String id, String name, HttpMethod method, String url,
         headers = headers == null ? List.of() : List.copyOf(headers);
         body = body == null ? RequestBody.none() : body;
         manifestEndpointId = manifestEndpointId == null || manifestEndpointId.isBlank() ? null : manifestEndpointId;
+        computed = computed == null ? List.of() : List.copyOf(computed);
+    }
+
+    public RequestItem(String id, String name, HttpMethod method, String url, List<KeyValue> query,
+                       List<KeyValue> headers, AuthConfig auth, RequestBody body, RequestSettings settings,
+                       String manifestEndpointId, ImportedSnapshot imported) {
+        this(id, name, method, url, query, headers, auth, body, settings, manifestEndpointId, imported, null);
     }
 
     public RequestItem(String id, String name, HttpMethod method, String url, List<KeyValue> query,

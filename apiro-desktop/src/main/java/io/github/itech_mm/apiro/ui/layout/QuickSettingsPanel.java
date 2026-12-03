@@ -5,7 +5,9 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
+import io.github.itech_mm.apiro.ui.CurrentRequestRows;
 import io.github.itech_mm.apiro.ui.Subscriptions;
+import io.github.itech_mm.apiro.ui.component.ComputedVariablesView;
 import java.util.List;
 import javafx.animation.PauseTransition;
 import javafx.collections.FXCollections;
@@ -15,6 +17,8 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -39,6 +43,20 @@ public final class QuickSettingsPanel {
     private static final double APPLY_DELAY_MILLIS = 400;
 
     private final ProjectSession session;
+
+    private final CurrentRequestRows currentRows;
+
+    private final ToggleButton variablesTab = new ToggleButton("Variables");
+
+    private final ToggleButton beforeSendTab = new ToggleButton("Before send");
+
+    private final ComputedVariablesView computed = new ComputedVariablesView();
+
+    private final Label requestTitle = new Label();
+
+    private final Label requestHint = new Label("Open a request to set values generated before it is sent.");
+
+    private Object shownKey;
 
     private final Subscriptions subscriptions = new Subscriptions();
 
@@ -70,11 +88,17 @@ public final class QuickSettingsPanel {
 
     private boolean projectDirty;
 
-    public QuickSettingsPanel(ProjectSession session, Runnable onClose) {
+    public QuickSettingsPanel(ProjectSession session, CurrentRequestRows currentRows, Runnable onClose) {
         this.session = session;
+        this.currentRows = currentRows;
         build(onClose);
         wire();
         refresh();
+        showRequest(currentRows.targetProperty().get());
+    }
+
+    public void showBeforeSend() {
+        beforeSendTab.setSelected(true);
     }
 
     public Node getRoot() {
@@ -160,13 +184,40 @@ public final class QuickSettingsPanel {
         emptyLabel.setWrapText(true);
         emptyLabel.getStyleClass().add("quick-empty");
 
-        VBox body = new VBox(emptyLabel, content);
+        ToggleGroup tabs = new ToggleGroup();
+        variablesTab.setToggleGroup(tabs);
+        beforeSendTab.setToggleGroup(tabs);
+        variablesTab.setSelected(true);
+        tabs.selectedToggleProperty().addListener((obs, was, now) -> {
+            if (now == null) {
+                tabs.selectToggle(was);
+            }
+        });
+        variablesTab.getStyleClass().add("quick-tab");
+        beforeSendTab.getStyleClass().add("quick-tab");
+        HBox tabBar = new HBox(4, variablesTab, beforeSendTab);
+        tabBar.getStyleClass().add("quick-tabs");
+
+        requestTitle.getStyleClass().add("quick-section-title");
+        requestHint.setWrapText(true);
+        requestHint.getStyleClass().add("quick-hint");
+        computed.setOnChanged(this::applyRows);
+        computed.setOnPreview(this::previewRows);
+
+        VBox variablesPane = new VBox(emptyLabel, content);
+        VBox beforeSendPane = section(requestTitle, requestHint, computed.getRoot());
+        variablesPane.visibleProperty().bind(variablesTab.selectedProperty());
+        variablesPane.managedProperty().bind(variablesTab.selectedProperty());
+        beforeSendPane.visibleProperty().bind(beforeSendTab.selectedProperty());
+        beforeSendPane.managedProperty().bind(beforeSendTab.selectedProperty());
+
+        VBox body = new VBox(variablesPane, beforeSendPane);
         ScrollPane scroll = new ScrollPane(body);
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         scroll.getStyleClass().add("quick-scroll");
         VBox.setVgrow(scroll, Priority.ALWAYS);
-        root.getChildren().addAll(header, scroll);
+        root.getChildren().addAll(header, tabBar, scroll);
     }
 
     private static Label sectionTitle(String text) {
@@ -194,7 +245,53 @@ public final class QuickSettingsPanel {
             flush();
             refresh();
         });
+        subscriptions.on(currentRows.targetProperty(), (obs, was, now) -> showRequest(now));
         applyTimer.setOnFinished(event -> flush());
+    }
+
+    private void showRequest(CurrentRequestRows.Target target) {
+        boolean open = target != null;
+        requestHint.setVisible(!open);
+        requestHint.setManaged(!open);
+        requestTitle.setVisible(open);
+        requestTitle.setManaged(open);
+        computed.getRoot().setVisible(open);
+        computed.getRoot().setManaged(open);
+        if (!open) {
+            return;
+        }
+        requestTitle.setText(target.requestName());
+        if (shownKey != target.key() || !computed.getItems().equals(target.rows())) {
+            shownKey = target.key();
+            computed.setItems(target.rows());
+        }
+        countRows();
+    }
+
+    private void applyRows() {
+        CurrentRequestRows.Target target = currentRows.targetProperty().get();
+        if (target != null && target.key() == shownKey) {
+            target.onChange().accept(computed.getItems());
+            countRows();
+        }
+    }
+
+    private void previewRows() {
+        CurrentRequestRows.Target target = currentRows.targetProperty().get();
+        if (target == null || target.key() != shownKey) {
+            return;
+        }
+        flush();
+        try {
+            computed.showValues(target.preview().get());
+        } catch (RuntimeException e) {
+            computed.showError(e.getMessage() == null ? "The values cannot be generated" : e.getMessage());
+        }
+    }
+
+    private void countRows() {
+        int count = computed.getItems().size();
+        beforeSendTab.setText(count == 0 ? "Before send" : "Before send (" + count + ")");
     }
 
     private void schedule(boolean environment) {

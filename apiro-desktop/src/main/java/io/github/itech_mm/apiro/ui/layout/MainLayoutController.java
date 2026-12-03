@@ -5,6 +5,7 @@ import io.github.itech_framework.java_fx.annotations.FxController;
 import io.github.itech_framework.java_fx.annotations.FxUse;
 import io.github.itech_framework.java_fx.annotations.components.FxScope;
 import io.github.itech_framework.java_fx.loader.FxProvider;
+import io.github.itech_mm.apiro.ui.CurrentRequestRows;
 import io.github.itech_framework.java_fx.router.Router;
 import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.layout.LayoutController;
@@ -212,6 +213,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@Use
 	private EnvironmentsDraft environmentsDraft;
 
+	@Use
+	private CurrentRequestRows currentRows;
+
 	private final Subscriptions subscriptions = new Subscriptions();
 	private final Runnable newProjectCommand = this::onNewProject;
 	private final Runnable openProjectCommand = this::onOpenProject;
@@ -287,6 +291,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 			if (quickSplit != null) {
 				appSettings.setQuickPanelWidth(quickWidth);
 			}
+			currentRows.setOpener(null);
 			quickPanel.dispose();
 		}
 		detachTrackedEditor(false);
@@ -395,7 +400,11 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private void setupQuickPanel() {
 		quickSettingsButton.setTooltip(new Tooltip("Quick settings (Ctrl+J)"));
 		quickSettingsItem.setAccelerator(KeyCombination.keyCombination("Shortcut+J"));
-		quickPanel = new QuickSettingsPanel(session, () -> appSettings.setQuickPanelVisible(false));
+		quickPanel = new QuickSettingsPanel(session, currentRows, () -> appSettings.setQuickPanelVisible(false));
+		currentRows.setOpener(() -> {
+			quickPanel.showBeforeSend();
+			appSettings.setQuickPanelVisible(true);
+		});
 		quickWidth = appSettings.quickPanelWidth();
 		subscriptions.on(quickPanel.getRoot().layoutBoundsProperty(), (obs, oldValue, newValue) -> {
 			if (quickSplit != null && !placingQuickDivider && newValue.getWidth() > 0) {

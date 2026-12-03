@@ -77,8 +77,13 @@ public final class ProjectJson {
                 }
             } else if (item instanceof Folder folder) {
                 version = requiredVersion(folder.items(), version);
-            } else if (item instanceof RequestItem request && request.manifestEndpointId() != null) {
-                version = Math.max(version, Project.MANIFEST_VERSION);
+            } else if (item instanceof RequestItem request) {
+                if (request.manifestEndpointId() != null) {
+                    version = Math.max(version, Project.MANIFEST_VERSION);
+                }
+                if (!request.computed().isEmpty()) {
+                    version = Math.max(version, Project.COMPUTED_VERSION);
+                }
             }
         }
         return version;

@@ -1,6 +1,8 @@
 package io.github.itech_mm.apiro.cli;
 
 import io.github.itech_mm.apiro.model.AuthType;
+import io.github.itech_mm.apiro.model.ComputedVariable;
+import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.KeyValue;
@@ -14,7 +16,11 @@ import io.github.itech_mm.apiro.service.variables.VariableResolver;
 
 import java.io.PrintStream;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 final class DryRun {
 
@@ -32,8 +38,13 @@ final class DryRun {
                 .map(environment -> new Environment(environment.id(), environment.name(),
                         mask(environment.variables())))
                 .toList();
+        Set<String> secrets = new HashSet<>();
+        project.environments().forEach(environment -> addSecrets(environment.variables(), secrets));
+        addSecrets(project.variables(), secrets);
+        addFolderSecrets(project.items(), secrets);
         return ProjectEdits.withItems(ProjectEdits.withEnvironments(
-                ProjectEdits.withVariables(project, mask(project.variables())), environments), maskItems(project.items()));
+                ProjectEdits.withVariables(project, mask(project.variables())), environments),
+                maskItems(project.items(), secrets));
     }
 
     static Result result(Project project, ProjectLookup.Found found, String environmentId,
@@ -96,12 +107,53 @@ final class DryRun {
                 .toList();
     }
 
-    private static List<ProjectItem> maskItems(List<ProjectItem> items) {
+    private static void addSecrets(List<Variable> variables, Set<String> secrets) {
+        variables.stream().filter(Variable::secret).forEach(variable -> secrets.add(variable.key()));
+    }
+
+    private static void addFolderSecrets(List<ProjectItem> items, Set<String> secrets) {
+        for (ProjectItem item : items) {
+            if (item instanceof Folder folder) {
+                addSecrets(folder.variables(), secrets);
+                addFolderSecrets(folder.items(), secrets);
+            }
+        }
+    }
+
+    private static List<ComputedVariable> maskComputed(List<ComputedVariable> rows, Set<String> secrets) {
+        Set<String> hidden = new HashSet<>(secrets);
+        Map<String, ComputedVariable> masked = new LinkedHashMap<>();
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (ComputedVariable row : rows) {
+                if (row.enabled() && !masked.containsKey(row.name()) && refersTo(row, hidden)) {
+                    hidden.add(row.name());
+                    masked.put(row.name(),
+                            new ComputedVariable(row.name(), "template", Map.of("value", HIDDEN), true));
+                    changed = true;
+                }
+            }
+        }
+        return rows.stream().map(row -> row.enabled() ? masked.getOrDefault(row.name(), row) : row).toList();
+    }
+
+    private static boolean refersTo(ComputedVariable row, Set<String> names) {
+        return row.inputs().values().stream().anyMatch(input -> VariableResolver.REFERENCE.matcher(input)
+                .results().anyMatch(match -> names.contains(match.group(1))));
+    }
+
+    private static List<ProjectItem> maskItems(List<ProjectItem> items, Set<String> secrets) {
         List<ProjectItem> result = new ArrayList<>();
         for (ProjectItem item : items) {
             if (item instanceof Folder folder) {
                 result.add(new Folder(folder.id(), folder.name(), folder.auth(), folder.headers(),
-                        mask(folder.variables()), folder.settings(), maskItems(folder.items())));
+                        mask(folder.variables()), folder.settings(), maskItems(folder.items(), secrets)));
+            } else if (item instanceof RequestItem request && !request.computed().isEmpty()) {
+                result.add(new RequestItem(request.id(), request.name(), request.method(), request.url(),
+                        request.query(), request.headers(), request.auth(), request.body(), request.settings(),
+                        request.manifestEndpointId(), request.imported(),
+                        maskComputed(request.computed(), secrets)));
             } else {
                 result.add(item);
             }

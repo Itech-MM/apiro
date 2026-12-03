@@ -2777,3 +2777,42 @@
 .quick-empty {
     -fx-padding: 16 14 16 14;
 }
+
+.quick-tabs {
+    -fx-padding: 8 14 8 14;
+    -fx-border-color: transparent transparent -fx-grid-line transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.toggle-button.quick-tab {
+    -fx-background-color: transparent;
+    -fx-background-radius: 8;
+    -fx-text-fill: -app-muted;
+}
+
+.toggle-button.quick-tab:selected {
+    -fx-background-color: -app-rail-active;
+    -fx-text-fill: -fx-text-base-color;
+}
+
+.computed-row {
+    -fx-border-color: -fx-grid-line;
+    -fx-border-radius: 8;
+    -fx-padding: 4 8 4 8;
+}
+
+.computed-header {
+    -fx-cursor: hand;
+}
+
+.computed-title {
+    -fx-font-weight: bold;
+}
+
+.computed-details {
+    -fx-padding: 4 0 4 0;
+}
+
+.computed-error {
+    -fx-text-fill: -fx-danger;
+}

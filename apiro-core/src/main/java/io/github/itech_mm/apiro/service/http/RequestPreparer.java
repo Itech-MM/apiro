@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.service.http;
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.ComputedVariable;
 import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public final class RequestPreparer {
@@ -76,29 +78,60 @@ public final class RequestPreparer {
                                           List<KeyValue> headerOverrides, BodyOverride bodyOverride,
                                           List<KeyValue> queryOverrides, String urlOverride,
                                           RequestSettings defaultSettings) {
+        return build(project, environmentId, requestId, runtime, literal, headerOverrides, bodyOverride,
+                queryOverrides, urlOverride, defaultSettings).request();
+    }
+
+    public static Map<String, String> computedValues(Project project, String environmentId, String requestId) {
+        return build(project, environmentId, requestId, List.of(), List.of(), List.of(), null, List.of(), "", null)
+                .computed();
+    }
+
+    private record Built(PreparedRequest request, Map<String, String> computed) {
+    }
+
+    private record Target(String baseUrl, List<KeyValue> query, String url) {
+    }
+
+    private static Built build(Project project, String environmentId, String requestId,
+                               List<Variable> runtime, List<Variable> literal,
+                               List<KeyValue> headerOverrides, BodyOverride bodyOverride,
+                               List<KeyValue> queryOverrides, String urlOverride,
+                               RequestSettings defaultSettings) {
         RequestItem original = project.findItem(requestId)
                 .filter(RequestItem.class::isInstance)
                 .map(RequestItem.class::cast)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown request: " + requestId));
         RequestItem request = BodyOverrides.apply(original, bodyOverride);
         Inheritance.Effective effective = Inheritance.forItem(project, requestId, defaultSettings).orElseThrow();
-        VariableResolver resolver = VariableResolver.forItem(project, environmentId, requestId, runtime, literal);
+        VariableResolver base = VariableResolver.forItem(project, environmentId, requestId, runtime, literal);
+        List<ComputedVariable> rows = request.computed();
+        RequestValues values = new RequestValues(request.method(), rows, base.literalNames());
+        VariableResolver resolver = base.bind(values::lookup);
 
         String rawUrl = urlOverride != null && !urlOverride.isBlank() ? urlOverride : request.url();
-        String baseUrl = resolver.resolve(rawUrl);
-        List<KeyValue> query = mergeQuery(request.query(), queryOverrides, resolver);
-        String url = withQuery(baseUrl, query);
+        Target[] target = new Target[1];
+        values.attach(resolver, () -> {
+            String baseUrl = resolver.resolve(rawUrl);
+            List<KeyValue> query = mergeQuery(request.query(), queryOverrides, resolver);
+            target[0] = new Target(baseUrl, query, withQuery(baseUrl, query));
+            return target[0].url();
+        }, () -> resolveBody(request.body(), resolver));
+        String url = values.url();
+        RequestBody body = values.body();
+        Map<String, String> computed = values.evaluateAll();
         List<KeyValue> headers = new ArrayList<>();
         for (KeyValue header : effective.headers()) {
             headers.add(new KeyValue(resolver.resolve(header.key()), resolver.resolve(header.value()), true));
         }
         applyOverrides(headers, headerOverrides, resolver);
         applyAuth(headers, effective.auth(), resolver);
-        RequestBody body = resolveBody(request.body(), resolver);
         addContentType(headers, body);
-        List<String> unresolved = unresolved(baseUrl, query, headers, body, effective.auth(), resolver);
-        return new PreparedRequest(request.method(), url, List.copyOf(headers), body, effective.settings(),
-                unresolved);
+        Set<String> unresolved = new LinkedHashSet<>(
+                unresolved(target[0].baseUrl(), target[0].query(), headers, body, effective.auth(), resolver));
+        unresolved.addAll(values.missing());
+        return new Built(new PreparedRequest(request.method(), url, List.copyOf(headers), body,
+                effective.settings(), List.copyOf(unresolved)), computed);
     }
 
     private static List<KeyValue> mergeQuery(List<KeyValue> base, List<KeyValue> overrides,

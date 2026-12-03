@@ -4,14 +4,18 @@ import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.model.ComputedVariable;
+import io.github.itech_mm.apiro.model.RequestItem;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -21,16 +25,42 @@ public final class VariableResolver {
 	}
 
 	public static final Pattern REFERENCE = Pattern.compile("\\$\\{\\s*(\\$?[A-Za-z0-9_.\\-]+)\\s*\\}");
+	private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_.\\-]+");
 	private static final int MAX_DEPTH = 8;
 
 	private final Map<String, String> values;
 	private final Set<String> literal;
 	private final DynamicVariables dynamic;
+	private final Set<String> declared;
+	private final Function<String, String> computed;
 
 	private VariableResolver(Map<String, String> values, Set<String> literal, DynamicVariables dynamic) {
+		this(values, literal, dynamic, Set.of(), null);
+	}
+
+	private VariableResolver(Map<String, String> values, Set<String> literal, DynamicVariables dynamic,
+			Set<String> declared, Function<String, String> computed) {
 		this.values = values;
 		this.literal = literal;
 		this.dynamic = dynamic;
+		this.declared = declared;
+		this.computed = computed;
+	}
+
+	public static boolean isValidName(String name) {
+		return name != null && !name.startsWith(DynamicVariables.PREFIX) && NAME.matcher(name).matches();
+	}
+
+	public VariableResolver bind(Function<String, String> source) {
+		return new VariableResolver(values, literal, dynamic, declared, source);
+	}
+
+	public boolean hasStaticValue(String name) {
+		return values.containsKey(name);
+	}
+
+	public Set<String> literalNames() {
+		return literal;
 	}
 
 	public static VariableResolver of(List<List<Variable>> layersHighestFirst) {
@@ -80,7 +110,26 @@ public final class VariableResolver {
 				literalNames.add(variable.key());
 			}
 		}
-		return of(layers, literalNames, DynamicVariables.system());
+		VariableResolver resolver = of(layers, literalNames, DynamicVariables.system());
+		Set<String> declared = declaredNames(project, itemId);
+		return declared.isEmpty() ? resolver
+				: new VariableResolver(resolver.values, resolver.literal, resolver.dynamic, declared, null);
+	}
+
+	private static Set<String> declaredNames(Project project, String itemId) {
+		Set<String> names = new LinkedHashSet<>();
+		if (itemId != null && project.findItem(itemId).orElse(null) instanceof RequestItem request) {
+			for (ComputedVariable row : request.computed()) {
+				if (row.enabled() && !row.name().isEmpty()) {
+					names.add(row.name());
+				}
+			}
+			if (!names.isEmpty()) {
+				names.addAll(List.of("request.method", "request.url", "request.path", "request.query",
+						"request.body"));
+			}
+		}
+		return Collections.unmodifiableSet(names);
 	}
 
 	public Optional<String> value(String name) {
@@ -88,10 +137,18 @@ public final class VariableResolver {
 	}
 
 	public boolean isDefined(String name) {
-		return values.containsKey(name) || DynamicVariables.isKnown(name);
+		return values.containsKey(name) || declared.contains(name) || DynamicVariables.isKnown(name);
+	}
+
+	private String computedValue(String name) {
+		return computed == null || literal.contains(name) ? null : computed.apply(name);
 	}
 
 	private String lookup(String name) {
+		String generated = computedValue(name);
+		if (generated != null) {
+			return generated;
+		}
 		String value = values.get(name);
 		if (value != null || !DynamicVariables.isDynamic(name)) {
 			return value;
@@ -100,7 +157,9 @@ public final class VariableResolver {
 	}
 
 	public List<String> names() {
-		return List.copyOf(values.keySet());
+		Set<String> names = new LinkedHashSet<>(values.keySet());
+		names.addAll(declared);
+		return List.copyOf(names);
 	}
 
 	public List<Reference> scan(String text) {
@@ -129,9 +188,12 @@ public final class VariableResolver {
 		int last = 0;
 		while (matcher.find()) {
 			String name = matcher.group(1);
-			String value = lookup(name);
+			String generated = computedValue(name);
+			String value = generated != null ? generated : lookup(name);
 			out.append(text, last, matcher.start());
-			if (value == null) {
+			if (generated != null) {
+				out.append(generated);
+			} else if (value == null) {
 				out.append(matcher.group());
 			} else if (literal.contains(name)) {
 				out.append(value);

@@ -31,6 +31,7 @@ import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.ComputedVariable;
 import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Folder;
@@ -136,6 +137,12 @@ public class WorkspaceController implements Routable {
 
 	@FXML
 	private Button sendButton;
+
+	@FXML
+	private Button beforeSendButton;
+
+	@Use
+	private CurrentRequestRows currentRows;
 
 	@FXML
 	private Region sendIcon;
@@ -396,6 +403,7 @@ public class WorkspaceController implements Routable {
 		flushDrafts();
 		draftTimer.stop();
 		disposed = true;
+		currentRows.clear();
 		viewState.unregisterDraftFlush(draftFlush);
 		runCommand.unregister(sendHandler);
 		openRequests.unregister(dirtySupplier, reloadConsumer);
@@ -548,6 +556,41 @@ public class WorkspaceController implements Routable {
 		scroll.setFitToWidth(true);
 		scroll.setFitToHeight(true);
 		editorPane.getChildren().setAll(scroll, busy);
+	}
+
+	@FXML
+	private void onBeforeSend() {
+		currentRows.open();
+	}
+
+	private void publishRows(OpenRequest state) {
+		showRowCount(state.draft.computed().size());
+		currentRows.show(new CurrentRequestRows.Target(state,
+				find(state).map(RequestItem::name).orElse(state.draft.name()), state.draft.computed(),
+				rows -> applyRows(state, rows), () -> previewRows(state)));
+	}
+
+	private void showRowCount(int count) {
+		beforeSendButton.setText(count == 0 ? "Before send" : "Before send (" + count + ")");
+	}
+
+	private void applyRows(OpenRequest state, List<ComputedVariable> rows) {
+		if (state != active || loading) {
+			return;
+		}
+		state.draft = withComputed(state.draft, rows);
+		showRowCount(rows.size());
+		refreshEdits();
+		refreshScope();
+	}
+
+	private Map<String, String> previewRows(OpenRequest state) {
+		if (state != active) {
+			return Map.of();
+		}
+		refreshEdits();
+		Project preview = ProjectTree.withRequest(state.owner.project(), state.draft);
+		return RequestPreparer.computedValues(preview, state.owner.environmentIdProperty().get(), state.id);
 	}
 
 	private CollapsibleSectionView section(String title, KeyValueTableView table, String separator) {
@@ -903,6 +946,7 @@ public class WorkspaceController implements Routable {
 			return;
 		}
 		loading = true;
+		currentRows.clear();
 		setEditable(false);
 		busy.show("Opening " + next.title.getText() + "...");
 		PauseTransition frame = new PauseTransition(Duration.millis(40));
@@ -927,6 +971,7 @@ public class WorkspaceController implements Routable {
 		}
 		busy.hide();
 		setEditable(true);
+		publishRows(next);
 		showResultOf(next);
 		refreshRunning();
 		syncSession(next);
@@ -1069,7 +1114,9 @@ public class WorkspaceController implements Routable {
 				VariableScope.update(null);
 				return;
 			}
-			Project project = active.owner.project();
+			Project project = active.owner.project().findItem(active.id).isPresent()
+					? ProjectTree.withRequest(active.owner.project(), active.draft)
+					: active.owner.project();
 			String envId = active.owner.environmentIdProperty().get();
 			List<String> dsCols = datasetColumnsForRequest(project, active.id);
 			if (dsCols.isEmpty()) {
@@ -1368,6 +1415,8 @@ public class WorkspaceController implements Routable {
 		} finally {
 			loading = false;
 		}
+		showRowCount(0);
+		currentRows.clear();
 		response.clear();
 		setEditable(false);
 		refreshRunning();
@@ -1384,18 +1433,23 @@ public class WorkspaceController implements Routable {
 		}
 		return new RequestItem(original.id(), original.name(), method, urlField.getText(), queryTable.getItems(),
 				headersTable.getItems(), auth, keepStored ? original.body() : edited, original.settings(),
-				original.manifestEndpointId(), original.imported());
+				original.manifestEndpointId(), original.imported(), original.computed());
 	}
 
 	private static boolean sameContent(RequestItem a, RequestItem b) {
 		return a.method() == b.method() && a.url().equals(b.url()) && a.query().equals(b.query())
 				&& a.headers().equals(b.headers()) && Objects.equals(a.auth(), b.auth()) && a.body().equals(b.body())
-				&& Objects.equals(a.settings(), b.settings());
+				&& Objects.equals(a.settings(), b.settings()) && a.computed().equals(b.computed());
+	}
+
+	private static RequestItem withComputed(RequestItem item, List<ComputedVariable> computed) {
+		return new RequestItem(item.id(), item.name(), item.method(), item.url(), item.query(), item.headers(),
+				item.auth(), item.body(), item.settings(), item.manifestEndpointId(), item.imported(), computed);
 	}
 
 	private static RequestItem withName(RequestItem item, String name) {
 		return new RequestItem(item.id(), name, item.method(), item.url(), item.query(), item.headers(), item.auth(),
-				item.body(), item.settings(), item.manifestEndpointId(), item.imported());
+				item.body(), item.settings(), item.manifestEndpointId(), item.imported(), item.computed());
 	}
 
 	private Optional<RequestItem> find(String id) {
