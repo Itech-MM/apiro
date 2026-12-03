@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.service.project;
 
 import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.ComputedVariable;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.Project;
@@ -19,6 +20,13 @@ public final class Inheritance {
     public record Effective(AuthConfig auth, RequestSettings settings, List<KeyValue> headers) {
     }
 
+    public enum Scope {
+        PROJECT, FOLDER, REQUEST
+    }
+
+    public record ComputedLayer(Scope scope, String ownerName, List<ComputedVariable> rows) {
+    }
+
     private Inheritance() {
     }
 
@@ -28,6 +36,30 @@ public final class Inheritance {
 
     public static Optional<Effective> forItem(Project project, String itemId, RequestSettings defaultSettings) {
         return path(project.items(), itemId).map(chain -> build(project, chain, defaultSettings));
+    }
+
+    public static List<ComputedLayer> computedLayers(Project project, String itemId) {
+        List<ComputedLayer> layers = new ArrayList<>();
+        addLayer(layers, Scope.PROJECT, project.name(), project.computed());
+        if (itemId != null) {
+            path(project.items(), itemId).ifPresent(chain -> {
+                for (ProjectItem item : chain) {
+                    if (item instanceof Folder folder) {
+                        addLayer(layers, Scope.FOLDER, folder.name(), folder.computed());
+                    } else if (item instanceof RequestItem request) {
+                        addLayer(layers, Scope.REQUEST, request.name(), request.computed());
+                    }
+                }
+            });
+        }
+        return List.copyOf(layers);
+    }
+
+    private static void addLayer(List<ComputedLayer> layers, Scope scope, String ownerName,
+                                 List<ComputedVariable> rows) {
+        if (!rows.isEmpty()) {
+            layers.add(new ComputedLayer(scope, ownerName, rows));
+        }
     }
 
     private static Effective build(Project project, List<ProjectItem> chain, RequestSettings defaultSettings) {

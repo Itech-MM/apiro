@@ -8,18 +8,24 @@ import javafx.scene.layout.VBox;
 
 public final class HeadersPage {
 
-    private final ProjectDraft draft;
+    private static final String PROJECT_HINT = "Sent with every request in this project. A folder or request can "
+            + "replace a header with the same name, or switch it off by adding that name as a disabled row.";
+
+    private final SettingsDraft draft;
 
     private final KeyValueTableView table;
 
     private final VBox root;
 
-    public HeadersPage(ProjectDraft draft, KeyValueTableView table) {
+    public HeadersPage(SettingsDraft draft, KeyValueTableView table) {
+        this(draft, table, PROJECT_HINT);
+    }
+
+    public HeadersPage(SettingsDraft draft, KeyValueTableView table, String text) {
         this.draft = draft;
         this.table = table;
         table.setItems(draft.getHeaders());
-        Label hint = new Label("Sent with every request in this project. A folder or request can replace a header "
-                + "with the same name, or switch it off by adding that name as a disabled row.");
+        Label hint = new Label(text);
         hint.setWrapText(true);
         hint.getStyleClass().add("settings-page-hint");
         ScrollPane scroll = new ScrollPane(table.getRoot());

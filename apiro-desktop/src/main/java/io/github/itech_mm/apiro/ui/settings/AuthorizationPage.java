@@ -6,19 +6,25 @@ import javafx.scene.layout.VBox;
 
 public final class AuthorizationPage {
 
-    private final ProjectDraft draft;
+    private static final String PROJECT_HINT = "Used by every folder and request set to Inherit. Values are saved in "
+            + "the project file as typed, so use a variable such as ${token} for secrets.";
+
+    private final SettingsDraft draft;
 
     private final AuthEditorView editor;
 
     private final VBox root;
 
-    public AuthorizationPage(ProjectDraft draft, AuthEditorView editor) {
+    public AuthorizationPage(SettingsDraft draft, AuthEditorView editor) {
+        this(draft, editor, false, PROJECT_HINT);
+    }
+
+    public AuthorizationPage(SettingsDraft draft, AuthEditorView editor, boolean allowInherit, String text) {
         this.draft = draft;
         this.editor = editor;
-        editor.setAllowInherit(false);
+        editor.setAllowInherit(allowInherit);
         editor.setConfig(draft.getAuth());
-        Label hint = new Label("Used by every folder and request set to Inherit. Values are saved in the project "
-                + "file as typed, so use a variable such as ${token} for secrets.");
+        Label hint = new Label(text);
         hint.setWrapText(true);
         hint.getStyleClass().add("settings-page-hint");
         root = new VBox(14, hint, editor.getRoot());

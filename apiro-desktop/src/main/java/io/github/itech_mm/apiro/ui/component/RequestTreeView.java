@@ -28,6 +28,7 @@ import io.github.itech_mm.apiro.ui.OpenRequests;
 import io.github.itech_mm.apiro.ui.WorkspaceViewState;
 import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.settings.ImportManifestDialog;
+import io.github.itech_mm.apiro.ui.settings.FolderSettingsDialog;
 import io.github.itech_mm.apiro.ui.settings.ProjectSettingsDialog;
 import java.io.IOException;
 import java.util.HashSet;
@@ -558,6 +559,14 @@ public class RequestTreeView {
                 environmentEditors, appSettings == null ? null : appSettings.defaultRequestSettings());
     }
 
+    private void openFolderSettings(TreeItem<ProjectItem> node) {
+        if (isRoot(node) || !(node.getValue() instanceof Folder folder)) {
+            return;
+        }
+        activateOwner(node);
+        FolderSettingsDialog.open(root.getScene().getWindow(), session, folder.id(), authEditors, keyValueTables);
+    }
+
     private void renameItem(TreeItem<ProjectItem> node) {
         if (isRoot(node)) {
             return;
@@ -729,6 +738,7 @@ public class RequestTreeView {
         private final SeparatorMenuItem settingsSeparator = new SeparatorMenuItem();
         private final MenuItem importEndpoints = new MenuItem("Import endpoints...");
         private final MenuItem projectSettings = new MenuItem("Project settings");
+        private final MenuItem folderSettings = new MenuItem("Folder settings");
         private final SeparatorMenuItem deleteSeparator = new SeparatorMenuItem();
         private final MenuItem deleteProject = new MenuItem("Delete project...");
 
@@ -740,6 +750,7 @@ public class RequestTreeView {
             duplicate.setOnAction(event -> duplicateItem(getTreeItem()));
             delete.setOnAction(event -> deleteItem(getTreeItem()));
             projectSettings.setOnAction(event -> openProjectSettings(getTreeItem()));
+            folderSettings.setOnAction(event -> openFolderSettings(getTreeItem()));
             importEndpoints.setOnAction(event -> importFromManifest(getTreeItem()));
             deleteProject.setOnAction(event -> deleteProject(getTreeItem()));
             removeFromWorkspace.setOnAction(event -> removePlaceholder(getTreeItem()));
@@ -750,6 +761,7 @@ public class RequestTreeView {
             duplicate.setGraphic(menuIcon("icon-copy"));
             delete.setGraphic(menuIcon("icon-trash"));
             projectSettings.setGraphic(menuIcon("icon-settings"));
+            folderSettings.setGraphic(menuIcon("icon-settings"));
             importEndpoints.setGraphic(menuIcon("icon-folder-plus"));
             deleteProject.setGraphic(menuIcon("icon-trash"));
             removeFromWorkspace.setGraphic(menuIcon("icon-close"));
@@ -757,7 +769,7 @@ public class RequestTreeView {
             duplicate.setAccelerator(DUPLICATE_KEYS);
             delete.setAccelerator(new KeyCodeCombination(KeyCode.DELETE));
             menu.getItems().addAll(newRequest, newScenario, newFolder, separator, rename, duplicate, delete, settingsSeparator,
-                    importEndpoints, projectSettings, deleteSeparator, deleteProject, removeFromWorkspace);
+                    importEndpoints, projectSettings, folderSettings, deleteSeparator, deleteProject, removeFromWorkspace);
             setOnDragDetected(this::onDragDetected);
             setOnDragOver(this::onDragOver);
             setOnDragDropped(this::onDragDropped);
@@ -794,8 +806,10 @@ public class RequestTreeView {
             rename.setVisible(!root);
             duplicate.setVisible(!root);
             delete.setVisible(!root);
-            settingsSeparator.setVisible(root);
+            boolean folder = !root && item instanceof Folder;
+            settingsSeparator.setVisible(root || folder);
             projectSettings.setVisible(root);
+            folderSettings.setVisible(folder);
             importEndpoints.setVisible(root);
             deleteSeparator.setVisible(root);
             deleteProject.setVisible(root);
@@ -833,6 +847,7 @@ public class RequestTreeView {
             delete.setVisible(false);
             settingsSeparator.setVisible(false);
             projectSettings.setVisible(false);
+            folderSettings.setVisible(false);
             importEndpoints.setVisible(false);
             deleteSeparator.setVisible(false);
             deleteProject.setVisible(false);

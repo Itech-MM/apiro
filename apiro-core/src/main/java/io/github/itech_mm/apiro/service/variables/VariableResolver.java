@@ -5,7 +5,7 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.model.ComputedVariable;
-import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.service.project.Inheritance;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -118,16 +118,15 @@ public final class VariableResolver {
 
 	private static Set<String> declaredNames(Project project, String itemId) {
 		Set<String> names = new LinkedHashSet<>();
-		if (itemId != null && project.findItem(itemId).orElse(null) instanceof RequestItem request) {
-			for (ComputedVariable row : request.computed()) {
+		for (Inheritance.ComputedLayer layer : Inheritance.computedLayers(project, itemId)) {
+			for (ComputedVariable row : layer.rows()) {
 				if (row.enabled() && !row.name().isEmpty()) {
 					names.add(row.name());
 				}
 			}
-			if (!names.isEmpty()) {
-				names.addAll(List.of("request.method", "request.url", "request.path", "request.query",
-						"request.body"));
-			}
+		}
+		if (!names.isEmpty()) {
+			names.addAll(List.of("request.method", "request.url", "request.path", "request.query", "request.body"));
 		}
 		return Collections.unmodifiableSet(names);
 	}

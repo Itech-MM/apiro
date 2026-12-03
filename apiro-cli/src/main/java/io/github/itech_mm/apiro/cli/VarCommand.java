@@ -183,8 +183,7 @@ public final class VarCommand implements Command {
     private static Scope folderScope(Project project, ProjectLookup.FolderPath found) {
         Folder folder = found.folder();
         return new Scope("folder '" + found.path() + "'", folder.id(), folder.variables(),
-                next -> ProjectTree.withFolder(project, new Folder(folder.id(), folder.name(), folder.auth(),
-                        folder.headers(), next, folder.settings(), folder.items())));
+                next -> ProjectTree.withFolder(project, folder.withVariables(next)));
     }
 
     private static void list(Project project, String environment, String folder, boolean json, PrintStream out) {

@@ -101,9 +101,7 @@ public final class ManifestImporter {
         }
         List<Variable> variables = new ArrayList<>(project.variables());
         variables.add(Variable.of(BASE_URL_VARIABLE, baseUrl.trim()));
-        return new Project(project.format(), project.version(), project.id(), project.name(), project.description(),
-                project.settings(), project.auth(), project.headers(), variables, project.environments(),
-                project.items());
+        return project.withVariables(variables);
     }
 
     public static Project addTo(Project project, Result result) {

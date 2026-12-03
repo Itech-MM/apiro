@@ -8,7 +8,7 @@ import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.Variable;
 import java.util.List;
 
-public final class ProjectDraft {
+public final class ProjectDraft implements SettingsDraft {
 
     private String name;
 
@@ -58,26 +58,32 @@ public final class ProjectDraft {
         this.settings = settings;
     }
 
+    @Override
     public AuthConfig getAuth() {
         return auth;
     }
 
+    @Override
     public void setAuth(AuthConfig auth) {
         this.auth = auth;
     }
 
+    @Override
     public List<KeyValue> getHeaders() {
         return headers;
     }
 
+    @Override
     public void setHeaders(List<KeyValue> headers) {
         this.headers = headers;
     }
 
+    @Override
     public List<Variable> getVariables() {
         return variables;
     }
 
+    @Override
     public void setVariables(List<Variable> variables) {
         this.variables = variables;
     }
@@ -93,6 +99,6 @@ public final class ProjectDraft {
     public Project applyTo(Project current) {
         String finalName = name == null || name.isBlank() ? current.name() : name.trim();
         return new Project(current.format(), current.version(), current.id(), finalName, description,
-                settings, auth, headers, variables, environments, current.items());
+                settings, auth, headers, variables, environments, current.items(), current.computed());
     }
 }

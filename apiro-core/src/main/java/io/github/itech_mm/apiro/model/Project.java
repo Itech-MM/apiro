@@ -7,7 +7,7 @@ import java.util.UUID;
 public record Project(String format, int version, String id, String name, String description,
                       RequestSettings settings, AuthConfig auth, List<KeyValue> headers,
                       List<Variable> variables, List<Environment> environments,
-                      List<ProjectItem> items) {
+                      List<ProjectItem> items, List<ComputedVariable> computed) {
 
     public static final String FORMAT = "apiro-project";
     public static final int BASE_VERSION = 1;
@@ -33,10 +33,37 @@ public record Project(String format, int version, String id, String name, String
         variables = variables == null ? List.of() : List.copyOf(variables);
         environments = environments == null ? List.of() : List.copyOf(environments);
         items = items == null ? List.of() : List.copyOf(items);
+        computed = computed == null ? List.of() : List.copyOf(computed);
+    }
+
+    public Project(String format, int version, String id, String name, String description,
+                   RequestSettings settings, AuthConfig auth, List<KeyValue> headers,
+                   List<Variable> variables, List<Environment> environments, List<ProjectItem> items) {
+        this(format, version, id, name, description, settings, auth, headers, variables, environments, items, null);
     }
 
     public static Project create(String name) {
         return new Project(null, 0, null, name, null, null, null, null, null, null, null);
+    }
+
+    public Project withItems(List<ProjectItem> next) {
+        return new Project(format, version, id, name, description, settings, auth, headers, variables,
+                environments, next, computed);
+    }
+
+    public Project withVariables(List<Variable> next) {
+        return new Project(format, version, id, name, description, settings, auth, headers, next,
+                environments, items, computed);
+    }
+
+    public Project withEnvironments(List<Environment> next) {
+        return new Project(format, version, id, name, description, settings, auth, headers, variables,
+                next, items, computed);
+    }
+
+    public Project withComputed(List<ComputedVariable> next) {
+        return new Project(format, version, id, name, description, settings, auth, headers, variables,
+                environments, items, next);
     }
 
     public Optional<Environment> findEnvironment(String environmentId) {

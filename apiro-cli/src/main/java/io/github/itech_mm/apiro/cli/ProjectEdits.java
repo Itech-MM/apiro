@@ -26,7 +26,6 @@ final class ProjectEdits {
 
     private static Project copy(Project project, List<Variable> variables, List<Environment> environments,
                                 List<ProjectItem> items) {
-        return new Project(project.format(), project.version(), project.id(), project.name(), project.description(),
-                project.settings(), project.auth(), project.headers(), variables, environments, items);
+        return project.withVariables(variables).withEnvironments(environments).withItems(items);
     }
 }

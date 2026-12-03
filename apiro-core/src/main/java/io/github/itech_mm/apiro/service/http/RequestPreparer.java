@@ -105,7 +105,8 @@ public final class RequestPreparer {
         RequestItem request = BodyOverrides.apply(original, bodyOverride);
         Inheritance.Effective effective = Inheritance.forItem(project, requestId, defaultSettings).orElseThrow();
         VariableResolver base = VariableResolver.forItem(project, environmentId, requestId, runtime, literal);
-        List<ComputedVariable> rows = request.computed();
+        List<List<ComputedVariable>> rows = Inheritance.computedLayers(project, requestId).stream()
+                .map(Inheritance.ComputedLayer::rows).toList();
         RequestValues values = new RequestValues(request.method(), rows, base.literalNames());
         VariableResolver resolver = base.bind(values::lookup);
 

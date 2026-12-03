@@ -56,9 +56,7 @@ public final class SecretSplitter {
     }
 
     private static Project withEnvironments(Project project, List<Environment> environments) {
-        return new Project(project.format(), project.version(), project.id(), project.name(),
-                project.description(), project.settings(), project.auth(), project.headers(),
-                project.variables(), environments, project.items());
+        return project.withEnvironments(environments);
     }
     
     private static Map<String, LastRun> keptRuns(Project project, LocalState state) {

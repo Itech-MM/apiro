@@ -42,9 +42,11 @@ final class DryRun {
         project.environments().forEach(environment -> addSecrets(environment.variables(), secrets));
         addSecrets(project.variables(), secrets);
         addFolderSecrets(project.items(), secrets);
+        Set<String> hidden = new HashSet<>(secrets);
+        List<ComputedVariable> rows = maskComputed(project.computed(), hidden);
         return ProjectEdits.withItems(ProjectEdits.withEnvironments(
-                ProjectEdits.withVariables(project, mask(project.variables())), environments),
-                maskItems(project.items(), secrets));
+                ProjectEdits.withVariables(project, mask(project.variables())), environments)
+                .withComputed(rows), maskItems(project.items(), hidden));
     }
 
     static Result result(Project project, ProjectLookup.Found found, String environmentId,
@@ -120,8 +122,7 @@ final class DryRun {
         }
     }
 
-    private static List<ComputedVariable> maskComputed(List<ComputedVariable> rows, Set<String> secrets) {
-        Set<String> hidden = new HashSet<>(secrets);
+    private static List<ComputedVariable> maskComputed(List<ComputedVariable> rows, Set<String> hidden) {
         Map<String, ComputedVariable> masked = new LinkedHashMap<>();
         boolean changed = true;
         while (changed) {
@@ -143,17 +144,19 @@ final class DryRun {
                 .results().anyMatch(match -> names.contains(match.group(1))));
     }
 
-    private static List<ProjectItem> maskItems(List<ProjectItem> items, Set<String> secrets) {
+    private static List<ProjectItem> maskItems(List<ProjectItem> items, Set<String> inherited) {
         List<ProjectItem> result = new ArrayList<>();
         for (ProjectItem item : items) {
+            Set<String> hidden = new HashSet<>(inherited);
             if (item instanceof Folder folder) {
-                result.add(new Folder(folder.id(), folder.name(), folder.auth(), folder.headers(),
-                        mask(folder.variables()), folder.settings(), maskItems(folder.items(), secrets)));
+                List<ComputedVariable> rows = maskComputed(folder.computed(), hidden);
+                result.add(folder.withVariables(mask(folder.variables())).withComputed(rows)
+                        .withItems(maskItems(folder.items(), hidden)));
             } else if (item instanceof RequestItem request && !request.computed().isEmpty()) {
                 result.add(new RequestItem(request.id(), request.name(), request.method(), request.url(),
                         request.query(), request.headers(), request.auth(), request.body(), request.settings(),
                         request.manifestEndpointId(), request.imported(),
-                        maskComputed(request.computed(), secrets)));
+                        maskComputed(request.computed(), hidden)));
             } else {
                 result.add(item);
             }

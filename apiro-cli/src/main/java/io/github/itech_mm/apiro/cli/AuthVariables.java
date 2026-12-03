@@ -31,8 +31,7 @@ final class AuthVariables {
             if (item instanceof Folder folder) {
                 boolean imported = folder.items().stream().anyMatch(AuthVariables::imported);
                 AuthConfig auth = imported ? filled(folder.auth(), names) : folder.auth();
-                result.add(new Folder(folder.id(), folder.name(), auth, folder.headers(), folder.variables(),
-                        folder.settings(), fill(folder.items(), untouched, names)));
+                result.add(folder.withAuth(auth).withItems(fill(folder.items(), untouched, names)));
             } else if (item instanceof RequestItem request && imported(request)
                     && !untouched.contains(request.id())) {
                 result.add(new RequestItem(request.id(), request.name(), request.method(), request.url(),

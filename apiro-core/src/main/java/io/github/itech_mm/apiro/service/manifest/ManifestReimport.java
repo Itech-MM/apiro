@@ -368,7 +368,6 @@ public final class ManifestReimport {
         if (merged.size() == folder.variables().size()) {
             return project;
         }
-        return ProjectTree.withFolder(project, new Folder(folder.id(), folder.name(), folder.auth(), folder.headers(),
-                merged, folder.settings(), folder.items()));
+        return ProjectTree.withFolder(project, folder.withVariables(merged));
     }
 }

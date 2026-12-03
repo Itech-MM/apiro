@@ -131,9 +131,7 @@ public class EnvironmentsController implements Routable {
             return;
         }
         List<Environment> next = editor.getEnvironments();
-        target.updateProject(project -> new Project(project.format(), project.version(), project.id(),
-                project.name(), project.description(), project.settings(), project.auth(), project.headers(),
-                project.variables(), next, project.items()));
+        target.updateProject(project -> project.withEnvironments(next));
         baseline = next;
         try {
             target.save();

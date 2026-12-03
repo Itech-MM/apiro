@@ -10,7 +10,10 @@ import io.github.itech_mm.apiro.service.compute.FunctionRegistry;
 import io.github.itech_mm.apiro.service.compute.Inputs;
 import io.github.itech_mm.apiro.service.compute.ValueFunction;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,9 +26,12 @@ final class RequestValues {
     private static final String URL = "request.url";
     private static final String BODY = "request.body";
 
-    private final Map<String, ComputedVariable> rows = new LinkedHashMap<>();
+    private record Frame(String key, String label, String name, int index) {
+    }
+
+    private final Map<String, List<ComputedVariable>> chains = new LinkedHashMap<>();
     private final Map<String, String> results = new LinkedHashMap<>();
-    private final List<String> active = new ArrayList<>();
+    private final Deque<Frame> frames = new ArrayDeque<>();
     private final Set<String> missing = new LinkedHashSet<>();
     private final FunctionRegistry registry = FunctionRegistry.builtIn();
     private final FunctionContext context = FunctionContext.system();
@@ -37,18 +43,23 @@ final class RequestValues {
     private String url;
     private RequestBody body;
 
-    RequestValues(HttpMethod method, List<ComputedVariable> computed, Set<String> fixed) {
+    RequestValues(HttpMethod method, List<List<ComputedVariable>> layers, Set<String> fixed) {
         this.method = method;
         this.fixed = fixed;
-        for (ComputedVariable row : computed) {
-            if (!row.enabled() || row.name().isEmpty()) {
-                continue;
-            }
-            if (!VariableResolver.isValidName(row.name()) || row.name().startsWith("request.")) {
-                throw new ComputationException("Before send: '" + row.name() + "' is not an allowed variable name");
-            }
-            if (rows.put(row.name(), row) != null) {
-                throw new ComputationException("Before send: '" + row.name() + "' is defined twice");
+        for (List<ComputedVariable> layer : layers) {
+            Set<String> seen = new LinkedHashSet<>();
+            for (ComputedVariable row : layer) {
+                if (!row.enabled() || row.name().isEmpty()) {
+                    continue;
+                }
+                if (!VariableResolver.isValidName(row.name()) || row.name().startsWith("request.")) {
+                    throw new ComputationException(
+                            "Before send: '" + row.name() + "' is not an allowed variable name");
+                }
+                if (!seen.add(row.name())) {
+                    throw new ComputationException("Before send: '" + row.name() + "' is defined twice");
+                }
+                chains.computeIfAbsent(row.name(), key -> new ArrayList<>()).add(row);
             }
         }
     }
@@ -63,8 +74,9 @@ final class RequestValues {
         if (fixed.contains(name)) {
             return null;
         }
-        if (rows.containsKey(name)) {
-            return value(name);
+        List<ComputedVariable> chain = chains.get(name);
+        if (chain != null) {
+            return chainValue(name, chain.size());
         }
         if (resolver.hasStaticValue(name)) {
             return null;
@@ -81,23 +93,23 @@ final class RequestValues {
 
     String url() {
         if (url == null) {
-            url = guarded(URL, urlSource);
+            url = guarded(new Frame(URL, URL, null, -1), urlSource);
         }
         return url;
     }
 
     RequestBody body() {
         if (body == null) {
-            body = guarded(BODY, bodySource);
+            body = guarded(new Frame(BODY, BODY, null, -1), bodySource);
         }
         return body;
     }
 
     Map<String, String> evaluateAll() {
         Map<String, String> ordered = new LinkedHashMap<>();
-        for (String name : rows.keySet()) {
-            if (!fixed.contains(name)) {
-                ordered.put(name, value(name));
+        for (Map.Entry<String, List<ComputedVariable>> entry : chains.entrySet()) {
+            if (!fixed.contains(entry.getKey())) {
+                ordered.put(entry.getKey(), value(entry.getKey(), entry.getValue().size() - 1));
             }
         }
         return ordered;
@@ -118,13 +130,28 @@ final class RequestValues {
         return resolved.text();
     }
 
-    private String value(String name) {
-        String known = results.get(name);
+    private String chainValue(String name, int size) {
+        Frame current = frames.peek();
+        if (current == null || !name.equals(current.name())) {
+            return value(name, size - 1);
+        }
+        if (current.index() > 0) {
+            return value(name, current.index() - 1);
+        }
+        if (resolver.hasStaticValue(name)) {
+            return null;
+        }
+        throw circular(List.of(current.label(), name));
+    }
+
+    private String value(String name, int index) {
+        String key = name + "#" + index;
+        String known = results.get(key);
         if (known != null) {
             return known;
         }
-        String result = guarded(name, () -> compute(rows.get(name)));
-        results.put(name, result);
+        String result = guarded(new Frame(key, name, name, index), () -> compute(chains.get(name).get(index)));
+        results.put(key, result);
         return result;
     }
 
@@ -155,19 +182,26 @@ final class RequestValues {
         }
     }
 
-    private <T> T guarded(String key, Supplier<T> source) {
-        int at = active.indexOf(key);
-        if (at >= 0) {
-            List<String> cycle = new ArrayList<>(active.subList(at, active.size()));
-            cycle.add(key);
-            throw new ComputationException("Before send: circular reference " + String.join(" -> ", cycle));
+    private <T> T guarded(Frame frame, Supplier<T> source) {
+        List<Frame> path = new ArrayList<>(frames);
+        Collections.reverse(path);
+        for (int at = 0; at < path.size(); at++) {
+            if (path.get(at).key().equals(frame.key())) {
+                List<String> cycle = new ArrayList<>(path.subList(at, path.size()).stream().map(Frame::label).toList());
+                cycle.add(frame.label());
+                throw circular(cycle);
+            }
         }
-        active.add(key);
+        frames.push(frame);
         try {
             return source.get();
         } finally {
-            active.remove(active.size() - 1);
+            frames.pop();
         }
+    }
+
+    private static ComputationException circular(List<String> cycle) {
+        return new ComputationException("Before send: circular reference " + String.join(" -> ", cycle));
     }
 
     private static String path(String url) {

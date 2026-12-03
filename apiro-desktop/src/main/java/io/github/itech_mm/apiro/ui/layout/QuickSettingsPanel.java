@@ -1,5 +1,6 @@
 package io.github.itech_mm.apiro.ui.layout;
 
+import io.github.itech_mm.apiro.model.ComputedVariable;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.Variable;
@@ -28,9 +29,9 @@ import javafx.util.Duration;
 import javafx.util.StringConverter;
 
 /**
- * Collapsible side panel for the variables that change often while requesting: the active environment, its
- * variables and the project variables. Variable edits are applied to the open project
- * shortly after typing stops, so no dialog or Save button is needed.
+ * Collapsible side panel for the settings that change often while requesting: the active environment, its
+ * variables, the project variables and the values generated before a request is sent. Project-level edits are
+ * applied to the open project shortly after typing stops, so no dialog or Save button is needed.
  */
 public final class QuickSettingsPanel {
 
@@ -50,7 +51,18 @@ public final class QuickSettingsPanel {
 
     private final ToggleButton beforeSendTab = new ToggleButton("Before send");
 
+    private final ToggleButton projectScope = new ToggleButton("Project");
+
+    private final ToggleButton requestScope = new ToggleButton("Request");
+
     private final ComputedVariablesView computed = new ComputedVariablesView();
+
+    private final ComputedVariablesView projectRows = new ComputedVariablesView();
+
+    private final Label projectRowsHint =
+            new Label("Open a project to set values generated before its requests are sent.");
+
+    private boolean requestOpen;
 
     private final Label requestTitle = new Label();
 
@@ -88,6 +100,12 @@ public final class QuickSettingsPanel {
 
     private boolean projectDirty;
 
+    private boolean rowsDirty;
+
+    private enum Edit {
+        ENVIRONMENT, PROJECT_VARIABLES, PROJECT_ROWS
+    }
+
     public QuickSettingsPanel(ProjectSession session, CurrentRequestRows currentRows, Runnable onClose) {
         this.session = session;
         this.currentRows = currentRows;
@@ -99,6 +117,9 @@ public final class QuickSettingsPanel {
 
     public void showBeforeSend() {
         beforeSendTab.setSelected(true);
+        if (requestOpen) {
+            requestScope.setSelected(true);
+        }
     }
 
     public Node getRoot() {
@@ -115,13 +136,17 @@ public final class QuickSettingsPanel {
         String environmentId = pendingEnvironmentId;
         boolean applyEnvironment = envDirty;
         boolean applyProject = projectDirty;
+        boolean applyRows = rowsDirty;
         pendingTarget = null;
         envDirty = false;
         projectDirty = false;
+        rowsDirty = false;
         List<Variable> environmentItems = envVariables.getItems();
         List<Variable> projectItems = projectVariables.getItems();
-        target.updateProject(current -> withVariables(current, environmentId,
-                applyEnvironment ? environmentItems : null, applyProject ? projectItems : null));
+        List<ComputedVariable> rowItems = projectRows.getItems();
+        target.updateProject(current -> withEdits(current, environmentId,
+                applyEnvironment ? environmentItems : null, applyProject ? projectItems : null,
+                applyRows ? rowItems : null));
     }
 
     public void dispose() {
@@ -173,8 +198,8 @@ public final class QuickSettingsPanel {
         envHint.setWrapText(true);
         envHint.getStyleClass().add("quick-hint");
         envVariablesTitle.getStyleClass().add("quick-section-title");
-        envVariables.setOnChange(() -> schedule(true));
-        projectVariables.setOnChange(() -> schedule(false));
+        envVariables.setOnChange(() -> schedule(Edit.ENVIRONMENT));
+        projectVariables.setOnChange(() -> schedule(Edit.PROJECT_VARIABLES));
 
         content.getChildren().addAll(
                 section(sectionTitle("ENVIRONMENT"), envCombo),
@@ -203,9 +228,36 @@ public final class QuickSettingsPanel {
         requestHint.getStyleClass().add("quick-hint");
         computed.setOnChanged(this::applyRows);
         computed.setOnPreview(this::previewRows);
+        projectRows.setOnChanged(() -> schedule(Edit.PROJECT_ROWS));
+        projectRows.setOnPreview(this::previewProjectRows);
+        projectRowsHint.setWrapText(true);
+        projectRowsHint.getStyleClass().add("quick-hint");
+
+        ToggleGroup scopes = new ToggleGroup();
+        projectScope.setToggleGroup(scopes);
+        requestScope.setToggleGroup(scopes);
+        projectScope.setSelected(true);
+        scopes.selectedToggleProperty().addListener((obs, was, now) -> {
+            if (now == null) {
+                scopes.selectToggle(was);
+            }
+        });
+        projectScope.getStyleClass().add("quick-tab");
+        requestScope.getStyleClass().add("quick-tab");
+        requestScope.setDisable(true);
+        HBox scopeBar = new HBox(4, projectScope, requestScope);
+
+        Label projectTitle = new Label("All requests in this project");
+        projectTitle.getStyleClass().add("quick-section-title");
+        VBox projectRowsPane = new VBox(8, projectTitle, projectRowsHint, projectRows.getRoot());
+        VBox requestRowsPane = new VBox(8, requestTitle, requestHint, computed.getRoot());
+        projectRowsPane.visibleProperty().bind(projectScope.selectedProperty());
+        projectRowsPane.managedProperty().bind(projectScope.selectedProperty());
+        requestRowsPane.visibleProperty().bind(requestScope.selectedProperty());
+        requestRowsPane.managedProperty().bind(requestScope.selectedProperty());
 
         VBox variablesPane = new VBox(emptyLabel, content);
-        VBox beforeSendPane = section(requestTitle, requestHint, computed.getRoot());
+        VBox beforeSendPane = section(scopeBar, projectRowsPane, requestRowsPane);
         variablesPane.visibleProperty().bind(variablesTab.selectedProperty());
         variablesPane.managedProperty().bind(variablesTab.selectedProperty());
         beforeSendPane.visibleProperty().bind(beforeSendTab.selectedProperty());
@@ -251,6 +303,14 @@ public final class QuickSettingsPanel {
 
     private void showRequest(CurrentRequestRows.Target target) {
         boolean open = target != null;
+        boolean opened = open && !requestOpen;
+        requestOpen = open;
+        requestScope.setDisable(!open);
+        if (opened) {
+            requestScope.setSelected(true);
+        } else if (!open) {
+            projectScope.setSelected(true);
+        }
         requestHint.setVisible(!open);
         requestHint.setManaged(!open);
         requestTitle.setVisible(open);
@@ -258,6 +318,7 @@ public final class QuickSettingsPanel {
         computed.getRoot().setVisible(open);
         computed.getRoot().setManaged(open);
         if (!open) {
+            countRows();
             return;
         }
         requestTitle.setText(target.requestName());
@@ -289,12 +350,33 @@ public final class QuickSettingsPanel {
         }
     }
 
-    private void countRows() {
-        int count = computed.getItems().size();
-        beforeSendTab.setText(count == 0 ? "Before send" : "Before send (" + count + ")");
+    private void previewProjectRows() {
+        CurrentRequestRows.Target target = currentRows.targetProperty().get();
+        if (target == null) {
+            projectRows.showError("Open a request to preview these values.");
+            return;
+        }
+        flush();
+        try {
+            projectRows.showValues(target.preview().get());
+        } catch (RuntimeException e) {
+            projectRows.showError(e.getMessage() == null ? "The values cannot be generated" : e.getMessage());
+        }
     }
 
-    private void schedule(boolean environment) {
+    private void countRows() {
+        int request = requestOpen ? computed.getItems().size() : 0;
+        int project = projectRows.getItems().size();
+        projectScope.setText(label("Project", project));
+        requestScope.setText(label("Request", request));
+        beforeSendTab.setText(label("Before send", request + project));
+    }
+
+    private static String label(String text, int count) {
+        return count == 0 ? text : text + " (" + count + ")";
+    }
+
+    private void schedule(Edit edit) {
         OpenProject target = session.activeProperty().get();
         if (target == null) {
             return;
@@ -303,11 +385,16 @@ public final class QuickSettingsPanel {
             flush();
         }
         pendingTarget = target;
-        if (environment) {
-            pendingEnvironmentId = session.environmentIdProperty().get();
-            envDirty = true;
-        } else {
-            projectDirty = true;
+        switch (edit) {
+            case ENVIRONMENT -> {
+                pendingEnvironmentId = session.environmentIdProperty().get();
+                envDirty = true;
+            }
+            case PROJECT_VARIABLES -> projectDirty = true;
+            case PROJECT_ROWS -> {
+                rowsDirty = true;
+                countRows();
+            }
         }
         applyTimer.playFromStart();
     }
@@ -319,7 +406,13 @@ public final class QuickSettingsPanel {
         emptyLabel.setManaged(!open);
         content.setVisible(open);
         content.setManaged(open);
+        projectRowsHint.setVisible(!open);
+        projectRowsHint.setManaged(!open);
+        projectRows.getRoot().setVisible(open);
+        projectRows.getRoot().setManaged(open);
         if (!open) {
+            projectRows.setItems(List.of());
+            countRows();
             return;
         }
         syncing = true;
@@ -344,6 +437,10 @@ public final class QuickSettingsPanel {
         // Only rebuild the rows when the project differs from what is typed, or typing would lose focus.
         show(envVariables, hasEnvironment ? environment.variables() : List.of());
         show(projectVariables, project.variables());
+        if (!projectRows.getItems().equals(project.computed())) {
+            projectRows.setItems(project.computed());
+        }
+        countRows();
     }
 
     private static void show(QuickVariableList list, List<Variable> expected) {
@@ -353,15 +450,15 @@ public final class QuickSettingsPanel {
         }
     }
 
-    private static Project withVariables(Project current, String environmentId, List<Variable> environmentItems,
-            List<Variable> projectItems) {
+    private static Project withEdits(Project current, String environmentId, List<Variable> environmentItems,
+            List<Variable> projectItems, List<ComputedVariable> rowItems) {
         List<Environment> environments = current.environments().stream()
                 .map(environment -> environmentItems != null && environment.id().equals(environmentId)
                         ? new Environment(environment.id(), environment.name(), environmentItems)
                         : environment)
                 .toList();
-        return new Project(current.format(), current.version(), current.id(), current.name(),
-                current.description(), current.settings(), current.auth(), current.headers(),
-                projectItems != null ? projectItems : current.variables(), environments, current.items());
+        return current.withVariables(projectItems != null ? projectItems : current.variables())
+                .withEnvironments(environments)
+                .withComputed(rowItems != null ? rowItems : current.computed());
     }
 }

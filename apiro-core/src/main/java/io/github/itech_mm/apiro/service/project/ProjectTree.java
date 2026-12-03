@@ -125,20 +125,16 @@ public final class ProjectTree {
     }
 
     private static Project rebuilt(Project project, List<ProjectItem> items) {
-        return new Project(project.format(), project.version(), project.id(), project.name(),
-                project.description(), project.settings(), project.auth(), project.headers(),
-                project.variables(), project.environments(), items);
+        return project.withItems(items);
     }
 
     private static Folder withItems(Folder folder, List<ProjectItem> items) {
-        return new Folder(folder.id(), folder.name(), folder.auth(), folder.headers(), folder.variables(),
-                folder.settings(), items);
+        return folder.withItems(items);
     }
 
     private static ProjectItem withName(ProjectItem item, String name) {
         if (item instanceof Folder folder) {
-            return new Folder(folder.id(), name, folder.auth(), folder.headers(), folder.variables(),
-                    folder.settings(), folder.items());
+            return folder.withName(name);
         }
         if (item instanceof ScenarioItem scenario) {
             return new ScenarioItem(scenario.id(), name, scenario.variables(), scenario.steps(), scenario.edges(),
@@ -157,8 +153,7 @@ public final class ProjectTree {
             for (ProjectItem child : folder.items()) {
                 children.add(copy(child, false));
             }
-            return new Folder(null, name, folder.auth(), folder.headers(), folder.variables(),
-                    folder.settings(), children);
+            return folder.withId(null).withName(name).withItems(children);
         }
         if (item instanceof ScenarioItem scenario) {
             return new ScenarioItem(null, name, scenario.variables(), scenario.steps(), scenario.edges(),

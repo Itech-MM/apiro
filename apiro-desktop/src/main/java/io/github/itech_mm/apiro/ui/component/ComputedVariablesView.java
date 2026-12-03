@@ -58,6 +58,11 @@ public final class ComputedVariablesView {
         onChanged = handler;
     }
 
+    public void setPreviewVisible(boolean visible) {
+        previewButton.setVisible(visible);
+        previewButton.setManaged(visible);
+    }
+
     public void setOnPreview(Runnable handler) {
         previewButton.setOnAction(event -> handler.run());
     }
