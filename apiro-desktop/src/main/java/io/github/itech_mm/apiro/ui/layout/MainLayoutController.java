@@ -43,6 +43,7 @@ import java.util.Optional;
 import javafx.application.Platform;
 import javafx.beans.binding.BooleanBinding;
 import javafx.beans.value.ChangeListener;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.SetChangeListener;
@@ -56,6 +57,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
@@ -73,6 +75,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private static final String SAVE_FAILED = "save-failed";
 	private static final String EXTENSION = ".apiro.json";
 	private static final String STATUS_WARNING = "status-warning";
+	private static final String QUICK_OPEN = "quick-open";
 
 	@FXML
 	private BorderPane rootPane;
@@ -109,6 +112,12 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private Button stopButton;
+
+	@FXML
+	private Button quickSettingsButton;
+
+	@FXML
+	private MenuItem quickSettingsItem;
 
 	@FXML
 	private Button searchButton;
@@ -210,6 +219,10 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private final Runnable searchCommand = this::onSearch;
 
 	private boolean syncingEnvironment;
+	private QuickSettingsPanel quickPanel;
+	private SplitPane quickSplit;
+	private double quickWidth = QuickSettingsPanel.DEFAULT_WIDTH;
+	private boolean placingQuickDivider;
 	private CodeEditor trackedEditor;
 	private Scene trackedScene;
 	private final ChangeListener<Integer> caretListener = (obs, oldValue, newValue) -> refreshCursor();
@@ -255,6 +268,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		setupMenu();
 		setupSaveState();
 		setupStatusToggles();
+		setupQuickPanel();
 		setupCursorTracker();
 
 		subscriptions.on(recents.items(), (ListChangeListener<Path>) change -> rebuildRecentMenu());
@@ -269,6 +283,12 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@Override
 	public void dispose() {
+		if (quickPanel != null) {
+			if (quickSplit != null) {
+				appSettings.setQuickPanelWidth(quickWidth);
+			}
+			quickPanel.dispose();
+		}
 		detachTrackedEditor(false);
 		attachScene(null);
 		subscriptions.close();
@@ -370,6 +390,78 @@ public class MainLayoutController extends LayoutController implements Routable {
 		if (!envCombo.getItems().isEmpty()) {
 			envCombo.show();
 		}
+	}
+
+	private void setupQuickPanel() {
+		quickSettingsButton.setTooltip(new Tooltip("Quick settings (Ctrl+J)"));
+		quickSettingsItem.setAccelerator(KeyCombination.keyCombination("Shortcut+J"));
+		quickPanel = new QuickSettingsPanel(session, () -> appSettings.setQuickPanelVisible(false));
+		quickWidth = appSettings.quickPanelWidth();
+		subscriptions.on(quickPanel.getRoot().layoutBoundsProperty(), (obs, oldValue, newValue) -> {
+			if (quickSplit != null && !placingQuickDivider && newValue.getWidth() > 0) {
+				quickWidth = newValue.getWidth();
+			}
+		});
+		subscriptions.on(appSettings.quickPanelVisibleProperty(), (obs, oldValue, newValue) -> syncQuickPanel());
+		syncQuickPanel();
+	}
+
+	private void syncQuickPanel() {
+		boolean show = appSettings.isQuickPanelVisible();
+		quickSettingsButton.getStyleClass().remove(QUICK_OPEN);
+		if (show) {
+			quickSettingsButton.getStyleClass().add(QUICK_OPEN);
+			if (quickSplit == null) {
+				rootPane.setCenter(null);
+				placingQuickDivider = true;
+				quickSplit = new SplitPane(contentContainer, quickPanel.getRoot());
+				quickSplit.getStyleClass().add("main-split");
+				SplitPane.setResizableWithParent(quickPanel.getRoot(), Boolean.FALSE);
+				rootPane.setCenter(quickSplit);
+				Platform.runLater(this::placeQuickDivider);
+			}
+			return;
+		}
+		quickPanel.flush();
+		if (quickSplit != null) {
+			appSettings.setQuickPanelWidth(quickWidth);
+			quickSplit.getItems().clear();
+			quickSplit = null;
+			rootPane.setCenter(contentContainer);
+		}
+	}
+
+	private void placeQuickDivider() {
+		SplitPane split = quickSplit;
+		if (split == null) {
+			return;
+		}
+		double width = split.getWidth();
+		if (width <= 0) {
+			ChangeListener<Number> listener = new ChangeListener<>() {
+				@Override
+				public void changed(ObservableValue<? extends Number> observable, Number oldValue, Number newValue) {
+					if (newValue.doubleValue() > 0) {
+						observable.removeListener(this);
+						placeQuickDivider();
+					}
+				}
+			};
+			split.widthProperty().addListener(listener);
+			return;
+		}
+		placingQuickDivider = true;
+		try {
+			double panel = Math.max(QuickSettingsPanel.MIN_WIDTH, Math.min(quickWidth, width / 2));
+			split.setDividerPositions(1 - panel / width);
+		} finally {
+			placingQuickDivider = false;
+		}
+	}
+
+	@FXML
+	private void onToggleQuickSettings() {
+		appSettings.setQuickPanelVisible(!appSettings.isQuickPanelVisible());
 	}
 
 	private void setupStatusToggles() {

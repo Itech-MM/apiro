@@ -30,6 +30,7 @@ import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 
@@ -83,6 +84,7 @@ public class BodyEditorView {
         for (BodyType type : BodyType.values()) {
             ToggleButton chip = new ToggleButton(label(type));
             chip.getStyleClass().add("chip");
+            chip.setMinWidth(Region.USE_PREF_SIZE);
             chip.setToggleGroup(group);
             chip.setUserData(type);
             chips.put(type, chip);

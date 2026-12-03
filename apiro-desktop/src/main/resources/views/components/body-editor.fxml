@@ -8,11 +8,11 @@
 <VBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="root" minHeight="0">
     <HBox fx:id="header" alignment="CENTER_LEFT" spacing="8">
-        <HBox fx:id="chipBox" alignment="CENTER_LEFT" spacing="2" />
+        <HBox fx:id="chipBox" alignment="CENTER_LEFT" spacing="2" minWidth="-Infinity" />
         <Region HBox.hgrow="ALWAYS" />
-        <Button fx:id="beautifyButton" text="Beautify" styleClass="link-button" onAction="#onBeautify" />
+        <Button fx:id="beautifyButton" text="Beautify" styleClass="link-button" minWidth="-Infinity" onAction="#onBeautify" />
                 <Label fx:id="contentTypeLabel" styleClass="muted, content-type-label"
-               minWidth="250" prefWidth="250" maxWidth="250" alignment="CENTER_RIGHT"
+               minWidth="0" prefWidth="250" maxWidth="250" alignment="CENTER_RIGHT"
                textOverrun="ELLIPSIS" />
     </HBox>
     <StackPane fx:id="contentPane" minHeight="120" alignment="TOP_LEFT" VBox.vgrow="ALWAYS">

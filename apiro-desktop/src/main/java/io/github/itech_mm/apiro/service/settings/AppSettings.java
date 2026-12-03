@@ -13,10 +13,12 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Optional;
+import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyIntegerProperty;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
+import javafx.beans.property.SimpleBooleanProperty;
 
 @Service
 public class AppSettings {
@@ -28,6 +30,8 @@ public class AppSettings {
     private static final String DEFAULT_LOCATION_KEY = "apiro.settings.defaultProjectLocation";
     private static final String SSL_VERIFICATION_KEY = "apiro.settings.sslVerification";
     private static final String COOKIES_ENABLED_KEY = "apiro.settings.cookiesEnabled";
+    private static final String QUICK_PANEL_KEY = "apiro.settings.quickPanelVisible";
+    private static final String QUICK_PANEL_WIDTH_KEY = "apiro.settings.quickPanelWidth";
 
     @Property(key = "apiro.settings.connect-timeout-ms", defaultValue = "10000")
     private String configuredConnectTimeout = "10000";
@@ -60,6 +64,8 @@ public class AppSettings {
             new ReadOnlyBooleanWrapper(AppSettingsValidator.DEFAULT_SSL_VERIFICATION);
     private final ReadOnlyBooleanWrapper cookiesEnabled =
             new ReadOnlyBooleanWrapper(AppSettingsValidator.DEFAULT_COOKIES_ENABLED);
+    private final BooleanProperty quickPanelVisible = new SimpleBooleanProperty(false);
+    private int quickPanelWidth = 320;
 
     @OnInit
     private void init() {
@@ -82,6 +88,8 @@ public class AppSettings {
         defaultProjectLocation = loadString(DEFAULT_LOCATION_KEY, baseLocation);
         sslVerification.set(loadBoolean(SSL_VERIFICATION_KEY, baseSsl));
         cookiesEnabled.set(loadBoolean(COOKIES_ENABLED_KEY, baseCookies));
+        quickPanelVisible.set(loadBoolean(QUICK_PANEL_KEY, false));
+        quickPanelWidth = loadInt(QUICK_PANEL_WIDTH_KEY, 320, 240, 640);
     }
 
     public boolean isDarkTheme() {
@@ -146,6 +154,28 @@ public class AppSettings {
     public void setCookiesEnabled(boolean enabled) {
         cookiesEnabled.set(enabled);
         saveValue(COOKIES_ENABLED_KEY, String.valueOf(enabled));
+    }
+
+    public boolean isQuickPanelVisible() {
+        return quickPanelVisible.get();
+    }
+
+    public ReadOnlyBooleanProperty quickPanelVisibleProperty() {
+        return quickPanelVisible;
+    }
+
+    public void setQuickPanelVisible(boolean visible) {
+        quickPanelVisible.set(visible);
+        saveValue(QUICK_PANEL_KEY, String.valueOf(visible));
+    }
+
+    public int quickPanelWidth() {
+        return quickPanelWidth;
+    }
+
+    public void setQuickPanelWidth(double width) {
+        quickPanelWidth = (int) Math.max(240, Math.min(640, Math.round(width)));
+        saveValue(QUICK_PANEL_WIDTH_KEY, String.valueOf(quickPanelWidth));
     }
 
     public Optional<Path> defaultProjectDirectory() {

@@ -132,6 +132,8 @@
 					<mainClass>io.github.itech_mm.apiro.cli.ApiroCli</mainClass>
 					<cli>true</cli>
 					<copyLibs>false</copyLibs>
+					<icon>${project.basedir}/src/main/packaging/logo.ico</icon>
+					<linuxIcon>${project.basedir}/src/main/resources/static/logo/logo-128.png</linuxIcon>
 				</configuration>
 			</plugin>
 		</plugins>

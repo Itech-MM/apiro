@@ -2713,3 +2713,67 @@
     -fx-font-size: 11px;
     -fx-text-fill: -app-muted;
 }
+
+
+/* ---- Quick settings side panel ---- */
+
+.icon-tune {
+    -fx-shape: "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z";
+    -fx-min-width: 16;
+    -fx-pref-width: 16;
+    -fx-max-width: 16;
+    -fx-min-height: 16;
+    -fx-pref-height: 16;
+    -fx-max-height: 16;
+}
+
+.button.icon-button.quick-open,
+.button.icon-button.quick-open:hover {
+    -fx-background-color: -app-rail-active;
+    -fx-background-radius: 8;
+}
+
+.quick-panel {
+    -fx-background-color: -app-layer;
+}
+
+.quick-panel-header {
+    -fx-padding: 0 8 0 14;
+    -fx-min-height: 41;
+    -fx-pref-height: 41;
+    -fx-max-height: 41;
+    -fx-border-color: transparent transparent -fx-grid-line transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.quick-panel-title {
+    -fx-font-weight: bold;
+}
+
+.quick-scroll,
+.quick-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.quick-section {
+    -fx-padding: 12 14 14 14;
+    -fx-border-color: transparent transparent -fx-grid-line transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.quick-section-title {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -app-muted;
+}
+
+.quick-hint,
+.quick-empty {
+    -fx-text-fill: -app-muted;
+}
+
+.quick-empty {
+    -fx-padding: 16 14 16 14;
+}

@@ -1,0 +1,270 @@
+package io.github.itech_mm.apiro.ui.layout;
+
+import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.session.OpenProject;
+import io.github.itech_mm.apiro.session.ProjectSession;
+import io.github.itech_mm.apiro.ui.Subscriptions;
+import java.util.List;
+import javafx.animation.PauseTransition;
+import javafx.collections.FXCollections;
+import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.VBox;
+import javafx.util.Duration;
+import javafx.util.StringConverter;
+
+/**
+ * Collapsible side panel for the variables that change often while requesting: the active environment, its
+ * variables and the project variables. Variable edits are applied to the open project
+ * shortly after typing stops, so no dialog or Save button is needed.
+ */
+public final class QuickSettingsPanel {
+
+    public static final double MIN_WIDTH = 240;
+
+    public static final double MAX_WIDTH = 640;
+
+    public static final double DEFAULT_WIDTH = 320;
+
+    private static final double APPLY_DELAY_MILLIS = 400;
+
+    private final ProjectSession session;
+
+    private final Subscriptions subscriptions = new Subscriptions();
+
+    private final VBox root = new VBox();
+
+    private final VBox content = new VBox();
+
+    private final Label emptyLabel = new Label("Open a project to edit its variables here.");
+
+    private final ComboBox<Environment> envCombo = new ComboBox<>();
+
+    private final Label envVariablesTitle = new Label();
+
+    private final Label envHint = new Label("Create an environment in the Environments page to edit its variables.");
+
+    private final QuickVariableList envVariables = new QuickVariableList(true);
+
+    private final QuickVariableList projectVariables = new QuickVariableList(false);
+
+    private final PauseTransition applyTimer = new PauseTransition(Duration.millis(APPLY_DELAY_MILLIS));
+
+    private boolean syncing;
+
+    private OpenProject pendingTarget;
+
+    private String pendingEnvironmentId = "";
+
+    private boolean envDirty;
+
+    private boolean projectDirty;
+
+    public QuickSettingsPanel(ProjectSession session, Runnable onClose) {
+        this.session = session;
+        build(onClose);
+        wire();
+        refresh();
+    }
+
+    public Node getRoot() {
+        return root;
+    }
+
+    /** Applies any edit that is still waiting for the typing pause to end. */
+    public void flush() {
+        applyTimer.stop();
+        if (pendingTarget == null) {
+            return;
+        }
+        OpenProject target = pendingTarget;
+        String environmentId = pendingEnvironmentId;
+        boolean applyEnvironment = envDirty;
+        boolean applyProject = projectDirty;
+        pendingTarget = null;
+        envDirty = false;
+        projectDirty = false;
+        List<Variable> environmentItems = envVariables.getItems();
+        List<Variable> projectItems = projectVariables.getItems();
+        target.updateProject(current -> withVariables(current, environmentId,
+                applyEnvironment ? environmentItems : null, applyProject ? projectItems : null));
+    }
+
+    public void dispose() {
+        flush();
+        subscriptions.close();
+    }
+
+    private void build(Runnable onClose) {
+        root.getStyleClass().add("quick-panel");
+        root.setMinWidth(MIN_WIDTH);
+        root.setMaxWidth(MAX_WIDTH);
+
+        Label title = new Label("Quick settings");
+        title.getStyleClass().add("quick-panel-title");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        Button close = new Button();
+        close.getStyleClass().addAll("icon-button", "icon-button-sm");
+        Region closeIcon = new Region();
+        closeIcon.getStyleClass().addAll("icon", "icon-sm", "icon-close");
+        close.setGraphic(closeIcon);
+        close.setTooltip(new Tooltip("Close (Ctrl+J)"));
+        close.setOnAction(event -> onClose.run());
+        HBox header = new HBox(8, title, spacer, close);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("quick-panel-header");
+
+        envCombo.setMaxWidth(Double.MAX_VALUE);
+        envCombo.setPromptText("No environment");
+        envCombo.setConverter(new StringConverter<>() {
+            @Override
+            public String toString(Environment environment) {
+                return environment == null ? "" : environment.name();
+            }
+
+            @Override
+            public Environment fromString(String text) {
+                return null;
+            }
+        });
+        envCombo.getSelectionModel().selectedItemProperty().addListener((obs, was, now) -> {
+            if (syncing) {
+                return;
+            }
+            flush();
+            session.selectEnvironment(now == null ? "" : now.id());
+        });
+
+        envHint.setWrapText(true);
+        envHint.getStyleClass().add("quick-hint");
+        envVariablesTitle.getStyleClass().add("quick-section-title");
+        envVariables.setOnChange(() -> schedule(true));
+        projectVariables.setOnChange(() -> schedule(false));
+
+        content.getChildren().addAll(
+                section(sectionTitle("ENVIRONMENT"), envCombo),
+                section(envVariablesTitle, envHint, envVariables),
+                section(sectionTitle("PROJECT VARIABLES"), projectVariables));
+
+        emptyLabel.setWrapText(true);
+        emptyLabel.getStyleClass().add("quick-empty");
+
+        VBox body = new VBox(emptyLabel, content);
+        ScrollPane scroll = new ScrollPane(body);
+        scroll.setFitToWidth(true);
+        scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        scroll.getStyleClass().add("quick-scroll");
+        VBox.setVgrow(scroll, Priority.ALWAYS);
+        root.getChildren().addAll(header, scroll);
+    }
+
+    private static Label sectionTitle(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("quick-section-title");
+        return label;
+    }
+
+    private static VBox section(Node... children) {
+        VBox box = new VBox(8, children);
+        box.getStyleClass().add("quick-section");
+        return box;
+    }
+
+    private void wire() {
+        subscriptions.on(session.projectProperty(), (obs, was, now) -> {
+            flush();
+            refresh();
+        });
+        subscriptions.on(session.activeProperty(), (obs, was, now) -> {
+            flush();
+            refresh();
+        });
+        subscriptions.on(session.environmentIdProperty(), (obs, was, now) -> {
+            flush();
+            refresh();
+        });
+        applyTimer.setOnFinished(event -> flush());
+    }
+
+    private void schedule(boolean environment) {
+        OpenProject target = session.activeProperty().get();
+        if (target == null) {
+            return;
+        }
+        if (pendingTarget != null && pendingTarget != target) {
+            flush();
+        }
+        pendingTarget = target;
+        if (environment) {
+            pendingEnvironmentId = session.environmentIdProperty().get();
+            envDirty = true;
+        } else {
+            projectDirty = true;
+        }
+        applyTimer.playFromStart();
+    }
+
+    private void refresh() {
+        Project project = session.project();
+        boolean open = project != null;
+        emptyLabel.setVisible(!open);
+        emptyLabel.setManaged(!open);
+        content.setVisible(open);
+        content.setManaged(open);
+        if (!open) {
+            return;
+        }
+        syncing = true;
+        try {
+            envCombo.setItems(FXCollections.observableArrayList(project.environments()));
+            String active = session.environmentIdProperty().get();
+            envCombo.getItems().stream().filter(environment -> environment.id().equals(active)).findFirst()
+                    .ifPresentOrElse(envCombo.getSelectionModel()::select,
+                            envCombo.getSelectionModel()::clearSelection);
+        } finally {
+            syncing = false;
+        }
+        Environment environment = envCombo.getSelectionModel().getSelectedItem();
+        boolean hasEnvironment = environment != null;
+        envVariablesTitle.setText(hasEnvironment
+                ? "VARIABLES - " + environment.name().toUpperCase()
+                : "ENVIRONMENT VARIABLES");
+        envHint.setVisible(!hasEnvironment);
+        envHint.setManaged(!hasEnvironment);
+        envVariables.setVisible(hasEnvironment);
+        envVariables.setManaged(hasEnvironment);
+        // Only rebuild the rows when the project differs from what is typed, or typing would lose focus.
+        show(envVariables, hasEnvironment ? environment.variables() : List.of());
+        show(projectVariables, project.variables());
+    }
+
+    private static void show(QuickVariableList list, List<Variable> expected) {
+        List<Variable> named = expected.stream().filter(variable -> !variable.key().isBlank()).toList();
+        if (!list.getItems().equals(named)) {
+            list.setItems(expected);
+        }
+    }
+
+    private static Project withVariables(Project current, String environmentId, List<Variable> environmentItems,
+            List<Variable> projectItems) {
+        List<Environment> environments = current.environments().stream()
+                .map(environment -> environmentItems != null && environment.id().equals(environmentId)
+                        ? new Environment(environment.id(), environment.name(), environmentItems)
+                        : environment)
+                .toList();
+        return new Project(current.format(), current.version(), current.id(), current.name(),
+                current.description(), current.settings(), current.auth(), current.headers(),
+                projectItems != null ? projectItems : current.variables(), environments, current.items());
+    }
+}

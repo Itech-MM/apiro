@@ -50,4 +50,62 @@
 			<version>1.0.0</version>
 		</dependency>
 	</dependencies>
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-shade-plugin</artifactId>
+				<version>3.5.3</version>
+				<executions>
+					<execution>
+						<phase>package</phase>
+						<goals>
+							<goal>shade</goal>
+						</goals>
+						<configuration>
+							<createDependencyReducedPom>false</createDependencyReducedPom>
+							<shadedArtifactAttached>false</shadedArtifactAttached>
+							<filters>
+								<filter>
+									<artifact>*:*</artifact>
+									<excludes>
+										<exclude>META-INF/*.SF</exclude>
+										<exclude>META-INF/*.DSA</exclude>
+										<exclude>META-INF/*.RSA</exclude>
+										<exclude>module-info.class</exclude>
+									</excludes>
+								</filter>
+							</filters>
+							<transformers>
+								<transformer
+									implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer" />
+								<transformer
+									implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+									<mainClass>io.github.itech_mm.apiro.AppLauncher</mainClass>
+									<manifestEntries>
+										<Multi-Release>true</Multi-Release>
+									</manifestEntries>
+								</transformer>
+							</transformers>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>io.github.itech-framework</groupId>
+				<artifactId>flexitech-packager-maven-plugin</artifactId>
+				<version>0.1.0</version>
+				<configuration>
+					<name>Apiro</name>
+					<vendor>Flexitech</vendor>
+					<version>1.0.0</version>
+					<mainClass>io.github.itech_mm.apiro.AppLauncher</mainClass>
+					<upgradeUuid>95929fbe-8acc-4d7a-a830-6f28fd1072df</upgradeUuid>
+					<icon>${project.basedir}/src/main/packaging/logo.ico</icon>
+					<linuxIcon>${project.basedir}/src/main/resources/static/logo/logo-128.png</linuxIcon>
+					<copyLibs>false</copyLibs>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
 </project>
