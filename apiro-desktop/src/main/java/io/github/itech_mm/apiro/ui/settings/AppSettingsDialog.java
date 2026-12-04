@@ -1,27 +1,44 @@
 package io.github.itech_mm.apiro.ui.settings;
 
 import io.github.itech_framework.java_fx.router.Router;
+import io.github.itech_mm.apiro.service.plugin.PluginException;
+import io.github.itech_mm.apiro.service.plugin.PluginInstaller;
+import io.github.itech_mm.apiro.service.plugin.PluginInstaller.InstallResult;
+import io.github.itech_mm.apiro.service.plugin.PluginRecord;
+import io.github.itech_mm.apiro.service.plugin.PluginScanResult;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.service.theme.ThemeBase;
 import io.github.itech_mm.apiro.service.theme.ThemeCatalog;
+import io.github.itech_mm.apiro.service.theme.IconPackCatalog;
+import io.github.itech_mm.apiro.service.theme.IconPackDefinition;
 import io.github.itech_mm.apiro.service.theme.ThemeDefinition;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.settings.AppSettingsValidator.Values;
 import io.github.itech_mm.apiro.ui.theme.ThemeManager;
+import java.awt.Desktop;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Supplier;
+import javafx.application.Platform;
 import javafx.beans.InvalidationListener;
+import javafx.beans.value.ChangeListener;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.RadioButton;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
@@ -29,12 +46,12 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
+import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import javafx.util.StringConverter;
 
 public final class AppSettingsDialog {
-
     private static final String APP_STYLESHEET = "/static/css/app.css";
     private static final String STYLESHEET = "/static/css/settings.css";
     private static final String DIALOG_STYLESHEET = "/static/css/dialog.css";
@@ -48,14 +65,25 @@ public final class AppSettingsDialog {
         GeneralPage general = new GeneralPage(owner, initial);
         RequestsPage requests = new RequestsPage(initial);
         HistoryPage history = new HistoryPage(initial);
-        List<SettingsPage> pages = List.of(general.page(), requests.page(), history.page());
+        PluginsPage plugins = new PluginsPage(owner, router, status);
+        List<SettingsPage> pages = List.of(general.page(), requests.page(), history.page(), plugins.page());
         SettingsShell shell = new SettingsShell("Settings", "Application preferences", "PREFERENCES", pages);
-        SettingsModal.create(owner instanceof Stage stage ? stage : null,
-                List.of(AppSettingsDialog.class.getResource(APP_STYLESHEET).toExternalForm(),
-                        AppSettingsDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm(),
-                        AppSettingsDialog.class.getResource(STYLESHEET).toExternalForm()),
-                shell, "Save", () -> save(settings, router, status, pages, shell, general, requests, history),
-                "Close").show();
+        ChangeListener<PluginScanResult> pluginListener = (obs, previous, next) -> {
+            general.refreshThemes();
+            general.refreshIconPacks();
+            plugins.render(next);
+        };
+        ThemeManager.get().pluginsProperty().addListener(pluginListener);
+        try {
+            SettingsModal.create(owner instanceof Stage stage ? stage : null,
+                    List.of(AppSettingsDialog.class.getResource(APP_STYLESHEET).toExternalForm(),
+                            AppSettingsDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm(),
+                            AppSettingsDialog.class.getResource(STYLESHEET).toExternalForm()),
+                    shell, "Save", () -> save(settings, router, status, pages, shell, general, requests, history),
+                    "Close").show();
+        } finally {
+            ThemeManager.get().pluginsProperty().removeListener(pluginListener);
+        }
     }
 
     private static void save(AppSettings settings, Router router, AppStatus status, List<SettingsPage> pages,
@@ -74,7 +102,8 @@ public final class AppSettingsDialog {
                 history.historyLimit(),
                 general.defaultLocation(),
                 requests.sslVerification(),
-                requests.cookiesEnabled());
+                requests.cookiesEnabled(),
+                general.iconPackId());
         boolean themeChanged = !next.themeId().equals(settings.theme().id());
         settings.save(next);
         closeCurrent();
@@ -136,16 +165,17 @@ public final class AppSettingsDialog {
     }
 
     private static final class GeneralPage {
-
+        private static final IconPackOption AUTO_PACK = new IconPackOption("", "Theme default");
+        private record IconPackOption(String id, String label) {
+        }
         private final ComboBox<ThemeDefinition> theme = new ComboBox<>();
+        private final ComboBox<IconPackOption> iconPack = new ComboBox<>();
         private final TextField location = new TextField();
         private final TextField recentLimit = new TextField();
         private final Label error = errorLabel();
         private final VBox root;
 
         private GeneralPage(Window owner, Values initial) {
-            ThemeCatalog catalog = ThemeManager.get().catalog();
-            theme.getItems().setAll(catalog.all());
             theme.setConverter(new StringConverter<>() {
                 @Override
                 public String toString(ThemeDefinition definition) {
@@ -157,7 +187,19 @@ public final class AppSettingsDialog {
                     return null;
                 }
             });
-            theme.getSelectionModel().select(catalog.resolve(initial.themeId(), ThemeBase.LIGHT));
+            refreshThemes(initial.themeId());
+            iconPack.setConverter(new StringConverter<>() {
+                @Override
+                public String toString(IconPackOption option) {
+                    return option == null ? "" : option.label();
+                }
+
+                @Override
+                public IconPackOption fromString(String text) {
+                    return null;
+                }
+            });
+            refreshIconPacks(initial.iconPackId());
             location.setText(initial.defaultProjectLocation());
             location.setPromptText("Last used folder or home directory");
             HBox.setHgrow(location, Priority.ALWAYS);
@@ -167,25 +209,56 @@ public final class AppSettingsDialog {
             HBox locationRow = new HBox(8, location, browse);
             locationRow.setAlignment(Pos.CENTER_LEFT);
             GridPane.setHgrow(locationRow, Priority.ALWAYS);
-
             recentLimit.setText(String.valueOf(initial.maxRecentProjects()));
             recentLimit.setPromptText(String.valueOf(AppSettingsValidator.DEFAULT_MAX_RECENT_PROJECTS));
-
             GridPane form = formGrid();
             addRow(form, 0, "Theme", theme, true);
-            addRow(form, 1, "Default project location", locationRow, false);
-            addRow(form, 2, "Maximum recent projects", recentLimit, true);
-
+            addRow(form, 1, "Icon pack", iconPack, true);
+            addRow(form, 2, "Default project location", locationRow, false);
+            addRow(form, 3, "Maximum recent projects", recentLimit, true);
             root = new VBox(14,
                     hint("Choose the interface theme, default folder for opening or creating projects, and how many "
                             + "recent projects are remembered."),
                     form,
                     error);
-
             InvalidationListener refresh = observable -> updateError(error, this::problem);
             location.textProperty().addListener(refresh);
             recentLimit.textProperty().addListener(refresh);
             updateError(error, this::problem);
+        }
+
+        private void refreshThemes() {
+            ThemeDefinition currentSelection = theme.getValue();
+            String preferredId = currentSelection == null ? ThemeManager.get().active().id() : currentSelection.id();
+            refreshThemes(preferredId);
+        }
+
+        private void refreshThemes(String preferredId) {
+            ThemeCatalog catalog = ThemeManager.get().catalog();
+            ThemeBase fallbackBase = ThemeManager.get().active().base();
+            theme.getItems().setAll(catalog.all());
+            theme.getSelectionModel().select(catalog.resolve(preferredId, fallbackBase));
+        }
+
+        private void refreshIconPacks() {
+            IconPackOption selected = iconPack.getValue();
+            String preferredId = selected == null ? ThemeManager.get().iconPackOverride() : selected.id();
+            refreshIconPacks(preferredId);
+        }
+
+        private void refreshIconPacks(String preferredId) {
+            IconPackCatalog packs = ThemeManager.get().iconPacks();
+            List<IconPackOption> options = new ArrayList<>();
+            options.add(AUTO_PACK);
+            for (IconPackDefinition definition : packs.all()) {
+                options.add(new IconPackOption(definition.id(), definition.name()));
+            }
+            iconPack.getItems().setAll(options);
+            IconPackOption match = options.stream()
+                    .filter(option -> option.id().equals(preferredId == null ? "" : preferredId))
+                    .findFirst()
+                    .orElse(AUTO_PACK);
+            iconPack.getSelectionModel().select(match);
         }
 
         private void chooseDirectory(Window owner) {
@@ -232,6 +305,11 @@ public final class AppSettingsDialog {
             return selected == null ? ThemeCatalog.LIGHT_ID : selected.id();
         }
 
+        private String iconPackId() {
+            IconPackOption selected = iconPack.getValue();
+            return selected == null ? "" : selected.id();
+        }
+
         private String defaultLocation() {
             return location.getText() == null ? "" : location.getText().trim();
         }
@@ -242,7 +320,6 @@ public final class AppSettingsDialog {
     }
 
     private static final class RequestsPage {
-
         private final TextField connect = new TextField();
         private final TextField socket = new TextField();
         private final CheckBox sslVerification = new CheckBox("Verify TLS certificates");
@@ -257,7 +334,6 @@ public final class AppSettingsDialog {
             socket.setPromptText(String.valueOf(AppSettingsValidator.DEFAULT_SOCKET_TIMEOUT_MILLIS));
             sslVerification.setSelected(initial.sslVerification());
             cookiesEnabled.setSelected(initial.cookiesEnabled());
-
             GridPane form = formGrid();
             addRow(form, 0, "Default connect timeout (ms)", connect, true);
             addRow(form, 1, "Default socket timeout (ms)", socket, true);
@@ -265,13 +341,11 @@ public final class AppSettingsDialog {
             form.add(sslVerification, 0, 2);
             GridPane.setColumnSpan(cookiesEnabled, 2);
             form.add(cookiesEnabled, 0, 3);
-
             root = new VBox(14,
                     hint("Applied when a project, folder, or request does not specify its own timeout, along with "
                             + "global TLS verification and session cookies."),
                     form,
                     error);
-
             InvalidationListener refresh = observable -> updateError(error, this::problem);
             connect.textProperty().addListener(refresh);
             socket.textProperty().addListener(refresh);
@@ -308,7 +382,6 @@ public final class AppSettingsDialog {
     }
 
     private static final class HistoryPage {
-
         private final TextField historyLimit = new TextField();
         private final Label error = errorLabel();
         private final VBox root;
@@ -316,16 +389,13 @@ public final class AppSettingsDialog {
         private HistoryPage(Values initial) {
             historyLimit.setText(String.valueOf(initial.historyLimit()));
             historyLimit.setPromptText(String.valueOf(AppSettingsValidator.DEFAULT_HISTORY_LIMIT));
-
             GridPane form = formGrid();
             addRow(form, 0, "History size", historyLimit, true);
-
             root = new VBox(14,
                     hint("Maximum number of sent request entries saved per project. Older entries are dropped when new "
                             + "requests are recorded."),
                     form,
                     error);
-
             InvalidationListener refresh = observable -> updateError(error, this::problem);
             historyLimit.textProperty().addListener(refresh);
             updateError(error, this::problem);
@@ -343,6 +413,336 @@ public final class AppSettingsDialog {
 
         private int historyLimit() {
             return Integer.parseInt(historyLimit.getText().trim());
+        }
+    }
+
+    private static final class PluginsPage {
+        private final Window owner;
+        private final Router router;
+        private final AppStatus status;
+        private final RadioButton directDownload = new RadioButton("Direct download");
+        private final RadioButton chooseFile = new RadioButton("Choose file (upload)");
+        private final TextField urlField = new TextField();
+        private final Button downloadButton = new Button("Download & Install");
+        private final TextField fileField = new TextField();
+        private final Button browseButton = new Button("Browse...");
+        private final Button uploadButton = new Button("Upload & Install");
+        private final HBox downloadRow;
+        private final HBox uploadRow;
+        private final ProgressIndicator spinner = new ProgressIndicator();
+        private final Label installStatus = new Label();
+        private final Label installError = errorLabel();
+        private final Button openFolder = new Button("Open Folder");
+        private final Button reload = new Button("Reload");
+        private final VBox list = new VBox(10);
+        private final Label folderError = errorLabel();
+        private final VBox root;
+
+        private PluginsPage(Window owner, Router router, AppStatus status) {
+            this.owner = owner;
+            this.router = router;
+            this.status = status;
+            PluginScanResult initial = ThemeManager.get().plugins();
+            Label pathLabel = new Label(initial.directory() == null ? "" : initial.directory().toString());
+            pathLabel.getStyleClass().add("plugin-path");
+            pathLabel.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(pathLabel, Priority.ALWAYS);
+
+            openFolder.getStyleClass().add("settings-browse-button");
+            openFolder.setOnAction(event -> openPluginsDirectory());
+
+            reload.getStyleClass().add("settings-browse-button");
+            reload.setOnAction(event -> reloadPlugins(true));
+
+            HBox toolbar = new HBox(8, pathLabel, openFolder, reload);
+            toolbar.getStyleClass().add("plugin-toolbar");
+            toolbar.setAlignment(Pos.CENTER_LEFT);
+
+            ToggleGroup installMode = new ToggleGroup();
+            directDownload.setToggleGroup(installMode);
+            chooseFile.setToggleGroup(installMode);
+            directDownload.setSelected(true);
+            Label modeLabel = new Label("Install plugin:");
+            modeLabel.getStyleClass().add("settings-field-label");
+            HBox modeRow = new HBox(14, modeLabel, directDownload, chooseFile);
+            modeRow.setAlignment(Pos.CENTER_LEFT);
+
+            urlField.setPromptText("https://example.com/acme.midnight-1.0.0.zip");
+            urlField.setOnAction(event -> installFromUrl());
+            HBox.setHgrow(urlField, Priority.ALWAYS);
+            downloadButton.getStyleClass().add("settings-browse-button");
+            downloadButton.setOnAction(event -> installFromUrl());
+            downloadRow = new HBox(8, urlField, downloadButton);
+            downloadRow.setAlignment(Pos.CENTER_LEFT);
+
+            fileField.setPromptText("Select a plugin .zip archive");
+            fileField.setOnAction(event -> installFromFile());
+            HBox.setHgrow(fileField, Priority.ALWAYS);
+            browseButton.getStyleClass().add("settings-browse-button");
+            browseButton.setOnAction(event -> choosePluginArchive());
+            uploadButton.getStyleClass().add("settings-browse-button");
+            uploadButton.setOnAction(event -> installFromFile());
+            uploadRow = new HBox(8, fileField, browseButton, uploadButton);
+            uploadRow.setAlignment(Pos.CENTER_LEFT);
+
+            spinner.setPrefSize(16, 16);
+            spinner.setMaxSize(16, 16);
+            spinner.setVisible(false);
+            spinner.setManaged(false);
+            installStatus.getStyleClass().add("plugin-install-status");
+            installStatus.setVisible(false);
+            installStatus.setManaged(false);
+            HBox progressRow = new HBox(8, spinner, installStatus);
+            progressRow.setAlignment(Pos.CENTER_LEFT);
+            progressRow.visibleProperty().bind(spinner.visibleProperty().or(installStatus.visibleProperty()));
+            progressRow.managedProperty().bind(progressRow.visibleProperty());
+
+            VBox installBox = new VBox(10, modeRow, downloadRow, uploadRow, progressRow, installError);
+            installBox.getStyleClass().add("plugin-install-box");
+            updateError(installError, () -> "");
+            installMode.selectedToggleProperty().addListener((obs, old, selected) -> syncInstallMode());
+            syncInstallMode();
+
+            ScrollPane scroll = new ScrollPane(list);
+            scroll.getStyleClass().add("settings-scroll");
+            scroll.setFitToWidth(true);
+            VBox.setVgrow(scroll, Priority.ALWAYS);
+
+            root = new VBox(12,
+                    hint("Install a plugin from a .zip URL or local file, or manage folders inside the plugins directory."),
+                    toolbar,
+                    installBox,
+                    folderError,
+                    scroll);
+            updateError(folderError, () -> "");
+            render(initial);
+        }
+
+        private SettingsPage page() {
+            return new SettingsPage("Plugins", root);
+        }
+
+        private void syncInstallMode() {
+            boolean downloadMode = directDownload.isSelected();
+            downloadRow.setVisible(downloadMode);
+            downloadRow.setManaged(downloadMode);
+            uploadRow.setVisible(!downloadMode);
+            uploadRow.setManaged(!downloadMode);
+            updateError(installError, () -> "");
+        }
+
+        private void choosePluginArchive() {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Choose Plugin Archive");
+            chooser.getExtensionFilters().addAll(
+                    new FileChooser.ExtensionFilter("Plugin archives (*.zip)", "*.zip"),
+                    new FileChooser.ExtensionFilter("All files", "*.*"));
+            initialArchiveDirectory().ifPresent(chooser::setInitialDirectory);
+            File picked = chooser.showOpenDialog(owner);
+            if (picked != null) {
+                fileField.setText(picked.toPath().toAbsolutePath().normalize().toString());
+                updateError(installError, () -> "");
+            }
+        }
+
+        private java.util.Optional<File> initialArchiveDirectory() {
+            String raw = fileField.getText() == null ? "" : fileField.getText().trim();
+            if (!raw.isEmpty()) {
+                try {
+                    Path parent = Path.of(raw).toAbsolutePath().normalize().getParent();
+                    if (parent != null && Files.isDirectory(parent)) {
+                        return java.util.Optional.of(parent.toFile());
+                    }
+                } catch (InvalidPathException ignored) {
+                }
+            }
+            Path home = Path.of(System.getProperty("user.home"));
+            return Files.isDirectory(home) ? java.util.Optional.of(home.toFile()) : java.util.Optional.empty();
+        }
+
+        private void installFromUrl() {
+            String url = urlField.getText() == null ? "" : urlField.getText().trim();
+            try {
+                PluginInstaller.validateDownloadUrl(url);
+            } catch (PluginException error) {
+                setInstallStatus("");
+                updateError(installError, error::getMessage);
+                return;
+            }
+            runInstall("Downloading and installing plugin...",
+                    () -> PluginInstaller.downloadAndInstall(url, ThemeManager.get().pluginsDirectory()),
+                    () -> urlField.clear());
+        }
+
+        private void installFromFile() {
+            String rawPath = fileField.getText() == null ? "" : fileField.getText().trim();
+            if (rawPath.isEmpty()) {
+                setInstallStatus("");
+                updateError(installError, () -> "Choose a plugin .zip archive");
+                return;
+            }
+            Path archive;
+            try {
+                archive = Path.of(rawPath);
+            } catch (InvalidPathException error) {
+                setInstallStatus("");
+                updateError(installError, () -> "Plugin file path is invalid");
+                return;
+            }
+            if (!Files.isRegularFile(archive)) {
+                setInstallStatus("");
+                updateError(installError, () -> "Selected plugin .zip file does not exist");
+                return;
+            }
+            runInstall("Installing plugin archive...",
+                    () -> PluginInstaller.installZip(archive, ThemeManager.get().pluginsDirectory()),
+                    () -> fileField.clear());
+        }
+
+        private void runInstall(String workingMessage, Supplier<InstallResult> job, Runnable onSuccess) {
+            setBusy(true, workingMessage);
+            updateError(installError, () -> "");
+            Thread worker = new Thread(() -> {
+                try {
+                    InstallResult result = job.get();
+                    Platform.runLater(() -> {
+                        setBusy(false, "Installed " + result.manifest().name() + " v" + result.manifest().version());
+                        onSuccess.run();
+                        reloadPlugins(false);
+                        if (status != null) {
+                            status.show("Installed plugin " + result.manifest().name());
+                        }
+                    });
+                } catch (RuntimeException error) {
+                    String message = error.getMessage() == null || error.getMessage().isBlank()
+                            ? "Could not install plugin"
+                            : error.getMessage();
+                    Platform.runLater(() -> {
+                        setBusy(false, "");
+                        updateError(installError, () -> message);
+                    });
+                }
+            }, "apiro-plugin-install");
+            worker.setDaemon(true);
+            worker.start();
+        }
+
+        private void setBusy(boolean busy, String statusText) {
+            directDownload.setDisable(busy);
+            chooseFile.setDisable(busy);
+            urlField.setDisable(busy);
+            downloadButton.setDisable(busy);
+            fileField.setDisable(busy);
+            browseButton.setDisable(busy);
+            uploadButton.setDisable(busy);
+            openFolder.setDisable(busy);
+            reload.setDisable(busy);
+            spinner.setVisible(busy);
+            spinner.setManaged(busy);
+            setInstallStatus(statusText);
+        }
+
+        private void setInstallStatus(String text) {
+            boolean show = text != null && !text.isEmpty();
+            installStatus.setText(show ? text : "");
+            installStatus.setVisible(show);
+            installStatus.setManaged(show);
+        }
+
+        private void reloadPlugins(boolean notify) {
+            String previousThemeId = ThemeManager.get().active().id();
+            PluginScanResult result = ThemeManager.get().reloadPlugins();
+            render(result);
+            if (router != null && !previousThemeId.equals(ThemeManager.get().active().id())) {
+                router.refreshTheme();
+            }
+            if (notify && status != null) {
+                status.show("Reloaded " + result.plugins().size() + " plugin(s)");
+            }
+        }
+
+        private void openPluginsDirectory() {
+            Path directory = ThemeManager.get().pluginsDirectory();
+            updateError(folderError, () -> "");
+            Thread opener = new Thread(() -> {
+                try {
+                    Files.createDirectories(directory);
+                    if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+                        Desktop.getDesktop().open(directory.toFile());
+                        return;
+                    }
+                    String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+                    String command = os.contains("mac") ? "open" : (os.contains("win") ? "explorer" : "xdg-open");
+                    new ProcessBuilder(command, directory.toString()).start();
+                } catch (IOException | RuntimeException error) {
+                    Platform.runLater(() -> updateError(folderError,
+                            () -> "Could not open plugins folder: " + error.getMessage()));
+                }
+            }, "apiro-open-plugins-dir");
+            opener.setDaemon(true);
+            opener.start();
+        }
+
+        private void render(PluginScanResult scan) {
+            list.getChildren().clear();
+            if (scan == null || scan.plugins().isEmpty()) {
+                Label empty = new Label("No plugins found yet. Install one above or drop a folder with plugin.json.");
+                empty.setWrapText(true);
+                empty.getStyleClass().add("plugin-empty");
+                list.getChildren().add(empty);
+                return;
+            }
+            for (PluginRecord plugin : scan.plugins()) {
+                list.getChildren().add(card(plugin));
+            }
+        }
+
+        private VBox card(PluginRecord plugin) {
+            Label title = new Label(plugin.displayName());
+            title.getStyleClass().add("plugin-card-title");
+
+            Label statusBadge = new Label(switch (plugin.status()) {
+                case LOADED -> "Loaded";
+                case WARNING -> "Warning";
+                case ERROR -> "Failed";
+            });
+            statusBadge.getStyleClass().addAll("plugin-status", switch (plugin.status()) {
+                case LOADED -> "plugin-status-loaded";
+                case WARNING -> "plugin-status-warning";
+                case ERROR -> "plugin-status-error";
+            });
+
+            Region spacer = new Region();
+            HBox.setHgrow(spacer, Priority.ALWAYS);
+            HBox top = new HBox(8, title, spacer, statusBadge);
+            top.setAlignment(Pos.CENTER_LEFT);
+
+            String metaText = plugin.manifest() == null
+                    ? plugin.folder().getFileName().toString()
+                    : plugin.manifest().id() + " · v" + plugin.manifest().version()
+                            + " · " + plugin.themes().size() + (plugin.themes().size() == 1 ? " theme" : " themes")
+                            + (plugin.iconPacks().isEmpty() ? "" : " · " + plugin.iconPacks().size()
+                            + (plugin.iconPacks().size() == 1 ? " icon pack" : " icon packs"))
+                            + (plugin.fonts().isEmpty() ? "" : " · " + plugin.fonts().size()
+                            + (plugin.fonts().size() == 1 ? " font" : " fonts"));
+            Label meta = new Label(metaText);
+            meta.getStyleClass().add("plugin-card-meta");
+
+            VBox card = new VBox(6, top, meta);
+            card.getStyleClass().add("plugin-card");
+            if (!plugin.error().isEmpty()) {
+                Label err = new Label(plugin.error());
+                err.setWrapText(true);
+                err.getStyleClass().add("settings-error");
+                card.getChildren().add(err);
+            }
+            for (String warning : plugin.warnings()) {
+                Label warn = new Label(warning);
+                warn.setWrapText(true);
+                warn.getStyleClass().add("plugin-warning");
+                card.getChildren().add(warn);
+            }
+            return card;
         }
     }
 }

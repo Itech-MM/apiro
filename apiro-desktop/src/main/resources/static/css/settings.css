@@ -256,3 +256,63 @@
 .history-url {
     -fx-font-size: 11px;
 }
+
+/* ---- Plugins page ---- */
+.plugin-toolbar {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 6 10 6 12;
+}
+.plugin-path {
+    -fx-font-size: 12px;
+    -fx-text-fill: -app-muted;
+}
+.plugin-empty {
+    -fx-text-fill: -app-muted;
+    -fx-padding: 8 2 8 2;
+}
+.plugin-card {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12 10 12;
+}
+.plugin-card-title {
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+.plugin-card-meta {
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+}
+.plugin-status {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+.plugin-status-loaded {
+    -fx-text-fill: -fx-success;
+}
+.plugin-status-warning {
+    -fx-text-fill: -fx-warning;
+}
+.plugin-status-error {
+    -fx-text-fill: -fx-danger;
+}
+.plugin-warning {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-warning;
+}
+.plugin-install-box {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12 10 12;
+}
+.plugin-install-status {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-success;
+}

@@ -14,7 +14,7 @@ class AppSettingsValidatorTest {
 
     @Test
     void acceptsValidValues(@TempDir Path temp) {
-        Result result = AppSettingsValidator.validateAll("dark", "5000", "15000", "12", "500", temp.toString(), false, false);
+        Result result = AppSettingsValidator.validateAll("dark", "5000", "15000", "12", "500", temp.toString(), false, false, "rounded");
         assertTrue(result.valid());
         assertEquals("dark", result.values().themeId());
         assertEquals(5000, result.values().connectTimeoutMillis());
@@ -24,6 +24,7 @@ class AppSettingsValidatorTest {
         assertEquals(temp.toString(), result.values().defaultProjectLocation());
         assertFalse(result.values().sslVerification());
         assertFalse(result.values().cookiesEnabled());
+        assertEquals("rounded", result.values().iconPackId());
     }
 
     @Test

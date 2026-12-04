@@ -9,11 +9,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 public final class ThemeJson {
+    private static final Pattern PACK_ID = Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
 
     public record Parsed(ThemeDefinition theme, List<String> warnings) {
-
         public Parsed {
             warnings = List.copyOf(warnings);
         }
@@ -23,15 +24,22 @@ public final class ThemeJson {
     }
 
     public static Parsed parse(String json, boolean builtin) {
+        return parse(json, null, null, null, builtin);
+    }
+
+    public static Parsed parse(String json, String fallbackId, String fallbackName, ThemeBase fallbackBase,
+                               boolean builtin) {
         JsonObject root = rootObject(json);
         List<String> warnings = new ArrayList<>();
-        String id = requiredText(root, "id");
-        String name = requiredText(root, "name");
-        ThemeBase base = ThemeBase.parse(requiredText(root, "base"));
+        String id = textOrFallback(root, "id", fallbackId);
+        String name = textOrFallback(root, "name", fallbackName);
+        ThemeBase base = baseOrFallback(root, fallbackBase);
         Map<String, String> ui = section(root, "ui", true, warnings);
         Map<String, String> editor = section(root, "editor", false, warnings);
+        ThemeFonts fonts = fonts(root, warnings);
+        String iconPack = optionalId(root, "iconPack", warnings);
         String editorBase = optionalText(root, "editorBase", warnings);
-        ThemeDefinition theme = new ThemeDefinition(id, name, base, editorBase, ui, editor, builtin);
+        ThemeDefinition theme = new ThemeDefinition(id, name, base, editorBase, ui, editor, fonts, iconPack, builtin);
         return new Parsed(theme, warnings);
     }
 
@@ -43,6 +51,19 @@ public final class ThemeJson {
         root.addProperty("editorBase", theme.editorBase());
         root.add("ui", object(theme.ui()));
         root.add("editor", object(theme.editor()));
+        if (!theme.fonts().empty()) {
+            JsonObject fonts = new JsonObject();
+            if (theme.fonts().hasUi()) {
+                fonts.addProperty("ui", theme.fonts().ui());
+            }
+            if (theme.fonts().hasMono()) {
+                fonts.addProperty("mono", theme.fonts().mono());
+            }
+            root.add("fonts", fonts);
+        }
+        if (!theme.iconPack().isEmpty()) {
+            root.addProperty("iconPack", theme.iconPack());
+        }
         return new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root) + "\n";
     }
 
@@ -64,13 +85,34 @@ public final class ThemeJson {
         }
     }
 
-    private static String requiredText(JsonObject root, String field) {
+    private static String textOrFallback(JsonObject root, String field, String fallback) {
         JsonElement element = root.get(field);
-        if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()
+        if (element == null || element.isJsonNull()) {
+            if (fallback != null && !fallback.isBlank()) {
+                return fallback;
+            }
+            throw new ThemeException("Theme field \"" + field + "\" is required and must be text");
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()
                 || element.getAsString().isBlank()) {
             throw new ThemeException("Theme field \"" + field + "\" is required and must be text");
         }
         return element.getAsString();
+    }
+
+    private static ThemeBase baseOrFallback(JsonObject root, ThemeBase fallback) {
+        JsonElement element = root.get("base");
+        if (element == null || element.isJsonNull()) {
+            if (fallback != null) {
+                return fallback;
+            }
+            throw new ThemeException("Theme field \"base\" is required and must be text");
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()
+                || element.getAsString().isBlank()) {
+            throw new ThemeException("Theme field \"base\" is required and must be text");
+        }
+        return ThemeBase.parse(element.getAsString());
     }
 
     private static String optionalText(JsonObject root, String field, List<String> warnings) {
@@ -84,6 +126,60 @@ public final class ThemeJson {
             return null;
         }
         return element.getAsString();
+    }
+
+    private static String optionalId(JsonObject root, String field, List<String> warnings) {
+        JsonElement element = root.get(field);
+        if (element == null || element.isJsonNull()) {
+            return "";
+        }
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+            warnings.add("\"" + field + "\" ignored: expected text id");
+            return "";
+        }
+        String text = element.getAsString().trim();
+        if (!PACK_ID.matcher(text).matches()) {
+            warnings.add("\"" + field + "\" ignored: invalid icon pack id");
+            return "";
+        }
+        return text;
+    }
+
+    private static ThemeFonts fonts(JsonObject root, List<String> warnings) {
+        JsonElement element = root.get("fonts");
+        if (element == null || element.isJsonNull()) {
+            return ThemeFonts.EMPTY;
+        }
+        if (!element.isJsonObject()) {
+            warnings.add("\"fonts\" ignored: expected an object");
+            return ThemeFonts.EMPTY;
+        }
+        JsonObject object = element.getAsJsonObject();
+        String ui = fontValue(object, "ui", warnings);
+        String mono = fontValue(object, "mono", warnings);
+        for (String key : object.keySet()) {
+            if (!key.equals("ui") && !key.equals("mono")) {
+                warnings.add("fonts \"" + key + "\" ignored: unknown key");
+            }
+        }
+        return new ThemeFonts(ui, mono);
+    }
+
+    private static String fontValue(JsonObject object, String key, List<String> warnings) {
+        JsonElement value = object.get(key);
+        if (value == null || value.isJsonNull()) {
+            return "";
+        }
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()) {
+            warnings.add("fonts \"" + key + "\" skipped: value must be text");
+            return "";
+        }
+        String text = value.getAsString().trim();
+        if (!ThemeValidator.validFontFamily(text)) {
+            warnings.add("fonts \"" + key + "\" skipped: invalid font family name");
+            return "";
+        }
+        return text;
     }
 
     private static Map<String, String> section(JsonObject root, String field, boolean ui, List<String> warnings) {

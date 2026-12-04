@@ -12,7 +12,7 @@
     <top>
         <BorderPane fx:id="topBar" styleClass="top-bar">
             <left>
-                <HBox spacing="8" alignment="CENTER_LEFT" BorderPane.alignment="CENTER_LEFT">
+                <HBox spacing="4" alignment="CENTER_LEFT" BorderPane.alignment="CENTER_LEFT">
                     <MenuBar styleClass="app-menu-bar">
                         <Menu text="File">
                             <MenuItem fx:id="newProjectItem" text="New Project..." onAction="#onNewProject" />
@@ -47,8 +47,8 @@
                 <Label fx:id="projectTitleLabel" styleClass="project-title" BorderPane.alignment="CENTER" />
             </center>
             <right>
-                <HBox spacing="10" alignment="CENTER_RIGHT" BorderPane.alignment="CENTER_RIGHT">
-                    <HBox styleClass="env-box" spacing="6" alignment="CENTER_LEFT">
+                <HBox spacing="6" alignment="CENTER_RIGHT" BorderPane.alignment="CENTER_RIGHT">
+                    <HBox styleClass="env-box" spacing="4" alignment="CENTER_LEFT">
                         <Region fx:id="envDot" styleClass="env-dot, env-none" />
                         <ComboBox fx:id="envCombo" styleClass="env-combo" promptText="No environment" />
                     </HBox>
@@ -75,11 +75,6 @@
                     <Button fx:id="searchButton" styleClass="icon-button" onAction="#onSearch">
                         <graphic>
                             <Region styleClass="icon, icon-search" />
-                        </graphic>
-                    </Button>
-                    <Button fx:id="themeButton" styleClass="icon-button" onAction="#onToggleTheme">
-                        <graphic>
-                            <Region styleClass="icon, icon-contrast" />
                         </graphic>
                     </Button>
                     <Button fx:id="settingsButton" styleClass="icon-button" onAction="#onSettings">

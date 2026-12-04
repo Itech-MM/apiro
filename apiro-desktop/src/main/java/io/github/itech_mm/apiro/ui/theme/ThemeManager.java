@@ -1,10 +1,21 @@
 package io.github.itech_mm.apiro.ui.theme;
 
+import io.github.itech_mm.apiro.service.plugin.PluginFonts;
+import io.github.itech_mm.apiro.service.plugin.PluginLoader;
+import io.github.itech_mm.apiro.service.plugin.PluginPaths;
+import io.github.itech_mm.apiro.service.plugin.PluginScanResult;
+import io.github.itech_mm.apiro.service.theme.IconPackCatalog;
+import io.github.itech_mm.apiro.service.theme.IconPackDefinition;
 import io.github.itech_mm.apiro.service.theme.ThemeBase;
 import io.github.itech_mm.apiro.service.theme.ThemeCatalog;
 import io.github.itech_mm.apiro.service.theme.ThemeDefinition;
 import io.github.itech_mm.apiro.service.theme.ThemePreference;
 import io.github.itech_mm.apiro.service.theme.ThemeSheet;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -14,22 +25,36 @@ import javafx.scene.Scene;
 import javafx.stage.Window;
 
 public final class ThemeManager {
-
     private static final String TRACKED_KEY = "apiro.theme.tracked";
+    private static final ThemeManager INSTANCE = new ThemeManager(
+            ThemeCatalog.builtIn(), IconPackCatalog.builtIn(), PluginPaths.pluginsDirectory());
 
-    private static final ThemeManager INSTANCE = new ThemeManager(ThemeCatalog.builtIn());
-
-    private final ThemeCatalog catalog;
+    private final ThemeCatalog builtInCatalog;
+    private final IconPackCatalog builtInIconPacks;
+    private final Path pluginsDirectory;
+    private final Set<Path> loadedFonts = new HashSet<>();
     private final ReadOnlyObjectWrapper<ThemeDefinition> active = new ReadOnlyObjectWrapper<>();
+    private final ReadOnlyObjectWrapper<PluginScanResult> plugins = new ReadOnlyObjectWrapper<>();
+    private volatile ThemeCatalog catalog;
+    private volatile IconPackCatalog iconPackCatalog;
+    private volatile PluginScanResult scanResult;
     private volatile ThemeDefinition current;
+    private volatile String iconPackOverride;
     private volatile String stylesheet;
     private boolean attached;
 
-    private ThemeManager(ThemeCatalog catalog) {
-        this.catalog = catalog;
+    private ThemeManager(ThemeCatalog builtInCatalog, IconPackCatalog builtInIconPacks, Path pluginsDirectory) {
+        this.builtInCatalog = builtInCatalog;
+        this.builtInIconPacks = builtInIconPacks;
+        this.pluginsDirectory = pluginsDirectory;
+        this.scanResult = PluginLoader.load(pluginsDirectory, this::registerFont);
+        this.catalog = buildCatalog(builtInCatalog, scanResult);
+        this.iconPackCatalog = buildIconPackCatalog(builtInIconPacks, scanResult);
+        this.iconPackOverride = sanitizePackId(ThemePreference.loadIconPack(), iconPackCatalog);
         this.current = ThemePreference.load(catalog);
-        this.stylesheet = sheetFor(current);
+        this.stylesheet = sheetFor(current, iconPackOverride);
         this.active.set(current);
+        this.plugins.set(scanResult);
     }
 
     public static ThemeManager get() {
@@ -40,8 +65,21 @@ public final class ThemeManager {
         return catalog;
     }
 
+    public IconPackCatalog iconPacks() {
+        return iconPackCatalog;
+    }
+
     public ThemeDefinition active() {
         return current;
+    }
+
+    public String iconPackOverride() {
+        return iconPackOverride;
+    }
+
+    public IconPackDefinition activeIconPack() {
+        String id = !iconPackOverride.isEmpty() ? iconPackOverride : current.iconPack();
+        return iconPackCatalog.resolve(id);
     }
 
     public boolean dark() {
@@ -52,13 +90,66 @@ public final class ThemeManager {
         return active.getReadOnlyProperty();
     }
 
+    public Path pluginsDirectory() {
+        return pluginsDirectory;
+    }
+
+    public PluginScanResult plugins() {
+        return scanResult;
+    }
+
+    public ReadOnlyObjectProperty<PluginScanResult> pluginsProperty() {
+        return plugins.getReadOnlyProperty();
+    }
+
+    public synchronized void setIconPackOverride(String iconPackId) {
+        String nextOverride = sanitizePackId(iconPackId, iconPackCatalog);
+        if (nextOverride.equals(iconPackOverride)) {
+            return;
+        }
+        String previousSheet = stylesheet;
+        String nextSheet = sheetFor(current, nextOverride);
+        iconPackOverride = nextOverride;
+        stylesheet = nextSheet;
+        runOnFx(() -> {
+            if (!previousSheet.equals(nextSheet)) {
+                replace(previousSheet, nextSheet);
+            }
+        });
+    }
+
+    public synchronized PluginScanResult reloadPlugins() {
+        PluginScanResult reloaded = PluginLoader.load(pluginsDirectory, this::registerFont);
+        ThemeCatalog nextCatalog = buildCatalog(builtInCatalog, reloaded);
+        IconPackCatalog nextIconPacks = buildIconPackCatalog(builtInIconPacks, reloaded);
+        ThemeDefinition previousTheme = current;
+        ThemeDefinition resolved = nextCatalog.resolve(previousTheme.id(), previousTheme.base());
+        String nextOverride = sanitizePackId(iconPackOverride, nextIconPacks);
+        String previousSheet = stylesheet;
+        scanResult = reloaded;
+        catalog = nextCatalog;
+        iconPackCatalog = nextIconPacks;
+        iconPackOverride = nextOverride;
+        current = resolved;
+        String nextSheet = sheetFor(resolved, nextOverride);
+        stylesheet = nextSheet;
+        runOnFx(() -> {
+            if (!previousSheet.equals(nextSheet)) {
+                replace(previousSheet, nextSheet);
+            }
+            active.set(resolved);
+            plugins.set(reloaded);
+        });
+        return reloaded;
+    }
+
     public void activate(String id) {
         activate(catalog.resolve(id, current.base()));
     }
 
     public synchronized void activate(ThemeDefinition theme) {
         String previous = stylesheet;
-        String next = sheetFor(theme);
+        String next = sheetFor(theme, iconPackOverride);
         current = theme;
         stylesheet = next;
         runOnFx(() -> {
@@ -89,8 +180,44 @@ public final class ThemeManager {
         Window.getWindows().forEach(this::track);
     }
 
-    private String sheetFor(ThemeDefinition theme) {
-        return ThemeSheet.dataUri(ThemeSheet.css(theme, catalog.fallback(theme.base())));
+    private boolean registerFont(Path fontFile) {
+        if (loadedFonts.contains(fontFile)) {
+            return true;
+        }
+        boolean loaded = PluginFonts.load(fontFile);
+        if (loaded) {
+            loadedFonts.add(fontFile);
+        }
+        return loaded;
+    }
+
+    private static ThemeCatalog buildCatalog(ThemeCatalog builtIn, PluginScanResult scan) {
+        List<ThemeDefinition> merged = new ArrayList<>(builtIn.all());
+        merged.addAll(scan.themes());
+        return ThemeCatalog.of(merged);
+    }
+
+    private static IconPackCatalog buildIconPackCatalog(IconPackCatalog builtIn, PluginScanResult scan) {
+        List<IconPackDefinition> merged = new ArrayList<>(builtIn.all());
+        merged.addAll(scan.iconPacks());
+        return IconPackCatalog.of(merged);
+    }
+
+    private static String sanitizePackId(String iconPackId, IconPackCatalog packs) {
+        if (iconPackId == null || iconPackId.isBlank()) {
+            return "";
+        }
+        String trimmed = iconPackId.trim();
+        return packs.find(trimmed).isPresent() ? trimmed : "";
+    }
+
+    private String sheetFor(ThemeDefinition theme, String overridePackId) {
+        String targetPackId = overridePackId != null && !overridePackId.isEmpty()
+                ? overridePackId
+                : theme.iconPack();
+        IconPackDefinition iconPack = iconPackCatalog.resolve(targetPackId);
+        return ThemeSheet.dataUri(ThemeSheet.css(
+                theme, catalog.fallback(theme.base()), iconPack, iconPackCatalog.defaultPack()));
     }
 
     private void track(Window window) {

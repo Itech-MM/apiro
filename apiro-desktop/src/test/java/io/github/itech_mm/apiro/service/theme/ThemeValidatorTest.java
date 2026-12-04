@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 class ThemeValidatorTest {
-
     @Test
     void acceptsHexRgbAndTransparentColors() {
         assertTrue(ThemeValidator.validColor("#FFF"));
@@ -57,5 +56,16 @@ class ThemeValidatorTest {
         assertTrue(ThemeValidator.validEditorKey("token-keyword"));
         assertFalse(ThemeValidator.validEditorKey("-token"));
         assertFalse(ThemeValidator.validEditorKey("Token"));
+    }
+
+    @Test
+    void checksFontFamilyNames() {
+        assertTrue(ThemeValidator.validFontFamily("Fira Sans"));
+        assertTrue(ThemeValidator.validFontFamily("JetBrains Mono"));
+        assertFalse(ThemeValidator.validFontFamily(null));
+        assertFalse(ThemeValidator.validFontFamily("   "));
+        assertFalse(ThemeValidator.validFontFamily("Fira; -fx-base: #000"));
+        assertFalse(ThemeValidator.validFontFamily("Fira\"Sans"));
+        assertFalse(ThemeValidator.validFontFamily("Fira/*comment*/"));
     }
 }

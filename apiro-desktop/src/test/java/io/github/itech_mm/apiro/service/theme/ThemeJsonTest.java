@@ -10,15 +10,15 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class ThemeJsonTest {
-
     private static final String VALID = """
             {
               "id": "midnight",
               "name": "Midnight",
               "base": "dark",
-              "editorBase": "monokai",
               "ui": { "-fx-base": "#0B0F1A", "-fx-accent": "-fx-primary" },
-              "editor": { "background": "#0B0F1A", "token-keyword": "rgba(1, 2, 3, 0.5)" }
+              "editor": { "background": "#0B0F1A", "token-keyword": "rgba(1, 2, 3, 0.5)" },
+              "fonts": { "ui": "Fira Sans", "mono": "Fira Code" },
+              "iconPack": "rounded"
             }
             """;
 
@@ -34,6 +34,40 @@ class ThemeJsonTest {
         assertEquals("#0B0F1A", theme.ui().get("-fx-base"));
         assertEquals("-fx-primary", theme.ui().get("-fx-accent"));
         assertEquals("rgba(1, 2, 3, 0.5)", theme.editor().get("token-keyword"));
+        assertEquals("Fira Sans", theme.fonts().ui());
+        assertEquals("Fira Code", theme.fonts().mono());
+        assertEquals("rounded", theme.iconPack());
+    }
+
+    @Test
+    void acceptsMetadataFallbacksFromPluginManifest() {
+        String partial = """
+                {
+                  "ui": { "-fx-base": "#0B0F1A" }
+                }
+                """;
+        ThemeJson.Parsed parsed = ThemeJson.parse(partial, "midnight", "Midnight", ThemeBase.DARK, false);
+        assertTrue(parsed.warnings().isEmpty());
+        assertEquals("midnight", parsed.theme().id());
+        assertEquals("Midnight", parsed.theme().name());
+        assertEquals(ThemeBase.DARK, parsed.theme().base());
+        assertEquals("#0B0F1A", parsed.theme().ui().get("-fx-base"));
+    }
+
+    @Test
+    void warnsAndSkipsInvalidFonts() {
+        String json = """
+                {
+                  "id": "badfont",
+                  "name": "Bad Font",
+                  "base": "dark",
+                  "fonts": { "ui": "Bad;Font", "mono": "Fira Code", "extra": "Nope" }
+                }
+                """;
+        ThemeJson.Parsed parsed = ThemeJson.parse(json, false);
+        assertEquals("", parsed.theme().fonts().ui());
+        assertEquals("Fira Code", parsed.theme().fonts().mono());
+        assertEquals(2, parsed.warnings().size());
     }
 
     @Test

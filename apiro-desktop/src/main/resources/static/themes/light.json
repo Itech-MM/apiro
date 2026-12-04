@@ -14,7 +14,7 @@
     "-fx-control-pressed": "#EEEEF1",
     "-fx-control-disabled": "#F7F7F9",
     "-fx-row-hover": "#F5F5F7",
-    "-fx-selection-bg": "#EFF1F6",
+    "-fx-selection-bg": "#DCE7FD",
     "-fx-selection-text": "#18181B",
     "-fx-text-color": "#18181B",
     "-fx-border-base": "#E4E4EA",

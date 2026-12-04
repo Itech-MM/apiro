@@ -1,0 +1,24 @@
+{
+  "$schema": "../schemas/plugin.schema.json",
+  "id": "acme.midnight",
+  "name": "Midnight",
+  "version": "1.0.0",
+  "apiro": ">=1.0.0",
+  "contributes": {
+    "themes": [
+      {
+        "id": "midnight",
+        "name": "Midnight",
+        "base": "dark",
+        "file": "themes/midnight.json"
+      }
+    ],
+    "iconPacks": [
+      {
+        "id": "rounded",
+        "name": "Rounded",
+        "file": "icons/rounded.json"
+      }
+    ]
+  }
+}

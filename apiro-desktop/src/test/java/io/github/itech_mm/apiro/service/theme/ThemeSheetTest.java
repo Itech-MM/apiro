@@ -10,7 +10,6 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class ThemeSheetTest {
-
     private static ThemeDefinition theme(String id, ThemeBase base, Map<String, String> ui) {
         return new ThemeDefinition(id, id, base, null, ui, Map.of(), false);
     }
@@ -39,6 +38,30 @@ class ThemeSheetTest {
         assertTrue(css.contains("    -fx-primary: #FF0000;\n"));
         assertTrue(css.contains("    -fx-base: " + dark.ui().get("-fx-base") + ";\n"));
         assertEquals(dark.ui().size(), css.lines().count() - 2);
+    }
+
+    @Test
+    void emitsUiAndMonoFontRulesWhenProvided() {
+        ThemeDefinition base = theme("dark", ThemeBase.DARK, Map.of("-fx-base", "#1E1E2E"));
+        ThemeDefinition styled = new ThemeDefinition("styled", "Styled", ThemeBase.DARK, null,
+                Map.of(), Map.of(), new ThemeFonts("Fira Sans", "Fira Code"), false);
+        String css = ThemeSheet.css(styled, base);
+        assertTrue(css.contains("    -fx-font-family: \"Fira Sans\";\n"));
+        assertTrue(css.contains(".method-text,"));
+        assertTrue(css.contains(".step-log-details,"));
+        assertTrue(css.contains("-fx-font-family: \"Fira Code\";"));
+    }
+
+    @Test
+    void emitsIconShapesAndFallsBackToDefaultPackForMissingIcons() {
+        IconPackDefinition defaultPack = IconPackCatalog.builtIn().defaultPack();
+        IconPackDefinition partial = new IconPackDefinition("rounded", "Rounded",
+                Map.of("play", "M9 6v12l9-6z"), false);
+        ThemeDefinition base = theme("dark", ThemeBase.DARK, Map.of("-fx-base", "#1E1E2E"));
+        String css = ThemeSheet.css(base, base, partial, defaultPack);
+        assertTrue(css.contains(".icon-play {\n    -fx-shape: \"M9 6v12l9-6z\";\n}\n"));
+        assertTrue(css.contains(".icon-stop {\n    -fx-shape: \"" + defaultPack.icons().get("stop") + "\";\n}\n"));
+        assertTrue(css.contains(".check-box > .box > .mark {\n"));
     }
 
     @Test

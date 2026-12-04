@@ -113,6 +113,16 @@ public class AppSettings {
         setTheme(manager.catalog().fallback(manager.active().base().opposite()).id());
     }
 
+    public String iconPackId() {
+        return ThemeManager.get().iconPackOverride();
+    }
+
+    public void setIconPack(String iconPackId) {
+        String normalized = iconPackId == null ? "" : iconPackId.trim();
+        ThemePreference.saveIconPack(normalized);
+        ThemeManager.get().setIconPackOverride(normalized);
+    }
+
     public int connectTimeoutMillis() {
         return connectTimeoutMillis;
     }
@@ -204,7 +214,7 @@ public class AppSettings {
     public Values snapshot() {
         return new Values(theme().id(), connectTimeoutMillis, socketTimeoutMillis,
                 maxRecentProjects.get(), historyLimit, defaultProjectLocation,
-                sslVerification.get(), cookiesEnabled.get());
+                sslVerification.get(), cookiesEnabled.get(), iconPackId());
     }
 
     public void save(Values values) {
@@ -226,6 +236,7 @@ public class AppSettings {
         maxRecentProjects.set(nextRecent);
         setSslVerification(values.sslVerification());
         setCookiesEnabled(values.cookiesEnabled());
+        setIconPack(values.iconPackId());
         setTheme(values.themeId());
     }
 
