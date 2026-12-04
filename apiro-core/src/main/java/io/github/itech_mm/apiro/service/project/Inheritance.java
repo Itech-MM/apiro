@@ -27,6 +27,16 @@ public final class Inheritance {
     public record ComputedLayer(Scope scope, String ownerName, List<ComputedVariable> rows) {
     }
 
+    public record Origin(Scope scope, String ownerName) {
+    }
+
+    public record InheritedRow(Origin origin, ComputedVariable row, Origin overriddenBy) {
+
+        public boolean overridden() {
+            return overriddenBy != null;
+        }
+    }
+
     private Inheritance() {
     }
 
@@ -53,6 +63,57 @@ public final class Inheritance {
             });
         }
         return List.copyOf(layers);
+    }
+
+    public static List<InheritedRow> inheritedRows(Project project, String itemId, List<ComputedVariable> requestRows) {
+        List<ComputedLayer> outer = computedLayers(project, itemId).stream()
+                .filter(layer -> layer.scope() != Scope.REQUEST)
+                .toList();
+        Origin requestOrigin = new Origin(Scope.REQUEST, requestName(project, itemId));
+        List<InheritedRow> inherited = new ArrayList<>();
+        for (int index = 0; index < outer.size(); index++) {
+            ComputedLayer layer = outer.get(index);
+            Origin origin = new Origin(layer.scope(), layer.ownerName());
+            List<ComputedLayer> inner = outer.subList(index + 1, outer.size());
+            for (ComputedVariable row : layer.rows()) {
+                Origin overriddenBy = isActive(row) ? overrider(row.name(), inner, requestRows, requestOrigin) : null;
+                inherited.add(new InheritedRow(origin, row, overriddenBy));
+            }
+        }
+        return List.copyOf(inherited);
+    }
+
+    private static Origin overrider(String name, List<ComputedLayer> inner, List<ComputedVariable> requestRows,
+                                    Origin requestOrigin) {
+        if (requestRows != null && defines(requestRows, name)) {
+            return requestOrigin;
+        }
+        for (int index = inner.size() - 1; index >= 0; index--) {
+            ComputedLayer layer = inner.get(index);
+            if (defines(layer.rows(), name)) {
+                return new Origin(layer.scope(), layer.ownerName());
+            }
+        }
+        return null;
+    }
+
+    private static boolean defines(List<ComputedVariable> rows, String name) {
+        return rows.stream().anyMatch(row -> isActive(row) && row.name().equals(name));
+    }
+
+    private static boolean isActive(ComputedVariable row) {
+        return row.enabled() && !row.name().isEmpty();
+    }
+
+    private static String requestName(Project project, String itemId) {
+        if (itemId == null) {
+            return "";
+        }
+        return path(project.items(), itemId)
+                .map(chain -> chain.get(chain.size() - 1))
+                .filter(RequestItem.class::isInstance)
+                .map(item -> ((RequestItem) item).name())
+                .orElse("");
     }
 
     private static void addLayer(List<ComputedLayer> layers, Scope scope, String ownerName,

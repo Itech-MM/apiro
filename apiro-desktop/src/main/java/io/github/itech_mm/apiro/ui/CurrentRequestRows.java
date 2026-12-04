@@ -2,9 +2,11 @@ package io.github.itech_mm.apiro.ui;
 
 import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_mm.apiro.model.ComputedVariable;
+import io.github.itech_mm.apiro.service.project.Inheritance.InheritedRow;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -13,7 +15,8 @@ import javafx.beans.property.ReadOnlyObjectWrapper;
 public class CurrentRequestRows {
 
     public record Target(Object key, String requestName, List<ComputedVariable> rows,
-                         Consumer<List<ComputedVariable>> onChange, Supplier<Map<String, String>> preview) {
+                         Consumer<List<ComputedVariable>> onChange, Supplier<Map<String, String>> preview,
+                         Function<List<ComputedVariable>, List<InheritedRow>> inherited) {
     }
 
     private final ReadOnlyObjectWrapper<Target> target = new ReadOnlyObjectWrapper<>();

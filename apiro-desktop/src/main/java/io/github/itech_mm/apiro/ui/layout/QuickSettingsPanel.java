@@ -4,11 +4,13 @@ import io.github.itech_mm.apiro.model.ComputedVariable;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.project.Inheritance.InheritedRow;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.CurrentRequestRows;
 import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.ComputedVariablesView;
+import io.github.itech_mm.apiro.ui.component.InheritedRowsView;
 import java.util.List;
 import javafx.animation.PauseTransition;
 import javafx.collections.FXCollections;
@@ -67,6 +69,15 @@ public final class QuickSettingsPanel {
     private final Label requestTitle = new Label();
 
     private final Label requestHint = new Label("Open a request to set values generated before it is sent.");
+
+    private final InheritedRowsView inheritedRows = new InheritedRowsView();
+
+    private final Label inheritedTitle = new Label();
+
+    private final Label inheritedHint = new Label(
+            "Set in the project or a folder. Change them there. A row with the same name here replaces them.");
+
+    private final VBox inheritedPane = new VBox(8);
 
     private Object shownKey;
 
@@ -250,7 +261,13 @@ public final class QuickSettingsPanel {
         Label projectTitle = new Label("All requests in this project");
         projectTitle.getStyleClass().add("quick-section-title");
         VBox projectRowsPane = new VBox(8, projectTitle, projectRowsHint, projectRows.getRoot());
-        VBox requestRowsPane = new VBox(8, requestTitle, requestHint, computed.getRoot());
+        inheritedTitle.getStyleClass().add("quick-section-title");
+        inheritedHint.setWrapText(true);
+        inheritedHint.getStyleClass().add("quick-hint");
+        inheritedPane.getChildren().addAll(inheritedTitle, inheritedHint, inheritedRows.getRoot());
+        inheritedPane.setVisible(false);
+        inheritedPane.setManaged(false);
+        VBox requestRowsPane = new VBox(8, requestTitle, requestHint, computed.getRoot(), inheritedPane);
         projectRowsPane.visibleProperty().bind(projectScope.selectedProperty());
         projectRowsPane.managedProperty().bind(projectScope.selectedProperty());
         requestRowsPane.visibleProperty().bind(requestScope.selectedProperty());
@@ -319,6 +336,7 @@ public final class QuickSettingsPanel {
         computed.getRoot().setManaged(open);
         if (!open) {
             countRows();
+            showInherited();
             return;
         }
         requestTitle.setText(target.requestName());
@@ -327,6 +345,16 @@ public final class QuickSettingsPanel {
             computed.setItems(target.rows());
         }
         countRows();
+        showInherited();
+    }
+
+    private void showInherited() {
+        CurrentRequestRows.Target target = currentRows.targetProperty().get();
+        List<InheritedRow> found = target == null ? List.of() : target.inherited().apply(computed.getItems());
+        inheritedRows.setRows(found);
+        inheritedTitle.setText("INHERITED (" + found.size() + ")");
+        inheritedPane.setVisible(!found.isEmpty());
+        inheritedPane.setManaged(!found.isEmpty());
     }
 
     private void applyRows() {
@@ -334,6 +362,7 @@ public final class QuickSettingsPanel {
         if (target != null && target.key() == shownKey) {
             target.onChange().accept(computed.getItems());
             countRows();
+            showInherited();
         }
     }
 
@@ -413,6 +442,7 @@ public final class QuickSettingsPanel {
         if (!open) {
             projectRows.setItems(List.of());
             countRows();
+            showInherited();
             return;
         }
         syncing = true;
@@ -441,6 +471,7 @@ public final class QuickSettingsPanel {
             projectRows.setItems(project.computed());
         }
         countRows();
+        showInherited();
     }
 
     private static void show(QuickVariableList list, List<Variable> expected) {

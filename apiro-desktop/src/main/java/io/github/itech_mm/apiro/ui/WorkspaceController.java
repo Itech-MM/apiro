@@ -53,6 +53,7 @@ import io.github.itech_mm.apiro.service.http.RequestPreparer;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
+import io.github.itech_mm.apiro.service.project.Inheritance;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
 import io.github.itech_mm.apiro.service.scenario.CsvData;
 import io.github.itech_mm.apiro.service.scenario.RunStore;
@@ -567,7 +568,8 @@ public class WorkspaceController implements Routable {
 		showRowCount(state.draft.computed().size());
 		currentRows.show(new CurrentRequestRows.Target(state,
 				find(state).map(RequestItem::name).orElse(state.draft.name()), state.draft.computed(),
-				rows -> applyRows(state, rows), () -> previewRows(state)));
+				rows -> applyRows(state, rows), () -> previewRows(state),
+				rows -> Inheritance.inheritedRows(state.owner.project(), state.id, rows)));
 	}
 
 	private void showRowCount(int count) {

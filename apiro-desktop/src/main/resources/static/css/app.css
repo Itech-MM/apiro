@@ -2816,3 +2816,19 @@
 .computed-error {
     -fx-text-fill: -fx-danger;
 }
+
+.computed-dimmed {
+    -fx-opacity: 0.5;
+}
+
+.computed-origin {
+    -fx-font-size: 11px;
+}
+
+.computed-badge {
+    -fx-text-fill: -app-muted;
+    -fx-font-size: 11px;
+    -fx-border-color: -fx-grid-line;
+    -fx-border-radius: 8;
+    -fx-padding: 0 6 0 6;
+}
