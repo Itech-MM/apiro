@@ -136,6 +136,7 @@ public final class CapturesView {
         private final TextField expression = new TextField();
         private final VBox expressionField;
         private final ComboBox<Capture.Store> store = new ComboBox<>();
+        private final TextField lifetime = new TextField();
         private final VBox details;
         private final Label result = new Label();
         private final VBox root;
@@ -154,6 +155,8 @@ public final class CapturesView {
             store.setConverter(labels(CapturesView::storeLabel));
             store.setMaxWidth(Double.MAX_VALUE);
             store.setValue(item.store());
+            lifetime.setText(item.lifetime());
+            lifetime.setPromptText("3600 or $.expires_in (optional)");
 
             title.getStyleClass().add("computed-title");
             summary.getStyleClass().add("muted");
@@ -180,7 +183,8 @@ public final class CapturesView {
 
             expressionField = field(expressionLabel, expression);
             details = new VBox(8, field(new Label("Save as"), name), field(new Label("Read from"), source),
-                    expressionField, field(new Label("Keep in"), store));
+                    expressionField, field(new Label("Keep in"), store),
+                    field(new Label("Expires after (seconds)"), lifetime));
             details.getStyleClass().add("computed-details");
             result.setWrapText(true);
             root = new VBox(4, header, details, result);
@@ -200,6 +204,7 @@ public final class CapturesView {
             });
             expression.textProperty().addListener((observable, old, now) -> changed());
             store.valueProperty().addListener((observable, old, now) -> changed());
+            lifetime.textProperty().addListener((observable, old, now) -> changed());
             remove.setOnMouseClicked(MouseEvent::consume);
             remove.setOnAction(event -> {
                 rows.remove(this);
@@ -235,7 +240,8 @@ public final class CapturesView {
 
         private Capture value() {
             String used = source.getValue() == Extractor.Source.STATUS ? "" : expression.getText();
-            return new Capture(name.getText(), source.getValue(), used, store.getValue(), enabled.isSelected());
+            return new Capture(name.getText(), source.getValue(), used, store.getValue(), enabled.isSelected(),
+                    lifetime.getText());
         }
 
         private void showResult(Captures.Result found) {
@@ -245,7 +251,8 @@ public final class CapturesView {
             } else if (found.success()) {
                 result.getStyleClass().add("muted");
                 String value = found.value();
-                result.setText("= " + (value.length() > 500 ? value.substring(0, 500) + "…" : value));
+                String text = "= " + (value.length() > 500 ? value.substring(0, 500) + "…" : value);
+                result.setText(found.error().isEmpty() ? text : text + "\n" + found.error());
             } else {
                 result.getStyleClass().add("computed-error");
                 result.setText(found.error());

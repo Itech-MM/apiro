@@ -23,7 +23,7 @@ public final class SecretSplitter {
 
     public static Split split(Project project, LocalState state) {
     	LocalState next = new LocalState(state.activeEnvironmentId(), null, keptRuns(project, state),
-    	        keptDrafts(project, state), keptScenarioDrafts(project, state), keptCaptured(project, state));
+    	        keptDrafts(project, state), keptScenarioDrafts(project, state), keptCaptured(project, state), state.capturedExpiry());
         List<Environment> environments = new ArrayList<>();
         for (Environment environment : project.environments()) {
             List<Variable> variables = new ArrayList<>();

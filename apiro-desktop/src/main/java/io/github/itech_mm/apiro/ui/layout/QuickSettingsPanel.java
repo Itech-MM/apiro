@@ -14,6 +14,7 @@ import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.CapturesView;
 import io.github.itech_mm.apiro.ui.component.ComputedVariablesView;
 import io.github.itech_mm.apiro.ui.component.InheritedRowsView;
+import java.time.Instant;
 import java.util.List;
 import javafx.animation.PauseTransition;
 import javafx.beans.value.ChangeListener;
@@ -572,7 +573,8 @@ public final class QuickSettingsPanel {
     private static Node capturedRow(CapturedValues.Entry entry) {
         Label name = new Label(entry.name());
         name.getStyleClass().add("computed-title");
-        Label store = new Label(entry.store() == Capture.Store.SESSION ? "session" : "environment");
+        String kept = entry.store() == Capture.Store.SESSION ? "session" : "environment";
+        Label store = new Label(entry.expired(Instant.now()) ? kept + ", expired" : kept);
         store.getStyleClass().add("computed-badge");
         store.setMinWidth(Region.USE_PREF_SIZE);
         Region spacer = new Region();

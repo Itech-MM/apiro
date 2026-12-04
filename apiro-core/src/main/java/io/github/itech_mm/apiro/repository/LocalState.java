@@ -8,7 +8,8 @@ import java.util.Map;
 
 public record LocalState(String activeEnvironmentId, Map<String, Map<String, String>> secrets,
                          Map<String, LastRun> lastRuns, Map<String, RequestItem> drafts,
-                         Map<String, ScenarioItem> scenarioDrafts, Map<String, Map<String, String>> captured) {
+                         Map<String, ScenarioItem> scenarioDrafts, Map<String, Map<String, String>> captured,
+                         Map<String, Map<String, Long>> capturedExpiry) {
 
     public LocalState {
         activeEnvironmentId = activeEnvironmentId == null ? "" : activeEnvironmentId;
@@ -56,12 +57,35 @@ public record LocalState(String activeEnvironmentId, Map<String, Map<String, Str
             });
         }
         captured = Collections.unmodifiableMap(keptCaptured);
+        Map<String, Map<String, Long>> keptExpiry = new LinkedHashMap<>();
+        if (capturedExpiry != null) {
+            capturedExpiry.forEach((environmentId, times) -> {
+                Map<String, Long> known = new LinkedHashMap<>();
+                if (environmentId != null && times != null) {
+                    times.forEach((name, time) -> {
+                        if (time != null && keptCaptured.getOrDefault(environmentId, Map.of()).containsKey(name)) {
+                            known.put(name, time);
+                        }
+                    });
+                }
+                if (!known.isEmpty()) {
+                    keptExpiry.put(environmentId, Collections.unmodifiableMap(known));
+                }
+            });
+        }
+        capturedExpiry = Collections.unmodifiableMap(keptExpiry);
+    }
+
+    public LocalState(String activeEnvironmentId, Map<String, Map<String, String>> secrets,
+                      Map<String, LastRun> lastRuns, Map<String, RequestItem> drafts,
+                      Map<String, ScenarioItem> scenarioDrafts, Map<String, Map<String, String>> captured) {
+        this(activeEnvironmentId, secrets, lastRuns, drafts, scenarioDrafts, captured, null);
     }
 
     public LocalState(String activeEnvironmentId, Map<String, Map<String, String>> secrets,
                       Map<String, LastRun> lastRuns, Map<String, RequestItem> drafts,
                       Map<String, ScenarioItem> scenarioDrafts) {
-        this(activeEnvironmentId, secrets, lastRuns, drafts, scenarioDrafts, null);
+        this(activeEnvironmentId, secrets, lastRuns, drafts, scenarioDrafts, null, null);
     }
 
     public static LocalState empty() {
@@ -102,7 +126,23 @@ public record LocalState(String activeEnvironmentId, Map<String, Map<String, Str
     }
 
     public LocalState withCaptured(Map<String, Map<String, String>> next) {
-        return new LocalState(activeEnvironmentId, secrets, lastRuns, drafts, scenarioDrafts, next);
+        return new LocalState(activeEnvironmentId, secrets, lastRuns, drafts, scenarioDrafts, next, capturedExpiry);
+    }
+
+    public Long capturedExpiry(String environmentId, String name) {
+        return capturedExpiry.getOrDefault(environmentId, Map.of()).get(name);
+    }
+
+    public LocalState withCapturedExpiry(String environmentId, String name, Long expiresAt) {
+        Map<String, Map<String, Long>> next = new LinkedHashMap<>(capturedExpiry);
+        Map<String, Long> times = new LinkedHashMap<>(next.getOrDefault(environmentId, Map.of()));
+        if (expiresAt == null) {
+            times.remove(name);
+        } else {
+            times.put(name, expiresAt);
+        }
+        next.put(environmentId, times);
+        return new LocalState(activeEnvironmentId, secrets, lastRuns, drafts, scenarioDrafts, captured, next);
     }
 
     public String secret(String environmentId, String key) {
@@ -114,7 +154,7 @@ public record LocalState(String activeEnvironmentId, Map<String, Map<String, Str
     }
 
     public LocalState withActiveEnvironment(String environmentId) {
-        return new LocalState(environmentId, secrets, lastRuns, drafts, scenarioDrafts, captured);
+        return new LocalState(environmentId, secrets, lastRuns, drafts, scenarioDrafts, captured, capturedExpiry);
     }
 
     public LocalState withSecret(String environmentId, String key, String value) {
@@ -122,20 +162,20 @@ public record LocalState(String activeEnvironmentId, Map<String, Map<String, Str
         Map<String, String> values = new LinkedHashMap<>(next.getOrDefault(environmentId, Map.of()));
         values.put(key, value);
         next.put(environmentId, values);
-        return new LocalState(activeEnvironmentId, next, lastRuns, drafts, scenarioDrafts, captured);
+        return new LocalState(activeEnvironmentId, next, lastRuns, drafts, scenarioDrafts, captured, capturedExpiry);
     }
 
     public LocalState withLastRun(String requestId, LastRun run) {
         Map<String, LastRun> next = new LinkedHashMap<>(lastRuns);
         next.put(requestId, run);
-        return new LocalState(activeEnvironmentId, secrets, next, drafts, scenarioDrafts, captured);
+        return new LocalState(activeEnvironmentId, secrets, next, drafts, scenarioDrafts, captured, capturedExpiry);
     }
 
     public LocalState withDrafts(Map<String, RequestItem> next) {
-        return new LocalState(activeEnvironmentId, secrets, lastRuns, next, scenarioDrafts, captured);
+        return new LocalState(activeEnvironmentId, secrets, lastRuns, next, scenarioDrafts, captured, capturedExpiry);
     }
 
     public LocalState withScenarioDrafts(Map<String, ScenarioItem> next) {
-        return new LocalState(activeEnvironmentId, secrets, lastRuns, drafts, next, captured);
+        return new LocalState(activeEnvironmentId, secrets, lastRuns, drafts, next, captured, capturedExpiry);
     }
 }
