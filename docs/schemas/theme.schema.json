@@ -1,0 +1,596 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://apiro.dev/schemas/theme.schema.json",
+  "title": "Apiro Theme Definition",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "base": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark"
+      ]
+    },
+    "editorBase": {
+      "type": "string",
+      "description": "Stock syntax theme id (defaults to light-plus or monokai based on base)."
+    },
+    "iconPack": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+      "description": "Optional default icon pack id applied when using this theme."
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ui": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mono": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "properties": {
+        "-fx-base": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-background": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-surface": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-input-bg": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-control-bg": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-control-inner-background": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-control-hover": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-control-pressed": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-control-disabled": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-row-hover": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-selection-bg": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-selection-text": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-text-color": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-border-base": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-grid-line": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-disabled": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-primary": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-primary-dark": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-on-primary": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-secondary": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-secondary-dark": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-success": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-danger": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-danger-dark": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-warning": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-info": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-accent": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-focus-color": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-fx-faint-focus-color": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-chrome": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-rail-active": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-layer": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-muted": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-icon": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-success-tint": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-success-tint-hover": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-check-border": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-gutter": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-gutter-border": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-tree-selected": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-get-tint": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-post-tint": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-put-tint": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-patch-tint": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-delete-tint": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-other-tint": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-get": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-post": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-put": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-patch": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-delete": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-method-other": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-text-secondary": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-kbd-bg": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-accent-wash": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-accent-wash-strong": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-tooltip-bg": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-tooltip-text": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-scrim": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-var-ref": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-accent-other": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-accent-get": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-accent-post": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-accent-put": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-accent-patch": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-accent-delete": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-accent-info": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-head-text": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-head-text-soft": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-head-chip": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-shadow": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-select-glow": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-pill-bg": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-pill-running": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-pill-passed": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-dg-pill-failed": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+      }
+    },
+    "editor": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "background-inset": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "foreground": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "caret": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "line-number": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "line-number-active": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-variable": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-string": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-number": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-constant": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-keyword": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-punctuation": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-operator": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-comment": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "selection": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "current-line": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "scroll-thumb": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "scroll-thumb-hover": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-keyword-control": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-string-escape": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-type": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-function": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-regexp": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-tag": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-attribute": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "token-invalid": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "bracket-match": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "bracket-match-border": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-panel-background": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-panel-border": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-foreground": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-hint": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-field-background": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-field-border": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-field-border-focused": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-hover": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-active": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-error": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-match": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-match-current": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "find-match-current-border": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "fold-header": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "fold-marker": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "fold-marker-text": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "diag-error": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "diag-warning": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "diag-info": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "diag-tooltip-background": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "diag-tooltip-foreground": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "diag-tooltip-border": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "completion-background": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "completion-foreground": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "completion-border": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "completion-selected-background": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "completion-selected-foreground": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        },
+        "completion-kind": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent)$"
+      }
+    }
+  }
+}

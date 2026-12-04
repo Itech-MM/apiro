@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://apiro.dev/schemas/icon-pack.schema.json",
+  "title": "Apiro Icon Pack Definition",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "icons": {
+      "type": "object",
+      "properties": {
+        "play": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "stop": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "plus": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "minus": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "search": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "folder": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "folder-plus": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "edit": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "copy": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "trash": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "save": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "wrap": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "history": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "globe": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "settings": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "contrast": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "chevron-right": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "chevron-down": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "close": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "tune": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "check": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

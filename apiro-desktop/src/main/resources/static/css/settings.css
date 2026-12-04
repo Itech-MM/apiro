@@ -256,3 +256,140 @@
 .history-url {
     -fx-font-size: 11px;
 }
+
+/* ---- Plugins page ---- */
+.plugin-toolbar {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 6 10 6 12;
+}
+.plugin-path {
+    -fx-font-size: 12px;
+    -fx-text-fill: -app-muted;
+}
+.plugin-empty {
+    -fx-text-fill: -app-muted;
+    -fx-padding: 8 2 8 2;
+}
+.plugin-card {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12 10 12;
+}
+.plugin-card-title {
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+.plugin-card-meta {
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+}
+.plugin-status {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+}
+.plugin-status-loaded {
+    -fx-text-fill: -fx-success;
+}
+.plugin-status-warning {
+    -fx-text-fill: -fx-warning;
+}
+.plugin-status-error {
+    -fx-text-fill: -fx-danger;
+}
+.plugin-status-disabled {
+    -fx-text-fill: -app-muted;
+}
+.plugin-card-disabled {
+    -fx-opacity: 0.78;
+}
+.plugin-tabs {
+    -fx-border-color: transparent transparent -fx-border-base transparent;
+    -fx-border-width: 0 0 1 0;
+}
+.toggle-button.plugin-tab,
+.toggle-button.plugin-tab:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+    -fx-padding: 6 12 8 12;
+    -fx-font-size: 12px;
+    -fx-text-fill: -app-muted;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 2 0;
+    -fx-cursor: hand;
+}
+.toggle-button.plugin-tab:hover {
+    -fx-text-fill: -fx-text-color;
+}
+.toggle-button.plugin-tab:selected,
+.toggle-button.plugin-tab:selected:focused {
+    -fx-text-fill: -fx-text-color;
+    -fx-font-weight: bold;
+    -fx-border-color: transparent transparent -fx-primary transparent;
+}
+.plugin-search-bar {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 4 8 4 10;
+}
+.text-field.plugin-search-field,
+.text-field.plugin-search-field:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-padding: 2 4 2 4;
+    -fx-text-fill: -fx-text-color;
+}
+.button.plugin-search-clear,
+.button.plugin-search-clear:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-padding: 2;
+    -fx-cursor: hand;
+}
+.button.plugin-action-button,
+.button.plugin-action-button:focused {
+    -fx-font-size: 11px;
+    -fx-padding: 3 10 3 10;
+}
+.button.plugin-danger-button,
+.button.plugin-danger-button:focused {
+    -fx-background-color: -fx-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4;
+    -fx-border-color: -fx-danger;
+    -fx-border-radius: 4;
+    -fx-text-fill: -fx-danger;
+    -fx-cursor: hand;
+}
+.button.plugin-danger-button:hover {
+    -fx-background-color: -fx-danger;
+    -fx-text-fill: #FFFFFF;
+}
+.button.plugin-danger-button:pressed {
+    -fx-background-color: -fx-danger-dark;
+    -fx-text-fill: #FFFFFF;
+}
+.plugin-warning {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-warning;
+}
+.plugin-install-box {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12 10 12;
+}
+.plugin-install-status {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-success;
+}

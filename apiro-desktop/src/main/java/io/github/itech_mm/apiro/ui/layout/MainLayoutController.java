@@ -21,7 +21,6 @@ import io.github.itech_mm.apiro.ui.AppCommands.Command;
 import io.github.itech_mm.apiro.ui.AppCommands;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.EditorCursor;
-import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.RunCommand;
 import io.github.itech_mm.apiro.ui.Navigation;
 import io.github.itech_mm.apiro.ui.Pages;
@@ -126,8 +125,6 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@FXML
 	private Button settingsButton;
 
-	@FXML
-	private Button themeButton;
 
 	@FXML
 	private Button requestsRailButton;
@@ -256,9 +253,6 @@ public class MainLayoutController extends LayoutController implements Routable {
 		stopButton.setTooltip(new Tooltip("Stop"));
 		searchButton.setTooltip(new Tooltip("Find (Ctrl+K)"));
 		settingsButton.setTooltip(new Tooltip("Settings"));
-		EditorStyle.darkProperty().set(appSettings.isDarkTheme());
-		subscriptions.on(EditorStyle.darkProperty(), (obs, oldValue, newValue) -> updateThemeButton());
-		updateThemeButton();
 		requestsRailButton.setTooltip(new Tooltip("Requests"));
 		historyRailButton.setTooltip(new Tooltip("History"));
 		environmentsRailButton.setTooltip(new Tooltip("Environments"));
@@ -746,16 +740,6 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@FXML
 	private void onSettings() {
 		AppSettingsDialog.open(rootPane.getScene().getWindow(), appSettings, router, status);
-	}
-
-	@FXML
-	private void onToggleTheme() {
-		appSettings.setDarkTheme(!appSettings.isDarkTheme());
-		router.refreshTheme();
-	}
-
-	private void updateThemeButton() {
-		themeButton.setTooltip(new Tooltip(appSettings.isDarkTheme() ? "Switch to light mode" : "Switch to dark mode"));
 	}
 
 	@FXML

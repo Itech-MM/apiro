@@ -14,9 +14,9 @@ class AppSettingsValidatorTest {
 
     @Test
     void acceptsValidValues(@TempDir Path temp) {
-        Result result = AppSettingsValidator.validateAll(true, "5000", "15000", "12", "500", temp.toString(), false, false);
+        Result result = AppSettingsValidator.validateAll("dark", "5000", "15000", "12", "500", temp.toString(), false, false, "rounded");
         assertTrue(result.valid());
-        assertTrue(result.values().darkTheme());
+        assertEquals("dark", result.values().themeId());
         assertEquals(5000, result.values().connectTimeoutMillis());
         assertEquals(15000, result.values().socketTimeoutMillis());
         assertEquals(12, result.values().maxRecentProjects());
@@ -24,11 +24,12 @@ class AppSettingsValidatorTest {
         assertEquals(temp.toString(), result.values().defaultProjectLocation());
         assertFalse(result.values().sslVerification());
         assertFalse(result.values().cookiesEnabled());
+        assertEquals("rounded", result.values().iconPackId());
     }
 
     @Test
     void allowsBlankDefaultProjectLocation() {
-        Result result = AppSettingsValidator.validateAll(false, "10000", "30000", "10", "200", "   ");
+        Result result = AppSettingsValidator.validateAll("light", "10000", "30000", "10", "200", "   ");
         assertTrue(result.valid());
         assertEquals("", result.values().defaultProjectLocation());
         assertTrue(result.values().sslVerification());
@@ -37,13 +38,13 @@ class AppSettingsValidatorTest {
 
     @Test
     void rejectsNegativeAndOutOfRangeValues(@TempDir Path temp) throws Exception {
-        assertFalse(AppSettingsValidator.validateAll(false, "-1", "30000", "10", "200", "").valid());
-        assertFalse(AppSettingsValidator.validateAll(false, "10000", "abc", "10", "200", "").valid());
-        assertFalse(AppSettingsValidator.validateAll(false, "10000", "30000", "0", "200", "").valid());
-        assertFalse(AppSettingsValidator.validateAll(false, "10000", "30000", "10", "0", "").valid());
+        assertFalse(AppSettingsValidator.validateAll("light", "-1", "30000", "10", "200", "").valid());
+        assertFalse(AppSettingsValidator.validateAll("light", "10000", "abc", "10", "200", "").valid());
+        assertFalse(AppSettingsValidator.validateAll("light", "10000", "30000", "0", "200", "").valid());
+        assertFalse(AppSettingsValidator.validateAll("light", "10000", "30000", "10", "0", "").valid());
         Path file = Files.createFile(temp.resolve("not-a-dir.txt"));
-        assertFalse(AppSettingsValidator.validateAll(false, "10000", "30000", "10", "200", file.toString()).valid());
-        assertFalse(AppSettingsValidator.validateAll(false, "10000", "30000", "10", "200",
+        assertFalse(AppSettingsValidator.validateAll("light", "10000", "30000", "10", "200", file.toString()).valid());
+        assertFalse(AppSettingsValidator.validateAll("light", "10000", "30000", "10", "200",
                 temp.resolve("missing").toString()).valid());
     }
 }

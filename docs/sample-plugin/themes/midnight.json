@@ -1,0 +1,32 @@
+{
+  "$schema": "../../schemas/theme.schema.json",
+  "ui": {
+    "-fx-base": "#0B0F1A",
+    "-fx-background": "#0B0F1A",
+    "-fx-surface": "#111827",
+    "-fx-input-bg": "#111827",
+    "-fx-control-bg": "#182135",
+    "-fx-control-inner-background": "#111827",
+    "-fx-control-hover": "#1F2A44",
+    "-fx-control-pressed": "#2A395B",
+    "-fx-text-color": "#E5ECFF",
+    "-fx-border-base": "#23304D",
+    "-fx-primary": "#7C5CFF",
+    "-fx-primary-dark": "#6544EC",
+    "-fx-on-primary": "#FFFFFF",
+    "-app-chrome": "#080C15",
+    "-app-layer": "#0E1422",
+    "-app-tree-selected": "#241E4A",
+    "-method-get": "#34D399"
+  },
+  "editor": {
+    "background": "#0B0F1A",
+    "background-inset": "#080C15",
+    "foreground": "#E5ECFF",
+    "token-keyword": "#C4B5FD",
+    "token-string": "#34D399",
+    "token-number": "#FBBF24",
+    "token-variable": "#7DD3FC"
+  },
+  "iconPack": "rounded"
+}

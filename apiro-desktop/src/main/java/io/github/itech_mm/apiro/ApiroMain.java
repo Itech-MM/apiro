@@ -14,6 +14,7 @@ import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.WorkspaceController;
 import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsController;
 import io.github.itech_mm.apiro.ui.page.history.HistoryController;
+import io.github.itech_mm.apiro.ui.theme.ThemeManager;
 import javafx.scene.image.Image;
 import javafx.stage.Stage;
 
@@ -40,6 +41,7 @@ public class ApiroMain extends ITechJavaFxApplication {
     @Override
     public void start(Stage primaryStage) throws Exception {
         MonoFont.load();
+        ThemeManager.get().attach();
         primaryStage.setTitle(appName);
         primaryStage.setMinWidth(900);
         primaryStage.setMinHeight(600);
