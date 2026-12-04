@@ -7,11 +7,12 @@ import java.util.List;
 
 public record PluginRecord(Path folder, PluginManifest manifest, List<ThemeDefinition> themes,
                            List<Path> fonts, List<IconPackDefinition> iconPacks,
-                           List<String> warnings, String error) {
+                           List<String> warnings, String error, boolean disabled) {
     public enum Status {
         LOADED,
         WARNING,
-        ERROR
+        ERROR,
+        DISABLED
     }
 
     public PluginRecord {
@@ -24,15 +25,24 @@ public record PluginRecord(Path folder, PluginManifest manifest, List<ThemeDefin
 
     public PluginRecord(Path folder, PluginManifest manifest, List<ThemeDefinition> themes,
                         List<String> warnings, String error) {
-        this(folder, manifest, themes, List.of(), List.of(), warnings, error);
+        this(folder, manifest, themes, List.of(), List.of(), warnings, error, false);
     }
 
     public PluginRecord(Path folder, PluginManifest manifest, List<ThemeDefinition> themes,
                         List<Path> fonts, List<String> warnings, String error) {
-        this(folder, manifest, themes, fonts, List.of(), warnings, error);
+        this(folder, manifest, themes, fonts, List.of(), warnings, error, false);
+    }
+
+    public PluginRecord(Path folder, PluginManifest manifest, List<ThemeDefinition> themes,
+                        List<Path> fonts, List<IconPackDefinition> iconPacks,
+                        List<String> warnings, String error) {
+        this(folder, manifest, themes, fonts, iconPacks, warnings, error, false);
     }
 
     public Status status() {
+        if (disabled) {
+            return Status.DISABLED;
+        }
         if (!error.isEmpty()) {
             return Status.ERROR;
         }
@@ -40,7 +50,7 @@ public record PluginRecord(Path folder, PluginManifest manifest, List<ThemeDefin
     }
 
     public boolean loaded() {
-        return error.isEmpty();
+        return !disabled && error.isEmpty();
     }
 
     public String displayName() {

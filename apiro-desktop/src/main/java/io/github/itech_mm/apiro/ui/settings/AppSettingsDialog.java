@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.ui.settings;
 
 import io.github.itech_framework.java_fx.router.Router;
+import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_mm.apiro.service.plugin.PluginException;
 import io.github.itech_mm.apiro.service.plugin.PluginInstaller;
 import io.github.itech_mm.apiro.service.plugin.PluginInstaller.InstallResult;
@@ -38,12 +39,14 @@ import javafx.scene.control.ProgressIndicator;
 import javafx.scene.control.RadioButton;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
@@ -417,9 +420,16 @@ public final class AppSettingsDialog {
     }
 
     private static final class PluginsPage {
+        private static final String DANGER_BUTTON = "alert-danger-button";
+        private static final String CLOSE_BUTTON = "dialog-close-button";
+
         private final Window owner;
         private final Router router;
         private final AppStatus status;
+        private final ToggleButton installedTab = new ToggleButton("Installed");
+        private final ToggleButton uploadTab = new ToggleButton("Upload");
+        private final TextField searchField = new TextField();
+        private final Button clearSearch = new Button();
         private final RadioButton directDownload = new RadioButton("Direct download");
         private final RadioButton chooseFile = new RadioButton("Choose file (upload)");
         private final TextField urlField = new TextField();
@@ -436,13 +446,32 @@ public final class AppSettingsDialog {
         private final Button reload = new Button("Reload");
         private final VBox list = new VBox(10);
         private final Label folderError = errorLabel();
+        private final StackPane tabContent = new StackPane();
+        private final VBox installedView;
+        private final VBox uploadView;
         private final VBox root;
+        private PluginScanResult currentScan;
+        private boolean busy;
 
         private PluginsPage(Window owner, Router router, AppStatus status) {
             this.owner = owner;
             this.router = router;
             this.status = status;
             PluginScanResult initial = ThemeManager.get().plugins();
+            this.currentScan = initial;
+
+            ToggleGroup subPages = new ToggleGroup();
+            installedTab.setToggleGroup(subPages);
+            uploadTab.setToggleGroup(subPages);
+            installedTab.getStyleClass().add("plugin-tab");
+            uploadTab.getStyleClass().add("plugin-tab");
+            installedTab.setSelected(true);
+            installedTab.setOnAction(event -> installedTab.setSelected(true));
+            uploadTab.setOnAction(event -> uploadTab.setSelected(true));
+            HBox tabs = new HBox(4, installedTab, uploadTab);
+            tabs.getStyleClass().add("plugin-tabs");
+            tabs.setAlignment(Pos.CENTER_LEFT);
+
             Label pathLabel = new Label(initial.directory() == null ? "" : initial.directory().toString());
             pathLabel.getStyleClass().add("plugin-path");
             pathLabel.setMaxWidth(Double.MAX_VALUE);
@@ -457,6 +486,48 @@ public final class AppSettingsDialog {
             HBox toolbar = new HBox(8, pathLabel, openFolder, reload);
             toolbar.getStyleClass().add("plugin-toolbar");
             toolbar.setAlignment(Pos.CENTER_LEFT);
+
+            Region searchIcon = new Region();
+            searchIcon.getStyleClass().addAll("icon", "icon-muted", "icon-search");
+            searchField.setPromptText("Search installed plugins by name or ID...");
+            searchField.getStyleClass().add("plugin-search-field");
+            HBox.setHgrow(searchField, Priority.ALWAYS);
+
+            clearSearch.getStyleClass().addAll("icon-button", "icon-button-sm", "plugin-search-clear");
+            Region clearIcon = new Region();
+            clearIcon.getStyleClass().addAll("icon", "icon-sm", "icon-close");
+            clearSearch.setGraphic(clearIcon);
+            clearSearch.setFocusTraversable(false);
+            clearSearch.setVisible(false);
+            clearSearch.setManaged(false);
+            clearSearch.setOnAction(event -> {
+                searchField.clear();
+                searchField.requestFocus();
+            });
+            searchField.textProperty().addListener((obs, old, text) -> {
+                boolean hasText = text != null && !text.isEmpty();
+                clearSearch.setVisible(hasText);
+                clearSearch.setManaged(hasText);
+                render(currentScan);
+            });
+
+            HBox searchBar = new HBox(8, searchIcon, searchField, clearSearch);
+            searchBar.getStyleClass().add("plugin-search-bar");
+            searchBar.setAlignment(Pos.CENTER_LEFT);
+
+            ScrollPane scroll = new ScrollPane(list);
+            scroll.getStyleClass().add("settings-scroll");
+            scroll.setFitToWidth(true);
+            VBox.setVgrow(scroll, Priority.ALWAYS);
+
+            updateError(folderError, () -> "");
+            installedView = new VBox(10,
+                    hint("Browse, search, disable, enable, or uninstall plugins from the plugins directory."),
+                    toolbar,
+                    searchBar,
+                    folderError,
+                    scroll);
+            VBox.setVgrow(installedView, Priority.ALWAYS);
 
             ToggleGroup installMode = new ToggleGroup();
             directDownload.setToggleGroup(installMode);
@@ -503,18 +574,22 @@ public final class AppSettingsDialog {
             installMode.selectedToggleProperty().addListener((obs, old, selected) -> syncInstallMode());
             syncInstallMode();
 
-            ScrollPane scroll = new ScrollPane(list);
-            scroll.getStyleClass().add("settings-scroll");
-            scroll.setFitToWidth(true);
-            VBox.setVgrow(scroll, Priority.ALWAYS);
+            uploadView = new VBox(12,
+                    hint("Install a plugin from a .zip URL or upload a local .zip archive."),
+                    installBox);
 
-            root = new VBox(12,
-                    hint("Install a plugin from a .zip URL or local file, or manage folders inside the plugins directory."),
-                    toolbar,
-                    installBox,
-                    folderError,
-                    scroll);
-            updateError(folderError, () -> "");
+            subPages.selectedToggleProperty().addListener((obs, old, selected) -> {
+                if (selected == uploadTab) {
+                    tabContent.getChildren().setAll(uploadView);
+                } else {
+                    tabContent.getChildren().setAll(installedView);
+                }
+            });
+            tabContent.setAlignment(Pos.TOP_LEFT);
+            tabContent.getChildren().setAll(installedView);
+            VBox.setVgrow(tabContent, Priority.ALWAYS);
+
+            root = new VBox(12, tabs, tabContent);
             render(initial);
         }
 
@@ -628,6 +703,7 @@ public final class AppSettingsDialog {
         }
 
         private void setBusy(boolean busy, String statusText) {
+            this.busy = busy;
             directDownload.setDisable(busy);
             chooseFile.setDisable(busy);
             urlField.setDisable(busy);
@@ -637,6 +713,9 @@ public final class AppSettingsDialog {
             uploadButton.setDisable(busy);
             openFolder.setDisable(busy);
             reload.setDisable(busy);
+            searchField.setDisable(busy);
+            clearSearch.setDisable(busy);
+            list.setDisable(busy);
             spinner.setVisible(busy);
             spinner.setManaged(busy);
             setInstallStatus(statusText);
@@ -651,9 +730,11 @@ public final class AppSettingsDialog {
 
         private void reloadPlugins(boolean notify) {
             String previousThemeId = ThemeManager.get().active().id();
+            String previousIconPackId = ThemeManager.get().activeIconPack().id();
             PluginScanResult result = ThemeManager.get().reloadPlugins();
             render(result);
-            if (router != null && !previousThemeId.equals(ThemeManager.get().active().id())) {
+            if (router != null && (!previousThemeId.equals(ThemeManager.get().active().id())
+                    || !previousIconPackId.equals(ThemeManager.get().activeIconPack().id()))) {
                 router.refreshTheme();
             }
             if (notify && status != null) {
@@ -683,18 +764,103 @@ public final class AppSettingsDialog {
             opener.start();
         }
 
+        private void togglePlugin(PluginRecord plugin) {
+            if (busy) {
+                return;
+            }
+            boolean enable = plugin.disabled();
+            updateError(folderError, () -> "");
+            try {
+                PluginInstaller.setEnabled(plugin.folder(), ThemeManager.get().pluginsDirectory(), enable);
+                reloadPlugins(false);
+                if (status != null) {
+                    status.show((enable ? "Enabled plugin " : "Disabled plugin ") + plugin.displayName());
+                }
+            } catch (PluginException error) {
+                updateError(folderError, error::getMessage);
+            }
+        }
+
+        private void confirmUninstall(PluginRecord plugin) {
+            if (busy) {
+                return;
+            }
+            String pluginId = plugin.manifest() == null ? "" : " (" + plugin.manifest().id() + ")";
+            String folderPath = plugin.folder() == null ? "" : "\n\n" + plugin.folder();
+            String message = "Permanently uninstall \"" + plugin.displayName() + "\"" + pluginId + "?\n\n"
+                    + "This deletes the plugin folder from disk and cannot be undone." + folderPath;
+            AlertDialog.builder()
+                    .level(AlertDialog.Level.WARNING)
+                    .title("Uninstall plugin")
+                    .message(message)
+                    .addOwner(dialogOwner())
+                    .stylesheets(AppSettingsDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm())
+                    .addButton("Uninstall", DANGER_BUTTON, () -> uninstallPlugin(plugin))
+                    .addButton("Cancel", CLOSE_BUTTON, null)
+                    .build()
+                    .showAsync();
+        }
+
+        private void uninstallPlugin(PluginRecord plugin) {
+            updateError(folderError, () -> "");
+            try {
+                PluginInstaller.uninstall(plugin.folder(), ThemeManager.get().pluginsDirectory());
+                reloadPlugins(false);
+                if (status != null) {
+                    status.show("Uninstalled plugin " + plugin.displayName());
+                }
+            } catch (PluginException error) {
+                updateError(folderError, error::getMessage);
+            }
+        }
+
+        private Stage dialogOwner() {
+            if (root.getScene() != null && root.getScene().getWindow() instanceof Stage stage) {
+                return stage;
+            }
+            return owner instanceof Stage stage ? stage : null;
+        }
+
         private void render(PluginScanResult scan) {
+            currentScan = scan;
             list.getChildren().clear();
             if (scan == null || scan.plugins().isEmpty()) {
-                Label empty = new Label("No plugins found yet. Install one above or drop a folder with plugin.json.");
+                Label empty = new Label("No plugins found yet. Switch to the Upload tab or drop a folder with "
+                        + "plugin.json.");
                 empty.setWrapText(true);
                 empty.getStyleClass().add("plugin-empty");
                 list.getChildren().add(empty);
                 return;
             }
+            String rawQuery = searchField.getText() == null ? "" : searchField.getText().trim();
+            String query = rawQuery.toLowerCase(Locale.ROOT);
+            List<PluginRecord> matches = new ArrayList<>();
             for (PluginRecord plugin : scan.plugins()) {
+                if (matchesSearch(plugin, query)) {
+                    matches.add(plugin);
+                }
+            }
+            if (matches.isEmpty()) {
+                Label empty = new Label("No installed plugins match \"" + rawQuery + "\".");
+                empty.setWrapText(true);
+                empty.getStyleClass().add("plugin-empty");
+                list.getChildren().add(empty);
+                return;
+            }
+            for (PluginRecord plugin : matches) {
                 list.getChildren().add(card(plugin));
             }
+        }
+
+        private static boolean matchesSearch(PluginRecord plugin, String query) {
+            if (query.isEmpty()) {
+                return true;
+            }
+            if (plugin.displayName().toLowerCase(Locale.ROOT).contains(query)) {
+                return true;
+            }
+            return plugin.manifest() != null
+                    && plugin.manifest().id().toLowerCase(Locale.ROOT).contains(query);
         }
 
         private VBox card(PluginRecord plugin) {
@@ -705,31 +871,52 @@ public final class AppSettingsDialog {
                 case LOADED -> "Loaded";
                 case WARNING -> "Warning";
                 case ERROR -> "Failed";
+                case DISABLED -> "Disabled";
             });
             statusBadge.getStyleClass().addAll("plugin-status", switch (plugin.status()) {
                 case LOADED -> "plugin-status-loaded";
                 case WARNING -> "plugin-status-warning";
                 case ERROR -> "plugin-status-error";
+                case DISABLED -> "plugin-status-disabled";
             });
+
+            Button toggleButton = new Button(plugin.disabled() ? "Enable" : "Disable");
+            toggleButton.getStyleClass().addAll("settings-browse-button", "plugin-action-button");
+            toggleButton.setOnAction(event -> togglePlugin(plugin));
+
+            Button uninstallButton = new Button("Uninstall");
+            uninstallButton.getStyleClass().addAll("plugin-action-button", "plugin-danger-button");
+            uninstallButton.setOnAction(event -> confirmUninstall(plugin));
+
+            HBox actions = new HBox(6, toggleButton, uninstallButton);
+            actions.setAlignment(Pos.CENTER_RIGHT);
 
             Region spacer = new Region();
             HBox.setHgrow(spacer, Priority.ALWAYS);
-            HBox top = new HBox(8, title, spacer, statusBadge);
+            HBox top = new HBox(8, title, statusBadge, spacer, actions);
             top.setAlignment(Pos.CENTER_LEFT);
 
-            String metaText = plugin.manifest() == null
-                    ? plugin.folder().getFileName().toString()
-                    : plugin.manifest().id() + " · v" + plugin.manifest().version()
-                            + " · " + plugin.themes().size() + (plugin.themes().size() == 1 ? " theme" : " themes")
-                            + (plugin.iconPacks().isEmpty() ? "" : " · " + plugin.iconPacks().size()
-                            + (plugin.iconPacks().size() == 1 ? " icon pack" : " icon packs"))
-                            + (plugin.fonts().isEmpty() ? "" : " · " + plugin.fonts().size()
-                            + (plugin.fonts().size() == 1 ? " font" : " fonts"));
+            String metaText;
+            if (plugin.manifest() == null) {
+                metaText = plugin.folder() == null ? "" : plugin.folder().getFileName().toString();
+            } else if (plugin.disabled()) {
+                metaText = plugin.manifest().id() + " · v" + plugin.manifest().version() + " · Disabled";
+            } else {
+                metaText = plugin.manifest().id() + " · v" + plugin.manifest().version()
+                        + " · " + plugin.themes().size() + (plugin.themes().size() == 1 ? " theme" : " themes")
+                        + (plugin.iconPacks().isEmpty() ? "" : " · " + plugin.iconPacks().size()
+                        + (plugin.iconPacks().size() == 1 ? " icon pack" : " icon packs"))
+                        + (plugin.fonts().isEmpty() ? "" : " · " + plugin.fonts().size()
+                        + (plugin.fonts().size() == 1 ? " font" : " fonts"));
+            }
             Label meta = new Label(metaText);
             meta.getStyleClass().add("plugin-card-meta");
 
             VBox card = new VBox(6, top, meta);
             card.getStyleClass().add("plugin-card");
+            if (plugin.disabled()) {
+                card.getStyleClass().add("plugin-card-disabled");
+            }
             if (!plugin.error().isEmpty()) {
                 Label err = new Label(plugin.error());
                 err.setWrapText(true);

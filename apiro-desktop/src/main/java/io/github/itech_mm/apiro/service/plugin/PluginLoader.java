@@ -23,6 +23,7 @@ import java.util.stream.Stream;
 
 public final class PluginLoader {
     public static final String MANIFEST_FILE = "plugin.json";
+    public static final String DISABLED_MARKER = ".disabled";
 
     @FunctionalInterface
     public interface FontRegistrar {
@@ -77,23 +78,28 @@ public final class PluginLoader {
 
     private static PluginRecord loadFolder(Path folder, Set<String> claimedThemeIds,
                                            Set<String> claimedIconPackIds, FontRegistrar registrar) {
+        boolean disabled = Files.exists(folder.resolve(DISABLED_MARKER));
         Path manifestPath = folder.resolve(MANIFEST_FILE);
         if (!Files.isRegularFile(manifestPath)) {
             return new PluginRecord(folder, null, List.of(), List.of(), List.of(), List.of(),
-                    "Missing " + MANIFEST_FILE);
+                    "Missing " + MANIFEST_FILE, disabled);
         }
         try {
             String rawManifest = Files.readString(manifestPath, StandardCharsets.UTF_8);
             PluginManifestJson.Parsed parsedManifest = PluginManifestJson.parse(rawManifest);
             PluginManifest manifest = parsedManifest.manifest();
+            if (disabled) {
+                return new PluginRecord(folder, manifest, List.of(), List.of(), List.of(), List.of(), "", true);
+            }
             List<String> warnings = new ArrayList<>(parsedManifest.warnings());
             List<Path> fonts = loadFonts(folder, manifest.fonts(), registrar, warnings);
             List<IconPackDefinition> iconPacks = loadIconPacks(folder, manifest.iconPacks(),
                     claimedIconPackIds, warnings);
             List<ThemeDefinition> themes = loadThemes(folder, manifest.themes(), claimedThemeIds, warnings);
-            return new PluginRecord(folder, manifest, themes, fonts, iconPacks, warnings, "");
+            return new PluginRecord(folder, manifest, themes, fonts, iconPacks, warnings, "", false);
         } catch (PluginException | ThemeException | IOException error) {
-            return new PluginRecord(folder, null, List.of(), List.of(), List.of(), List.of(), error.getMessage());
+            return new PluginRecord(folder, null, List.of(), List.of(), List.of(), List.of(), error.getMessage(),
+                    disabled);
         }
     }
 

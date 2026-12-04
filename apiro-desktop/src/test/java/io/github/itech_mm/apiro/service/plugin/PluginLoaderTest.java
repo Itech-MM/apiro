@@ -121,4 +121,55 @@ class PluginLoaderTest {
         assertEquals(1, goodRecord.iconPacks().size());
         assertTrue(goodRecord.warnings().isEmpty());
     }
+
+    @Test
+    void disabledPluginsStayListedAndContributeNothing(@TempDir Path temp) throws IOException {
+        Path plugin = Files.createDirectories(temp.resolve("acme.midnight"));
+        Files.createDirectories(plugin.resolve("themes"));
+        Files.createDirectories(plugin.resolve("icons"));
+        Files.createDirectories(plugin.resolve("fonts"));
+        Files.write(plugin.resolve("fonts/FiraSans-Regular.ttf"), new byte[] {0, 1, 0, 0});
+        Files.writeString(plugin.resolve("plugin.json"), """
+                {
+                  "id": "acme.midnight",
+                  "name": "Midnight",
+                  "version": "1.0.0",
+                  "contributes": {
+                    "themes": [
+                      { "id": "midnight", "name": "Midnight", "base": "dark", "file": "themes/midnight.json" }
+                    ],
+                    "iconPacks": [
+                      { "id": "rounded", "name": "Rounded", "file": "icons/rounded.json" }
+                    ],
+                    "fonts": [
+                      { "family": "Fira Sans", "files": ["fonts/FiraSans-Regular.ttf"] }
+                    ]
+                  }
+                }
+                """);
+        Files.writeString(plugin.resolve("themes/midnight.json"), "{\"ui\":{\"-fx-base\":\"#0B0F1A\"}}");
+        Files.writeString(plugin.resolve("icons/rounded.json"), "{\"icons\":{\"play\":\"M8 5v14l11-7z\"}}");
+        Files.writeString(plugin.resolve(PluginLoader.DISABLED_MARKER), "disabled\n");
+
+        List<Path> registeredFonts = new ArrayList<>();
+        PluginScanResult result = PluginLoader.load(temp, file -> {
+            registeredFonts.add(file);
+            return true;
+        });
+
+        assertEquals(1, result.plugins().size());
+        PluginRecord record = result.plugins().get(0);
+        assertEquals(Status.DISABLED, record.status());
+        assertTrue(record.disabled());
+        assertFalse(record.loaded());
+        assertEquals("Midnight", record.displayName());
+        assertEquals("acme.midnight", record.manifest().id());
+        assertTrue(record.themes().isEmpty());
+        assertTrue(record.iconPacks().isEmpty());
+        assertTrue(record.fonts().isEmpty());
+        assertTrue(result.themes().isEmpty());
+        assertTrue(result.iconPacks().isEmpty());
+        assertTrue(result.fonts().isEmpty());
+        assertTrue(registeredFonts.isEmpty());
+    }
 }

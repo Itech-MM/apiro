@@ -144,6 +144,37 @@ class PluginInstallerTest {
                 "http://127.0.0.1:" + port + "/missing.zip", pluginsDir));
     }
 
+    @Test
+    void disablesEnablesAndUninstallsPluginsSafely(@TempDir Path temp) throws IOException {
+        Path pluginsDir = temp.resolve("plugins");
+        Path zip = temp.resolve("midnight.zip");
+        writeZip(zip, Map.of("plugin.json", MANIFEST_V1, "themes/midnight.json", THEME_JSON));
+        InstallResult installed = PluginInstaller.installZip(zip, pluginsDir);
+        Path pluginFolder = installed.installedDirectory();
+
+        PluginInstaller.setEnabled(pluginFolder, pluginsDir, false);
+        PluginScanResult disabledScan = PluginLoader.load(pluginsDir);
+        assertEquals(1, disabledScan.plugins().size());
+        assertTrue(disabledScan.plugins().get(0).disabled());
+        assertTrue(disabledScan.themes().isEmpty());
+
+        PluginInstaller.setEnabled(pluginFolder, pluginsDir, true);
+        PluginScanResult enabledScan = PluginLoader.load(pluginsDir);
+        assertEquals(1, enabledScan.plugins().size());
+        assertFalse(enabledScan.plugins().get(0).disabled());
+        assertEquals(1, enabledScan.themes().size());
+
+        Path outsideDir = Files.createDirectories(temp.resolve("outside"));
+        assertThrows(PluginException.class, () -> PluginInstaller.setEnabled(outsideDir, pluginsDir, false));
+        assertThrows(PluginException.class, () -> PluginInstaller.uninstall(outsideDir, pluginsDir));
+        assertThrows(PluginException.class, () -> PluginInstaller.uninstall(pluginsDir, pluginsDir));
+        assertTrue(Files.isDirectory(outsideDir));
+
+        PluginInstaller.uninstall(pluginFolder, pluginsDir);
+        assertFalse(Files.exists(pluginFolder));
+        assertTrue(PluginLoader.load(pluginsDir).plugins().isEmpty());
+    }
+
     private HttpServer server() throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         servers.add(server);

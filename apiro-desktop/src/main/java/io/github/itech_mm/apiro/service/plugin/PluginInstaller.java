@@ -127,6 +127,60 @@ public final class PluginInstaller {
         }
     }
 
+    public static void setEnabled(Path pluginFolder, Path pluginsDirectory, boolean enabled) {
+        Path resolved = resolveManagedPluginFolder(pluginFolder, pluginsDirectory);
+        Path marker = resolved.resolve(PluginLoader.DISABLED_MARKER);
+        try {
+            if (enabled) {
+                Files.deleteIfExists(marker);
+            } else {
+                Files.writeString(marker, "disabled\n", StandardCharsets.UTF_8);
+            }
+        } catch (IOException error) {
+            throw new PluginException("Could not " + (enabled ? "enable" : "disable")
+                    + " plugin: " + error.getMessage(), error);
+        }
+    }
+
+    public static void uninstall(Path pluginFolder, Path pluginsDirectory) {
+        Path resolved = resolveManagedPluginFolder(pluginFolder, pluginsDirectory);
+        try {
+            if (Files.isSymbolicLink(resolved)) {
+                Files.deleteIfExists(resolved);
+            } else {
+                try (Stream<Path> walk = Files.walk(resolved)) {
+                    List<Path> entries = walk.sorted(Comparator.reverseOrder()).toList();
+                    for (Path entry : entries) {
+                        Files.deleteIfExists(entry);
+                    }
+                }
+            }
+        } catch (IOException error) {
+            throw new PluginException("Could not uninstall plugin: " + error.getMessage(), error);
+        }
+        if (Files.exists(resolved)) {
+            throw new PluginException("Could not remove plugin folder: " + resolved.getFileName());
+        }
+    }
+
+    private static Path resolveManagedPluginFolder(Path pluginFolder, Path pluginsDirectory) {
+        if (pluginsDirectory == null) {
+            throw new PluginException("Plugins directory is missing");
+        }
+        if (pluginFolder == null) {
+            throw new PluginException("Plugin folder is missing");
+        }
+        Path base = pluginsDirectory.toAbsolutePath().normalize();
+        Path resolved = pluginFolder.toAbsolutePath().normalize();
+        if (resolved.equals(base) || !base.equals(resolved.getParent())) {
+            throw new PluginException("Plugin folder is outside the plugins directory");
+        }
+        if (!Files.isDirectory(resolved)) {
+            throw new PluginException("Plugin folder does not exist");
+        }
+        return resolved;
+    }
+
     private static HttpResponse<InputStream> send(HttpClient client, URI uri) {
         try {
             HttpRequest request = HttpRequest.newBuilder(uri)
