@@ -1331,20 +1331,27 @@
     -fx-border-color: -fx-primary;
 }
 
-.variable-field.kv-field {
+.code-editor.variable-field.kv-field {
     -fx-background-color: -app-layer;
+    -fx-background-insets: 0;
     -fx-background-radius: 6;
+    -fx-border-color: -fx-border-base;
     -fx-border-radius: 6;
+    -fx-border-width: 1;
+    -fx-padding: 0;
     -fx-min-height: 30;
     -fx-pref-height: 30;
     -fx-max-height: 30;
 }
 
-.variable-field.kv-field:focused {
+.code-editor.variable-field.kv-field:focused,
+.code-editor.variable-field.kv-field:focus-within {
     -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-primary;
 }
 
-.kv-disabled .text-field.kv-field {
+.kv-disabled .text-field.kv-field,
+.kv-disabled .code-editor.variable-field {
     -fx-opacity: 0.5;
 }
 
@@ -1835,23 +1842,45 @@
     -fx-padding: 0;
 }
 
-.variable-field {
-    -fx-background-color: -fx-control-inner-background;
+.code-editor.variable-field {
+    -fx-background-color: -app-layer;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6;
     -fx-border-color: -fx-border-base;
-    -fx-border-radius: 4;
-    -fx-background-radius: 4;
+    -fx-border-radius: 6;
+    -fx-border-width: 1;
+    -fx-padding: 0;
 }
 
-.variable-field:focused {
+.code-editor.variable-field:focused,
+.code-editor.variable-field:focus-within {
+    -fx-background-color: -fx-surface;
     -fx-border-color: -fx-primary;
+}
+
+.code-editor.variable-field .virtualized-scroll-pane,
+.code-editor.variable-field .code-area {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
+}
+
+.code-editor.variable-field.single-line .code-area {
+    -fx-padding: 6 9 6 9;
 }
 
 .kv-disabled .variable-field {
     -fx-opacity: 0.5;
 }
 
-.url-bar .variable-field {
+.url-bar .variable-field,
+.url-bar .variable-field:focused,
+.url-bar .variable-field:focus-within {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0;
     -fx-border-color: transparent;
+    -fx-border-width: 0;
 }
 
 .code-editor .text.var-ref {
@@ -1979,6 +2008,10 @@
     -fx-border-width: 0;
     -fx-padding: 0 8 0 8;
     -fx-alignment: center-left;
+}
+
+.url-group .variable-field.single-line .code-area {
+    -fx-padding: 4 0 4 0;
 }
 
 .url-group .url-field .text-field {
