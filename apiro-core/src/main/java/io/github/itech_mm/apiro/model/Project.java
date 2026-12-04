@@ -19,7 +19,8 @@ public record Project(String format, int version, String id, String name, String
     public static final int STEP_REQUEST_OVERRIDES_VERSION = 7;
     public static final int LOOPS_DATA_VERSION = 8;
     public static final int COMPUTED_VERSION = 9;
-    public static final int CURRENT_VERSION = COMPUTED_VERSION;
+    public static final int CAPTURES_VERSION = 10;
+    public static final int CURRENT_VERSION = CAPTURES_VERSION;
 
     public Project {
         format = format == null || format.isBlank() ? FORMAT : format;

@@ -141,9 +141,7 @@ public final class ProjectTree {
                     scenario.onFailure());
         }
         RequestItem request = (RequestItem) item;
-        return new RequestItem(request.id(), name, request.method(), request.url(), request.query(),
-                request.headers(), request.auth(), request.body(), request.settings(), request.manifestEndpointId(),
-                request.imported(), request.computed());
+        return request.withName(name);
     }
 
     private static ProjectItem copy(ProjectItem item, boolean top) {
@@ -160,9 +158,7 @@ public final class ProjectTree {
                     scenario.onFailure());
         }
         RequestItem request = (RequestItem) item;
-        return new RequestItem(null, name, request.method(), request.url(), request.query(),
-                request.headers(), request.auth(), request.body(), request.settings(), null, null,
-                request.computed());
+        return request.withId(null).withName(name).withManifest(null, null);
     }
 
     private static List<ProjectItem> placed(List<ProjectItem> list, ProjectItem added, String anchorId, boolean after) {

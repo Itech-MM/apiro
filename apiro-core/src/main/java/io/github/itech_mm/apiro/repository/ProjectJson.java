@@ -88,6 +88,9 @@ public final class ProjectJson {
                 if (!request.computed().isEmpty()) {
                     version = Math.max(version, Project.COMPUTED_VERSION);
                 }
+                if (!request.captures().isEmpty()) {
+                    version = Math.max(version, Project.CAPTURES_VERSION);
+                }
             }
         }
         return version;

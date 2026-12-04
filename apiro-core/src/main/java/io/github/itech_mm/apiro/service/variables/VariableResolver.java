@@ -95,6 +95,11 @@ public final class VariableResolver {
 
 	public static VariableResolver forItem(Project project, String environmentId, String itemId,
 			List<Variable> runtime, List<Variable> literal) {
+		return forItem(project, environmentId, itemId, runtime, literal, List.of());
+	}
+
+	public static VariableResolver forItem(Project project, String environmentId, String itemId,
+			List<Variable> runtime, List<Variable> literal, List<Variable> captured) {
 		List<List<Variable>> layers = new ArrayList<>();
 		layers.add(literal);
 		layers.add(runtime);
@@ -102,6 +107,7 @@ public final class VariableResolver {
 		for (int i = path.size() - 1; i >= 0; i--) {
 			layers.add(path.get(i).variables());
 		}
+		layers.add(captured);
 		project.findEnvironment(environmentId).ifPresent(environment -> layers.add(environment.variables()));
 		layers.add(project.variables());
 		Set<String> literalNames = new HashSet<>();

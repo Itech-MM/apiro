@@ -153,10 +153,7 @@ final class DryRun {
                 result.add(folder.withVariables(mask(folder.variables())).withComputed(rows)
                         .withItems(maskItems(folder.items(), hidden)));
             } else if (item instanceof RequestItem request && !request.computed().isEmpty()) {
-                result.add(new RequestItem(request.id(), request.name(), request.method(), request.url(),
-                        request.query(), request.headers(), request.auth(), request.body(), request.settings(),
-                        request.manifestEndpointId(), request.imported(),
-                        maskComputed(request.computed(), hidden)));
+                result.add(request.withComputed(maskComputed(request.computed(), hidden)));
             } else {
                 result.add(item);
             }

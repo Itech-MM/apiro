@@ -34,10 +34,7 @@ final class AuthVariables {
                 result.add(folder.withAuth(auth).withItems(fill(folder.items(), untouched, names)));
             } else if (item instanceof RequestItem request && imported(request)
                     && !untouched.contains(request.id())) {
-                result.add(new RequestItem(request.id(), request.name(), request.method(), request.url(),
-                        request.query(), request.headers(), filled(request.auth(), names), request.body(),
-                        request.settings(), request.manifestEndpointId(), request.imported(),
-                        request.computed()));
+                result.add(request.withAuth(filled(request.auth(), names)));
             } else {
                 result.add(item);
             }

@@ -123,7 +123,7 @@ public final class EnvCommand implements Command {
         environments.remove(removed);
         LocalState state = opened.state();
         if (state.activeEnvironmentId().equals(removed.id())) {
-            state = new LocalState("", state.secrets(), state.lastRuns(), state.drafts(), state.scenarioDrafts());
+            state = state.withActiveEnvironment("");
         }
         ProjectStore.save(ProjectEdits.withEnvironments(project, environments), state, Path.of(file));
         out.println("Removed environment '" + removed.name() + "' (variables: " + removed.variables().size() + ")");

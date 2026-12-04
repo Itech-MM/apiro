@@ -39,9 +39,7 @@ public final class BodyOverrides {
             case PATCH -> override.fields().stream().noneMatch(FieldOverride::enabled) ? body
                     : withText(body, patch(body, override.fields()));
         };
-        return new RequestItem(request.id(), request.name(), request.method(), request.url(), request.query(),
-                request.headers(), request.auth(), next, request.settings(), request.manifestEndpointId(), request.imported(),
-                request.computed());
+        return request.withBody(next);
     }
 
     public static String patch(RequestBody body, List<FieldOverride> fields) {

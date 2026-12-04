@@ -580,7 +580,7 @@ public class WorkspaceController implements Routable {
 		if (state != active || loading) {
 			return;
 		}
-		state.draft = withComputed(state.draft, rows);
+		state.draft = state.draft.withComputed(rows);
 		showRowCount(rows.size());
 		refreshEdits();
 		refreshScope();
@@ -667,7 +667,7 @@ public class WorkspaceController implements Routable {
 		OpenRequest state = new OpenRequest(owner, item);
 		if (draft != null) {
 			state.baseline = item;
-			state.draft = withName(draft, item.name());
+			state.draft = draft.withName(item.name());
 			state.showMethod(state.draft.method());
 			state.showDirty(true);
 		}
@@ -1337,7 +1337,7 @@ public class WorkspaceController implements Routable {
 			if (state.owner != current || !state.dirty || (!saveOnly.isEmpty() && !saveOnly.equals(state.id))) {
 				continue;
 			}
-			find(state).ifPresent(item -> current.updateRequest(withName(state.draft, item.name())));
+			find(state).ifPresent(item -> current.updateRequest(state.draft.withName(item.name())));
 		}
 		for (OpenScenario state : scenarios.values()) {
 			if (state.owner != current || !state.dirty || (!saveOnly.isEmpty() && !saveOnly.equals(state.id))) {
@@ -1435,23 +1435,14 @@ public class WorkspaceController implements Routable {
 		}
 		return new RequestItem(original.id(), original.name(), method, urlField.getText(), queryTable.getItems(),
 				headersTable.getItems(), auth, keepStored ? original.body() : edited, original.settings(),
-				original.manifestEndpointId(), original.imported(), original.computed());
+				original.manifestEndpointId(), original.imported(), original.computed(), original.captures());
 	}
 
 	private static boolean sameContent(RequestItem a, RequestItem b) {
 		return a.method() == b.method() && a.url().equals(b.url()) && a.query().equals(b.query())
 				&& a.headers().equals(b.headers()) && Objects.equals(a.auth(), b.auth()) && a.body().equals(b.body())
-				&& Objects.equals(a.settings(), b.settings()) && a.computed().equals(b.computed());
-	}
-
-	private static RequestItem withComputed(RequestItem item, List<ComputedVariable> computed) {
-		return new RequestItem(item.id(), item.name(), item.method(), item.url(), item.query(), item.headers(),
-				item.auth(), item.body(), item.settings(), item.manifestEndpointId(), item.imported(), computed);
-	}
-
-	private static RequestItem withName(RequestItem item, String name) {
-		return new RequestItem(item.id(), name, item.method(), item.url(), item.query(), item.headers(), item.auth(),
-				item.body(), item.settings(), item.manifestEndpointId(), item.imported(), item.computed());
+				&& Objects.equals(a.settings(), b.settings()) && a.computed().equals(b.computed())
+				&& a.captures().equals(b.captures());
 	}
 
 	private Optional<RequestItem> find(String id) {
@@ -1513,7 +1504,7 @@ public class WorkspaceController implements Routable {
 		}
 		OpenRequest state = active;
 		refreshEdits();
-		RequestItem edited = withName(state.draft, find(state).map(RequestItem::name).orElse(state.draft.name()));
+		RequestItem edited = state.draft.withName(find(state).map(RequestItem::name).orElse(state.draft.name()));
 		PreparedRequest prepared;
 		try {
 			Project preview = ProjectTree.withRequest(state.owner.project(), edited);

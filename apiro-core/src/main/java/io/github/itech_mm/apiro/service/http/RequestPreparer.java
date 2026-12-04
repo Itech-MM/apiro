@@ -78,13 +78,27 @@ public final class RequestPreparer {
                                           List<KeyValue> headerOverrides, BodyOverride bodyOverride,
                                           List<KeyValue> queryOverrides, String urlOverride,
                                           RequestSettings defaultSettings) {
-        return build(project, environmentId, requestId, runtime, literal, headerOverrides, bodyOverride,
+        return prepareWithCaptured(project, environmentId, requestId, runtime, literal, List.of(), headerOverrides,
+                bodyOverride, queryOverrides, urlOverride, defaultSettings);
+    }
+
+    public static PreparedRequest prepareWithCaptured(Project project, String environmentId, String requestId,
+                                                      List<Variable> runtime, List<Variable> literal,
+                                                      List<Variable> captured, List<KeyValue> headerOverrides,
+                                                      BodyOverride bodyOverride, List<KeyValue> queryOverrides,
+                                                      String urlOverride, RequestSettings defaultSettings) {
+        return build(project, environmentId, requestId, runtime, literal, captured, headerOverrides, bodyOverride,
                 queryOverrides, urlOverride, defaultSettings).request();
     }
 
     public static Map<String, String> computedValues(Project project, String environmentId, String requestId) {
-        return build(project, environmentId, requestId, List.of(), List.of(), List.of(), null, List.of(), "", null)
-                .computed();
+        return computedValues(project, environmentId, requestId, List.of());
+    }
+
+    public static Map<String, String> computedValues(Project project, String environmentId, String requestId,
+                                                     List<Variable> captured) {
+        return build(project, environmentId, requestId, List.of(), List.of(), captured, List.of(), null, List.of(),
+                "", null).computed();
     }
 
     private record Built(PreparedRequest request, Map<String, String> computed) {
@@ -94,7 +108,7 @@ public final class RequestPreparer {
     }
 
     private static Built build(Project project, String environmentId, String requestId,
-                               List<Variable> runtime, List<Variable> literal,
+                               List<Variable> runtime, List<Variable> literal, List<Variable> captured,
                                List<KeyValue> headerOverrides, BodyOverride bodyOverride,
                                List<KeyValue> queryOverrides, String urlOverride,
                                RequestSettings defaultSettings) {
@@ -104,7 +118,8 @@ public final class RequestPreparer {
                 .orElseThrow(() -> new IllegalArgumentException("Unknown request: " + requestId));
         RequestItem request = BodyOverrides.apply(original, bodyOverride);
         Inheritance.Effective effective = Inheritance.forItem(project, requestId, defaultSettings).orElseThrow();
-        VariableResolver base = VariableResolver.forItem(project, environmentId, requestId, runtime, literal);
+        VariableResolver base = VariableResolver.forItem(project, environmentId, requestId, runtime, literal,
+                captured);
         List<List<ComputedVariable>> rows = Inheritance.computedLayers(project, requestId).stream()
                 .map(Inheritance.ComputedLayer::rows).toList();
         RequestValues values = new RequestValues(request.method(), rows, base.literalNames());
