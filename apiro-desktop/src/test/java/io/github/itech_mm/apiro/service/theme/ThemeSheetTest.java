@@ -1,0 +1,52 @@
+package io.github.itech_mm.apiro.service.theme;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class ThemeSheetTest {
+
+    private static ThemeDefinition theme(String id, ThemeBase base, Map<String, String> ui) {
+        return new ThemeDefinition(id, id, base, null, ui, Map.of(), false);
+    }
+
+    @Test
+    void themeValuesOverrideTheBaseAndKeepItsOrder() {
+        ThemeDefinition base = theme("base", ThemeBase.DARK, Map.of());
+        ThemeDefinition lightBase = new ThemeDefinition("light", "Light", ThemeBase.LIGHT, null,
+                new java.util.LinkedHashMap<>(Map.of("-fx-base", "#FFFFFF")), Map.of(), true);
+        ThemeDefinition custom = theme("custom", ThemeBase.LIGHT, Map.of("-fx-base", "#101010", "-app-extra", "#222222"));
+        String css = ThemeSheet.css(custom, lightBase);
+        assertTrue(css.startsWith(".root {\n"));
+        assertTrue(css.contains("    -fx-base: #101010;\n"));
+        assertFalse(css.contains("#FFFFFF"));
+        assertTrue(css.contains("    -app-extra: #222222;\n"));
+        assertTrue(css.endsWith("}\n"));
+        assertEquals(".root {\n}\n", ThemeSheet.css(base, base));
+    }
+
+    @Test
+    void aThemeMissingKeysFallsBackToItsBase() {
+        ThemeCatalog catalog = ThemeCatalog.builtIn();
+        ThemeDefinition dark = catalog.fallback(ThemeBase.DARK);
+        ThemeDefinition sparse = theme("sparse", ThemeBase.DARK, Map.of("-fx-primary", "#FF0000"));
+        String css = ThemeSheet.css(sparse, dark);
+        assertTrue(css.contains("    -fx-primary: #FF0000;\n"));
+        assertTrue(css.contains("    -fx-base: " + dark.ui().get("-fx-base") + ";\n"));
+        assertEquals(dark.ui().size(), css.lines().count() - 2);
+    }
+
+    @Test
+    void encodesTheSheetAsADataUri() {
+        String uri = ThemeSheet.dataUri(".root {\n}\n");
+        assertTrue(uri.startsWith("data:text/css;base64,"));
+        String decoded = new String(Base64.getDecoder().decode(uri.substring(uri.indexOf(',') + 1)),
+                StandardCharsets.UTF_8);
+        assertEquals(".root {\n}\n", decoded);
+    }
+}

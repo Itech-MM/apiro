@@ -4,9 +4,10 @@ import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.methods.OnInit;
 import io.github.itech_framework.core.annotations.properties.Property;
 import io.github.itech_framework.core.utils.DataStorageUtil;
-import io.github.itech_framework.java_fx.router.config.RouterConfig;
 import io.github.itech_mm.apiro.model.RequestSettings;
-import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.service.theme.ThemeDefinition;
+import io.github.itech_mm.apiro.service.theme.ThemePreference;
+import io.github.itech_mm.apiro.ui.theme.ThemeManager;
 import io.github.itech_mm.apiro.ui.settings.AppSettingsValidator;
 import io.github.itech_mm.apiro.ui.settings.AppSettingsValidator.Values;
 import java.nio.file.Files;
@@ -92,18 +93,24 @@ public class AppSettings {
         quickPanelWidth = loadInt(QUICK_PANEL_WIDTH_KEY, 320, 240, 640);
     }
 
-    public boolean isDarkTheme() {
-        try {
-            Object stored = DataStorageUtil.load(RouterConfig.getDarkModeKey());
-            return Boolean.parseBoolean(String.valueOf(stored).replace("\"", "").trim());
-        } catch (RuntimeException error) {
-            return EditorStyle.darkProperty().get();
-        }
+    public ThemeDefinition theme() {
+        return ThemeManager.get().active();
     }
 
-    public void setDarkTheme(boolean dark) {
-        DataStorageUtil.save(RouterConfig.getDarkModeKey(), dark);
-        EditorStyle.darkProperty().set(dark);
+    public boolean isDarkTheme() {
+        return theme().base().dark();
+    }
+
+    public void setTheme(String themeId) {
+        ThemeManager manager = ThemeManager.get();
+        ThemeDefinition next = manager.catalog().resolve(themeId, manager.active().base());
+        ThemePreference.save(next);
+        manager.activate(next);
+    }
+
+    public void toggleTheme() {
+        ThemeManager manager = ThemeManager.get();
+        setTheme(manager.catalog().fallback(manager.active().base().opposite()).id());
     }
 
     public int connectTimeoutMillis() {
@@ -195,7 +202,7 @@ public class AppSettings {
     }
 
     public Values snapshot() {
-        return new Values(isDarkTheme(), connectTimeoutMillis, socketTimeoutMillis,
+        return new Values(theme().id(), connectTimeoutMillis, socketTimeoutMillis,
                 maxRecentProjects.get(), historyLimit, defaultProjectLocation,
                 sslVerification.get(), cookiesEnabled.get());
     }
@@ -219,7 +226,7 @@ public class AppSettings {
         maxRecentProjects.set(nextRecent);
         setSslVerification(values.sslVerification());
         setCookiesEnabled(values.cookiesEnabled());
-        setDarkTheme(values.darkTheme());
+        setTheme(values.themeId());
     }
 
     private static int loadInt(String key, int fallback, int min, int max) {

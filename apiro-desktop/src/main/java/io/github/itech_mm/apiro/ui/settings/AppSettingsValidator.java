@@ -1,5 +1,6 @@
 package io.github.itech_mm.apiro.ui.settings;
 
+import io.github.itech_mm.apiro.service.theme.ThemeCatalog;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -23,17 +24,18 @@ public final class AppSettingsValidator {
     private AppSettingsValidator() {
     }
 
-    public record Values(boolean darkTheme, int connectTimeoutMillis, int socketTimeoutMillis,
+    public record Values(String themeId, int connectTimeoutMillis, int socketTimeoutMillis,
                          int maxRecentProjects, int historyLimit, String defaultProjectLocation,
                          boolean sslVerification, boolean cookiesEnabled) {
 
         public Values {
+            themeId = themeId == null || themeId.isBlank() ? ThemeCatalog.LIGHT_ID : themeId.trim();
             defaultProjectLocation = defaultProjectLocation == null ? "" : defaultProjectLocation.trim();
         }
 
-        public Values(boolean darkTheme, int connectTimeoutMillis, int socketTimeoutMillis,
+        public Values(String themeId, int connectTimeoutMillis, int socketTimeoutMillis,
                       int maxRecentProjects, int historyLimit, String defaultProjectLocation) {
-            this(darkTheme, connectTimeoutMillis, socketTimeoutMillis, maxRecentProjects, historyLimit,
+            this(themeId, connectTimeoutMillis, socketTimeoutMillis, maxRecentProjects, historyLimit,
                     defaultProjectLocation, DEFAULT_SSL_VERIFICATION, DEFAULT_COOKIES_ENABLED);
         }
     }
@@ -88,13 +90,13 @@ public final class AppSettingsValidator {
         }
     }
 
-    public static Result validateAll(boolean darkTheme, String connectTimeout, String socketTimeout,
+    public static Result validateAll(String themeId, String connectTimeout, String socketTimeout,
                                      String maxRecentProjects, String historyLimit, String defaultProjectLocation) {
-        return validateAll(darkTheme, connectTimeout, socketTimeout, maxRecentProjects, historyLimit,
+        return validateAll(themeId, connectTimeout, socketTimeout, maxRecentProjects, historyLimit,
                 defaultProjectLocation, DEFAULT_SSL_VERIFICATION, DEFAULT_COOKIES_ENABLED);
     }
 
-    public static Result validateAll(boolean darkTheme, String connectTimeout, String socketTimeout,
+    public static Result validateAll(String themeId, String connectTimeout, String socketTimeout,
                                      String maxRecentProjects, String historyLimit, String defaultProjectLocation,
                                      boolean sslVerification, boolean cookiesEnabled) {
         String connectProblem = validateTimeout("Default connect timeout", connectTimeout);
@@ -118,7 +120,7 @@ public final class AppSettingsValidator {
             return new Result(null, locationProblem);
         }
         return new Result(new Values(
-                darkTheme,
+                themeId,
                 Integer.parseInt(trim(connectTimeout)),
                 Integer.parseInt(trim(socketTimeout)),
                 Integer.parseInt(trim(maxRecentProjects)),

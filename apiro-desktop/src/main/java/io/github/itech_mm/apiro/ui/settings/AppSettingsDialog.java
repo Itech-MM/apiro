@@ -2,8 +2,12 @@ package io.github.itech_mm.apiro.ui.settings;
 
 import io.github.itech_framework.java_fx.router.Router;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
+import io.github.itech_mm.apiro.service.theme.ThemeBase;
+import io.github.itech_mm.apiro.service.theme.ThemeCatalog;
+import io.github.itech_mm.apiro.service.theme.ThemeDefinition;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.settings.AppSettingsValidator.Values;
+import io.github.itech_mm.apiro.ui.theme.ThemeManager;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -27,14 +31,13 @@ import javafx.scene.layout.VBox;
 import javafx.stage.DirectoryChooser;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.util.StringConverter;
 
 public final class AppSettingsDialog {
 
     private static final String APP_STYLESHEET = "/static/css/app.css";
     private static final String STYLESHEET = "/static/css/settings.css";
     private static final String DIALOG_STYLESHEET = "/static/css/dialog.css";
-    private static final String LIGHT_THEME = "Light";
-    private static final String DARK_THEME = "Dark";
     private static final double FIELD_WIDTH = 220;
 
     private AppSettingsDialog() {
@@ -64,7 +67,7 @@ public final class AppSettingsDialog {
             }
         }
         Values next = new Values(
-                general.isDark(),
+                general.themeId(),
                 requests.connectTimeoutMillis(),
                 requests.socketTimeoutMillis(),
                 general.maxRecentProjects(),
@@ -72,7 +75,7 @@ public final class AppSettingsDialog {
                 general.defaultLocation(),
                 requests.sslVerification(),
                 requests.cookiesEnabled());
-        boolean themeChanged = next.darkTheme() != settings.isDarkTheme();
+        boolean themeChanged = !next.themeId().equals(settings.theme().id());
         settings.save(next);
         closeCurrent();
         if (themeChanged && router != null) {
@@ -134,15 +137,27 @@ public final class AppSettingsDialog {
 
     private static final class GeneralPage {
 
-        private final ComboBox<String> theme = new ComboBox<>();
+        private final ComboBox<ThemeDefinition> theme = new ComboBox<>();
         private final TextField location = new TextField();
         private final TextField recentLimit = new TextField();
         private final Label error = errorLabel();
         private final VBox root;
 
         private GeneralPage(Window owner, Values initial) {
-            theme.getItems().setAll(LIGHT_THEME, DARK_THEME);
-            theme.getSelectionModel().select(initial.darkTheme() ? DARK_THEME : LIGHT_THEME);
+            ThemeCatalog catalog = ThemeManager.get().catalog();
+            theme.getItems().setAll(catalog.all());
+            theme.setConverter(new StringConverter<>() {
+                @Override
+                public String toString(ThemeDefinition definition) {
+                    return definition == null ? "" : definition.name();
+                }
+
+                @Override
+                public ThemeDefinition fromString(String text) {
+                    return null;
+                }
+            });
+            theme.getSelectionModel().select(catalog.resolve(initial.themeId(), ThemeBase.LIGHT));
             location.setText(initial.defaultProjectLocation());
             location.setPromptText("Last used folder or home directory");
             HBox.setHgrow(location, Priority.ALWAYS);
@@ -212,8 +227,9 @@ public final class AppSettingsDialog {
                     AppSettingsValidator.MAX_RECENT_PROJECTS);
         }
 
-        private boolean isDark() {
-            return DARK_THEME.equals(theme.getValue());
+        private String themeId() {
+            ThemeDefinition selected = theme.getValue();
+            return selected == null ? ThemeCatalog.LIGHT_ID : selected.id();
         }
 
         private String defaultLocation() {
