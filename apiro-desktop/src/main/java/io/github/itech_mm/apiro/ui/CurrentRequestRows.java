@@ -1,7 +1,9 @@
 package io.github.itech_mm.apiro.ui;
 
 import io.github.itech_framework.core.annotations.components.levels.Service;
+import io.github.itech_mm.apiro.model.Capture;
 import io.github.itech_mm.apiro.model.ComputedVariable;
+import io.github.itech_mm.apiro.service.capture.Captures;
 import io.github.itech_mm.apiro.service.project.Inheritance.InheritedRow;
 import java.util.List;
 import java.util.Map;
@@ -16,12 +18,20 @@ public class CurrentRequestRows {
 
     public record Target(Object key, String requestName, List<ComputedVariable> rows,
                          Consumer<List<ComputedVariable>> onChange, Supplier<Map<String, String>> preview,
-                         Function<List<ComputedVariable>, List<InheritedRow>> inherited) {
+                         Function<List<ComputedVariable>, List<InheritedRow>> inherited,
+                         List<Capture> captures, Consumer<List<Capture>> onCapturesChange,
+                         Supplier<List<Captures.Result>> captureResults) {
     }
 
     private final ReadOnlyObjectWrapper<Target> target = new ReadOnlyObjectWrapper<>();
 
     private Runnable opener = () -> {
+    };
+
+    private Runnable afterResponseOpener = () -> {
+    };
+
+    private Runnable capturedClearedHandler = () -> {
     };
 
     public ReadOnlyObjectProperty<Target> targetProperty() {
@@ -43,5 +53,23 @@ public class CurrentRequestRows {
 
     public void open() {
         opener.run();
+    }
+
+    public void setAfterResponseOpener(Runnable handler) {
+        afterResponseOpener = handler == null ? () -> {
+        } : handler;
+    }
+
+    public void openAfterResponse() {
+        afterResponseOpener.run();
+    }
+
+    public void setCapturedClearedHandler(Runnable handler) {
+        capturedClearedHandler = handler == null ? () -> {
+        } : handler;
+    }
+
+    public void capturedCleared() {
+        capturedClearedHandler.run();
     }
 }

@@ -292,6 +292,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 				appSettings.setQuickPanelWidth(quickWidth);
 			}
 			currentRows.setOpener(null);
+			currentRows.setAfterResponseOpener(null);
 			quickPanel.dispose();
 		}
 		detachTrackedEditor(false);
@@ -403,6 +404,10 @@ public class MainLayoutController extends LayoutController implements Routable {
 		quickPanel = new QuickSettingsPanel(session, currentRows, () -> appSettings.setQuickPanelVisible(false));
 		currentRows.setOpener(() -> {
 			quickPanel.showBeforeSend();
+			appSettings.setQuickPanelVisible(true);
+		});
+		currentRows.setAfterResponseOpener(() -> {
+			quickPanel.showAfterResponse();
 			appSettings.setQuickPanelVisible(true);
 		});
 		quickWidth = appSettings.quickPanelWidth();

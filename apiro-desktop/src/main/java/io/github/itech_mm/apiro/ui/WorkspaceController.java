@@ -31,7 +31,9 @@ import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.Capture;
 import io.github.itech_mm.apiro.model.ComputedVariable;
+import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Folder;
@@ -141,6 +143,9 @@ public class WorkspaceController implements Routable {
 
 	@FXML
 	private Button beforeSendButton;
+
+	@FXML
+	private Button afterResponseButton;
 
 	@Use
 	private CurrentRequestRows currentRows;
@@ -319,6 +324,7 @@ public class WorkspaceController implements Routable {
 	@OnInit
 	private void init() {
 		viewState.flushDrafts();
+		currentRows.setCapturedClearedHandler(this::refreshScope);
 		setupSidePanel();
 		setupMethodCombo();
 		setupUrlGroup();
@@ -405,6 +411,7 @@ public class WorkspaceController implements Routable {
 		draftTimer.stop();
 		disposed = true;
 		currentRows.clear();
+		currentRows.setCapturedClearedHandler(null);
 		viewState.unregisterDraftFlush(draftFlush);
 		runCommand.unregister(sendHandler);
 		openRequests.unregister(dirtySupplier, reloadConsumer);
@@ -564,16 +571,37 @@ public class WorkspaceController implements Routable {
 		currentRows.open();
 	}
 
+	@FXML
+	private void onAfterResponse() {
+		currentRows.openAfterResponse();
+	}
+
 	private void publishRows(OpenRequest state) {
 		showRowCount(state.draft.computed().size());
+		showCaptureCount(state.draft.captures().size());
 		currentRows.show(new CurrentRequestRows.Target(state,
 				find(state).map(RequestItem::name).orElse(state.draft.name()), state.draft.computed(),
 				rows -> applyRows(state, rows), () -> previewRows(state),
-				rows -> Inheritance.inheritedRows(state.owner.project(), state.id, rows)));
+				rows -> Inheritance.inheritedRows(state.owner.project(), state.id, rows),
+				state.draft.captures(), rows -> applyCaptureRows(state, rows),
+				() -> state.owner.captureResults(state.id)));
 	}
 
 	private void showRowCount(int count) {
 		beforeSendButton.setText(count == 0 ? "Before send" : "Before send (" + count + ")");
+	}
+
+	private void showCaptureCount(int count) {
+		afterResponseButton.setText(count == 0 ? "After response" : "After response (" + count + ")");
+	}
+
+	private void applyCaptureRows(OpenRequest state, List<Capture> rows) {
+		if (state != active || loading) {
+			return;
+		}
+		state.draft = state.draft.withCaptures(rows);
+		showCaptureCount(rows.size());
+		refreshEdits();
 	}
 
 	private void applyRows(OpenRequest state, List<ComputedVariable> rows) {
@@ -592,7 +620,9 @@ public class WorkspaceController implements Routable {
 		}
 		refreshEdits();
 		Project preview = ProjectTree.withRequest(state.owner.project(), state.draft);
-		return RequestPreparer.computedValues(preview, state.owner.environmentIdProperty().get(), state.id);
+		String environmentId = state.owner.environmentIdProperty().get();
+		return RequestPreparer.computedValues(preview, environmentId, state.id,
+				state.owner.capturedLayer(environmentId));
 	}
 
 	private CollapsibleSectionView section(String title, KeyValueTableView table, String separator) {
@@ -1121,12 +1151,14 @@ public class WorkspaceController implements Routable {
 					: active.owner.project();
 			String envId = active.owner.environmentIdProperty().get();
 			List<String> dsCols = datasetColumnsForRequest(project, active.id);
+			List<Variable> captured = active.owner.capturedLayer(envId);
 			if (dsCols.isEmpty()) {
-				VariableScope.update(VariableResolver.forItem(project, envId, active.id));
+				VariableScope.update(VariableResolver.forItem(project, envId, active.id, List.of(), List.of(),
+						captured));
 			} else {
 				VariableScope.update(
 						VariableResolver.forItem(project, envId, active.id, List.of(),
-								ScenarioScope.datasetPlaceholders(dsCols)),
+								ScenarioScope.datasetPlaceholders(dsCols), captured),
 						CsvData.variableNames(dsCols));
 			}
 		} catch (RuntimeException e) {
@@ -1418,6 +1450,7 @@ public class WorkspaceController implements Routable {
 			loading = false;
 		}
 		showRowCount(0);
+		showCaptureCount(0);
 		currentRows.clear();
 		response.clear();
 		setEditable(false);
@@ -1509,8 +1542,9 @@ public class WorkspaceController implements Routable {
 		try {
 			Project preview = ProjectTree.withRequest(state.owner.project(), edited);
 			RequestSettings defaultSettings = appSettings == null ? null : appSettings.defaultRequestSettings();
-			prepared = RequestPreparer.prepare(preview, state.owner.environmentIdProperty().get(), edited.id(),
-					defaultSettings);
+			String environmentId = state.owner.environmentIdProperty().get();
+			prepared = RequestPreparer.prepareWithCaptured(preview, environmentId, edited.id(), List.of(), List.of(),
+					state.owner.capturedLayer(environmentId), List.of(), null, List.of(), "", defaultSettings);
 		} catch (RuntimeException e) {
 			runService.remember(state.id, new SendOutcome.Failed(FailureKind.INVALID_REQUEST, message(e)), List.of());
 			showResultOf(state);
@@ -1528,12 +1562,21 @@ public class WorkspaceController implements Routable {
 			return;
 		}
 		OpenProject target = state.owner;
-		String environmentName = target.project().findEnvironment(target.environmentIdProperty().get())
-				.map(Environment::name).orElse("");
+		String environmentId = target.environmentIdProperty().get();
+		String environmentName = target.project().findEnvironment(environmentId).map(Environment::name).orElse("");
 		long sentAt = System.currentTimeMillis();
 		long started = System.nanoTime();
 		runService.run(state.id, prepared, outcome -> {
 			record(target, state.id, outcome, started);
+			if (outcome instanceof SendOutcome.Done done && !sent.captures().isEmpty()) {
+				target.applyCaptures(state.id, sent.captures(), done.result().response(), environmentId);
+				if (!disposed) {
+					if (state == active) {
+						publishRows(state);
+					}
+					refreshScope();
+				}
+			}
 			history.record(target, sent, environmentName, sentAt, (System.nanoTime() - started) / 1_000_000, outcome);
 		});
 	}

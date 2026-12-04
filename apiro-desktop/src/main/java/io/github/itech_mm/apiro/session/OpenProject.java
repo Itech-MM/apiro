@@ -2,22 +2,29 @@ package io.github.itech_mm.apiro.session;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 
+import io.github.itech_mm.apiro.model.Capture;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
+import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RunRecord;
 import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.LastRun;
 import io.github.itech_mm.apiro.repository.LocalState;
 import io.github.itech_mm.apiro.repository.LocalStateStore;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.repository.RunHistoryStore;
+import io.github.itech_mm.apiro.service.capture.CapturedValues;
+import io.github.itech_mm.apiro.service.capture.Captures;
+import io.github.itech_mm.apiro.service.capture.SessionValues;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
 import io.github.itech_mm.apiro.service.scenario.RunRecords;
 import io.github.itech_mm.apiro.service.scenario.RunStore;
@@ -41,6 +48,9 @@ public final class OpenProject {
     private final ReadOnlyStringWrapper saveError = new ReadOnlyStringWrapper("");
     private final StringProperty selectedRequestId = new SimpleStringProperty("");
     private final StringProperty environmentId = new SimpleStringProperty("");
+    private final SessionValues sessionValues = new SessionValues();
+    private final ReadOnlyIntegerWrapper captures = new ReadOnlyIntegerWrapper(0);
+    private final Map<String, List<Captures.Result>> captureResults = new HashMap<>();
     private LocalState state;
 
     private OpenProject(Path file, Project loaded, LocalState state) {
@@ -229,6 +239,55 @@ public final class OpenProject {
         return name.endsWith(EXTENSION) ? name.substring(0, name.length() - EXTENSION.length()) : name;
     }
     
+    public ReadOnlyIntegerProperty capturesProperty() {
+        return captures.getReadOnlyProperty();
+    }
+
+    public List<Captures.Result> applyCaptures(String requestId, List<Capture> rows, ResponseData response,
+                                               String capturedEnvironmentId) {
+        Captures.Outcome outcome = Captures.apply(rows, response, capturedEnvironmentId, state, sessionValues);
+        captureResults.put(requestId, outcome.results());
+        boolean persist = !outcome.state().equals(state);
+        state = outcome.state();
+        if (persist) {
+            saveState();
+        }
+        if (!outcome.results().isEmpty()) {
+            captures.set(captures.get() + 1);
+        }
+        return outcome.results();
+    }
+
+    public List<Captures.Result> captureResults(String requestId) {
+        return captureResults.getOrDefault(requestId, List.of());
+    }
+
+    public List<CapturedValues.Entry> capturedEntries(String capturedEnvironmentId) {
+        return CapturedValues.entries(state, sessionValues, capturedEnvironmentId);
+    }
+
+    public List<Variable> capturedLayer(String capturedEnvironmentId) {
+        return CapturedValues.layer(state, sessionValues, capturedEnvironmentId);
+    }
+
+    public void clearCaptured(String capturedEnvironmentId) {
+        sessionValues.clear(capturedEnvironmentId);
+        LocalState next = state.withoutCaptured(capturedEnvironmentId);
+        if (next != state) {
+            state = next;
+            saveState();
+        }
+        captures.set(captures.get() + 1);
+    }
+
+    private void saveState() {
+        try {
+            LocalStateStore.save(state, file, project.get().id());
+        } catch (IOException error) {
+            saveError.set(error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+        }
+    }
+
     public Map<String, RequestItem> drafts() {
         return state.drafts();
     }

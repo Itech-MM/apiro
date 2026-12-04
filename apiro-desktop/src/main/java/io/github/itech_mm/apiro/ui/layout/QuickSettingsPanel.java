@@ -1,18 +1,22 @@
 package io.github.itech_mm.apiro.ui.layout;
 
+import io.github.itech_mm.apiro.model.Capture;
 import io.github.itech_mm.apiro.model.ComputedVariable;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.capture.CapturedValues;
 import io.github.itech_mm.apiro.service.project.Inheritance.InheritedRow;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.CurrentRequestRows;
 import io.github.itech_mm.apiro.ui.Subscriptions;
+import io.github.itech_mm.apiro.ui.component.CapturesView;
 import io.github.itech_mm.apiro.ui.component.ComputedVariablesView;
 import io.github.itech_mm.apiro.ui.component.InheritedRowsView;
 import java.util.List;
 import javafx.animation.PauseTransition;
+import javafx.beans.value.ChangeListener;
 import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -23,6 +27,7 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -52,6 +57,25 @@ public final class QuickSettingsPanel {
     private final ToggleButton variablesTab = new ToggleButton("Variables");
 
     private final ToggleButton beforeSendTab = new ToggleButton("Before send");
+
+    private final ToggleButton afterResponseTab = new ToggleButton("After response");
+
+    private final CapturesView captures = new CapturesView();
+
+    private final Label capturesTitle = new Label();
+
+    private final Label capturesHint = new Label();
+
+    private final VBox capturedRows = new VBox(6);
+
+    private final Label capturedHint = new Label(
+            "Nothing captured for this environment yet. Add rows in After response, then send a request.");
+
+    private final Button clearCaptured = new Button("Clear captured values");
+
+    private final ChangeListener<Number> capturedListener = (obs, was, now) -> showCaptured();
+
+    private OpenProject watched;
 
     private final ToggleButton projectScope = new ToggleButton("Project");
 
@@ -133,6 +157,10 @@ public final class QuickSettingsPanel {
         }
     }
 
+    public void showAfterResponse() {
+        afterResponseTab.setSelected(true);
+    }
+
     public Node getRoot() {
         return root;
     }
@@ -162,6 +190,7 @@ public final class QuickSettingsPanel {
 
     public void dispose() {
         flush();
+        watch(null);
         subscriptions.close();
     }
 
@@ -212,10 +241,16 @@ public final class QuickSettingsPanel {
         envVariables.setOnChange(() -> schedule(Edit.ENVIRONMENT));
         projectVariables.setOnChange(() -> schedule(Edit.PROJECT_VARIABLES));
 
+        capturedHint.setWrapText(true);
+        capturedHint.getStyleClass().add("quick-hint");
+        clearCaptured.getStyleClass().add("link-button");
+        clearCaptured.setOnAction(event -> clearCapturedValues());
+
         content.getChildren().addAll(
                 section(sectionTitle("ENVIRONMENT"), envCombo),
                 section(envVariablesTitle, envHint, envVariables),
-                section(sectionTitle("PROJECT VARIABLES"), projectVariables));
+                section(sectionTitle("PROJECT VARIABLES"), projectVariables),
+                section(sectionTitle("CAPTURED VALUES"), capturedHint, capturedRows, clearCaptured));
 
         emptyLabel.setWrapText(true);
         emptyLabel.getStyleClass().add("quick-empty");
@@ -223,6 +258,7 @@ public final class QuickSettingsPanel {
         ToggleGroup tabs = new ToggleGroup();
         variablesTab.setToggleGroup(tabs);
         beforeSendTab.setToggleGroup(tabs);
+        afterResponseTab.setToggleGroup(tabs);
         variablesTab.setSelected(true);
         tabs.selectedToggleProperty().addListener((obs, was, now) -> {
             if (now == null) {
@@ -231,7 +267,8 @@ public final class QuickSettingsPanel {
         });
         variablesTab.getStyleClass().add("quick-tab");
         beforeSendTab.getStyleClass().add("quick-tab");
-        HBox tabBar = new HBox(4, variablesTab, beforeSendTab);
+        afterResponseTab.getStyleClass().add("quick-tab");
+        FlowPane tabBar = new FlowPane(4, 4, variablesTab, beforeSendTab, afterResponseTab);
         tabBar.getStyleClass().add("quick-tabs");
 
         requestTitle.getStyleClass().add("quick-section-title");
@@ -280,7 +317,15 @@ public final class QuickSettingsPanel {
         beforeSendPane.visibleProperty().bind(beforeSendTab.selectedProperty());
         beforeSendPane.managedProperty().bind(beforeSendTab.selectedProperty());
 
-        VBox body = new VBox(variablesPane, beforeSendPane);
+        capturesTitle.getStyleClass().add("quick-section-title");
+        capturesHint.setWrapText(true);
+        capturesHint.getStyleClass().add("quick-hint");
+        captures.setOnChanged(this::applyCaptures);
+        VBox afterResponsePane = section(capturesTitle, capturesHint, captures.getRoot());
+        afterResponsePane.visibleProperty().bind(afterResponseTab.selectedProperty());
+        afterResponsePane.managedProperty().bind(afterResponseTab.selectedProperty());
+
+        VBox body = new VBox(variablesPane, beforeSendPane, afterResponsePane);
         ScrollPane scroll = new ScrollPane(body);
         scroll.setFitToWidth(true);
         scroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
@@ -334,16 +379,31 @@ public final class QuickSettingsPanel {
         requestTitle.setManaged(open);
         computed.getRoot().setVisible(open);
         computed.getRoot().setManaged(open);
+        capturesTitle.setVisible(open);
+        capturesTitle.setManaged(open);
+        captures.getRoot().setVisible(open);
+        captures.getRoot().setManaged(open);
+        capturesHint.setText(open
+                ? "Values read from each response and saved as variables for later requests."
+                : "Open a request to choose values to save from its response.");
         if (!open) {
+            shownKey = null;
+            captures.setItems(List.of());
             countRows();
             showInherited();
             return;
         }
         requestTitle.setText(target.requestName());
-        if (shownKey != target.key() || !computed.getItems().equals(target.rows())) {
-            shownKey = target.key();
+        capturesTitle.setText(target.requestName());
+        boolean switched = shownKey != target.key();
+        shownKey = target.key();
+        if (switched || !computed.getItems().equals(target.rows())) {
             computed.setItems(target.rows());
         }
+        if (switched || !captures.getItems().equals(target.captures())) {
+            captures.setItems(target.captures());
+        }
+        captures.showResults(target.captureResults().get());
         countRows();
         showInherited();
     }
@@ -363,6 +423,14 @@ public final class QuickSettingsPanel {
             target.onChange().accept(computed.getItems());
             countRows();
             showInherited();
+        }
+    }
+
+    private void applyCaptures() {
+        CurrentRequestRows.Target target = currentRows.targetProperty().get();
+        if (target != null && target.key() == shownKey) {
+            target.onCapturesChange().accept(captures.getItems());
+            countRows();
         }
     }
 
@@ -399,6 +467,7 @@ public final class QuickSettingsPanel {
         projectScope.setText(label("Project", project));
         requestScope.setText(label("Request", request));
         beforeSendTab.setText(label("Before send", request + project));
+        afterResponseTab.setText(label("After response", requestOpen ? captures.getItems().size() : 0));
     }
 
     private static String label(String text, int count) {
@@ -431,6 +500,8 @@ public final class QuickSettingsPanel {
     private void refresh() {
         Project project = session.project();
         boolean open = project != null;
+        watch(session.activeProperty().get());
+        showCaptured();
         emptyLabel.setVisible(!open);
         emptyLabel.setManaged(!open);
         content.setVisible(open);
@@ -472,6 +543,55 @@ public final class QuickSettingsPanel {
         }
         countRows();
         showInherited();
+    }
+
+    private void watch(OpenProject next) {
+        if (watched == next) {
+            return;
+        }
+        if (watched != null) {
+            watched.capturesProperty().removeListener(capturedListener);
+        }
+        watched = next;
+        if (watched != null) {
+            watched.capturesProperty().addListener(capturedListener);
+        }
+    }
+
+    private void showCaptured() {
+        List<CapturedValues.Entry> entries = watched == null
+                ? List.of()
+                : watched.capturedEntries(session.environmentIdProperty().get());
+        capturedRows.getChildren().setAll(entries.stream().map(QuickSettingsPanel::capturedRow).toList());
+        capturedHint.setVisible(entries.isEmpty());
+        capturedHint.setManaged(entries.isEmpty());
+        clearCaptured.setVisible(!entries.isEmpty());
+        clearCaptured.setManaged(!entries.isEmpty());
+    }
+
+    private static Node capturedRow(CapturedValues.Entry entry) {
+        Label name = new Label(entry.name());
+        name.getStyleClass().add("computed-title");
+        Label store = new Label(entry.store() == Capture.Store.SESSION ? "session" : "environment");
+        store.getStyleClass().add("computed-badge");
+        store.setMinWidth(Region.USE_PREF_SIZE);
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox header = new HBox(8, name, spacer, store);
+        header.setAlignment(Pos.CENTER_LEFT);
+        Label value = new Label(entry.value());
+        value.setWrapText(true);
+        value.getStyleClass().add("muted");
+        VBox row = new VBox(4, header, value);
+        row.getStyleClass().add("computed-row");
+        return row;
+    }
+
+    private void clearCapturedValues() {
+        if (watched != null) {
+            watched.clearCaptured(session.environmentIdProperty().get());
+            currentRows.capturedCleared();
+        }
     }
 
     private static void show(QuickVariableList list, List<Variable> expected) {

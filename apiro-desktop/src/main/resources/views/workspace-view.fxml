@@ -34,6 +34,8 @@
 		    </HBox>
 		    <Button fx:id="beforeSendButton" text="Before send" styleClass="link-button" minWidth="-Infinity"
 		            onAction="#onBeforeSend" />
+		    <Button fx:id="afterResponseButton" text="After response" styleClass="link-button" minWidth="-Infinity"
+		            onAction="#onAfterResponse" />
 		</HBox>
         <ProgressBar fx:id="sendProgress" styleClass="send-progress" progress="-1" maxWidth="Infinity" visible="false" />
         <SplitPane fx:id="editorSplit" styleClass="editor-split" orientation="VERTICAL" dividerPositions="0.55" VBox.vgrow="ALWAYS">
