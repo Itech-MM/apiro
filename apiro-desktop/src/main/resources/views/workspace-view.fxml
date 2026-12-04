@@ -30,7 +30,7 @@
 		        <Separator orientation="VERTICAL" styleClass="url-group-divider" />
 		        <VariableField fx:id="urlField" styleClass="url-field" HBox.hgrow="ALWAYS" />
 		        <Separator orientation="VERTICAL" styleClass="url-group-divider" />
-		        <Label text="HTTP/1.1" styleClass="protocol-label" />
+		        <!--<Label text="HTTP/1.1" styleClass="protocol-label" />-->
 		    </HBox>
 		    <Button fx:id="beforeSendButton" text="Before send" styleClass="link-button" minWidth="-Infinity"
 		            onAction="#onBeforeSend" />
