@@ -52,9 +52,12 @@ public final class ProjectJson {
         if (version == project.version()) {
             return project;
         }
+        if (!project.mocks().isEmpty() || project.environments().stream().anyMatch(environment -> environment.mock())) {
+            version = Math.max(version, Project.MOCKS_VERSION);
+        }
         return new Project(project.format(), version, project.id(), project.name(), project.description(),
                 project.settings(), project.auth(), project.headers(), project.variables(),
-                project.environments(), project.items(), project.computed(), project.prerequisites());
+                project.environments(), project.items(), project.computed(), project.prerequisites(), project.mocks());
     }
 
     private static int requiredVersion(List<ProjectItem> items, int found) {

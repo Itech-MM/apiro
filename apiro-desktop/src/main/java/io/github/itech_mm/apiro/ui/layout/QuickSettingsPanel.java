@@ -658,7 +658,7 @@ public final class QuickSettingsPanel {
             List<Variable> projectItems, List<ComputedVariable> rowItems, List<Prerequisite> firstItems) {
         List<Environment> environments = current.environments().stream()
                 .map(environment -> environmentItems != null && environment.id().equals(environmentId)
-                        ? new Environment(environment.id(), environment.name(), environmentItems)
+                        ? environment.withVariables(environmentItems)
                         : environment)
                 .toList();
         return current.withVariables(projectItems != null ? projectItems : current.variables())

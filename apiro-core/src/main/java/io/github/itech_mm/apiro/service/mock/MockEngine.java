@@ -1,0 +1,235 @@
+package io.github.itech_mm.apiro.service.mock;
+
+import com.google.gson.JsonObject;
+import io.github.itech_framework.api_client.utils.CancelToken;
+import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.MockMatch;
+import io.github.itech_mm.apiro.model.MockResponse;
+import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.model.ResponseData;
+import io.github.itech_mm.apiro.service.http.ExchangeResult;
+import io.github.itech_mm.apiro.service.http.HttpStatusText;
+import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
+import io.github.itech_mm.apiro.service.http.SendOutcome;
+import io.github.itech_mm.apiro.service.scenario.Assertions;
+import io.github.itech_mm.apiro.service.scenario.ResponseContext;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.UnaryOperator;
+
+public final class MockEngine {
+
+    private static final long SLICE_MILLIS = 50;
+
+    private final List<MockRule> rules;
+    private final String basePath;
+    private final UnaryOperator<String> resolver;
+    private final MockState state;
+
+    public MockEngine(List<MockRule> rules, String baseUrl, UnaryOperator<String> resolver, MockState state) {
+        this.rules = rules.stream()
+                .filter(MockRule::enabled)
+                .sorted(Comparator.comparingInt(MockRule::priority))
+                .toList();
+        this.basePath = baseUrl == null || baseUrl.isBlank() ? "" : trimSlash(path(baseUrl));
+        this.resolver = resolver == null ? UnaryOperator.identity() : resolver;
+        this.state = state == null ? new MockState() : state;
+    }
+
+    public Optional<MockRule> find(PreparedRequest request) {
+        return rules.stream().filter(rule -> accepts(rule.match(), request)).findFirst();
+    }
+
+    public SendOutcome respond(PreparedRequest request, CancelToken token) {
+        long started = System.nanoTime();
+        Optional<MockRule> found = find(request);
+        if (found.isEmpty() || found.get().responses().isEmpty()) {
+            return done(notMatched(request), started);
+        }
+        MockRule rule = found.get();
+        MockResponse response = rule.responses().get(Math.floorMod(state.next(rule.id()), rule.responses().size()));
+        if (!pause(response.delayMillis(), token)) {
+            return new SendOutcome.Cancelled();
+        }
+        if (response.failure() != null) {
+            return new SendOutcome.Failed(response.failure(),
+                    "Simulated by mock rule '" + rule.name() + "'");
+        }
+        List<KeyValue> headers = new ArrayList<>();
+        for (KeyValue header : response.headers()) {
+            if (header.enabled() && !header.key().isBlank()) {
+                headers.add(KeyValue.of(header.key(), resolver.apply(header.value())));
+            }
+        }
+        String body = resolver.apply(response.body());
+        if (headers.stream().noneMatch(header -> header.key().equalsIgnoreCase("Content-Type"))) {
+            String trimmed = body.trim();
+            if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                headers.add(KeyValue.of("Content-Type", "application/json"));
+            }
+        }
+        return done(new MockResponse(response.status(), headers, body, 0, null), started);
+    }
+
+    private MockResponse notMatched(PreparedRequest request) {
+        JsonObject body = new JsonObject();
+        body.addProperty("error", "No mock rule matched");
+        body.addProperty("method", String.valueOf(request.method()));
+        body.addProperty("path", relativePath(request.url()));
+        return new MockResponse(404, List.of(KeyValue.of("Content-Type", "application/json")), body.toString(), 0,
+                null);
+    }
+
+    private static SendOutcome done(MockResponse response, long started) {
+        long millis = (System.nanoTime() - started) / 1_000_000;
+        ResponseData data = new ResponseData(response.status(), HttpStatusText.of(response.status()), millis, millis,
+                response.body().getBytes(StandardCharsets.UTF_8).length, 1, response.headers(), List.of(),
+                response.body());
+        return new SendOutcome.Done(new ExchangeResult(data, null, List.of()));
+    }
+
+    private boolean accepts(MockMatch match, PreparedRequest request) {
+        if (match.method() != null && match.method() != request.method()) {
+            return false;
+        }
+        return pathMatches(match.path(), relativePath(request.url()))
+                && present(match.query(), query(request.url()), false)
+                && present(match.headers(), request.headers(), true)
+                && bodyMatches(match, request);
+    }
+
+    private boolean present(List<KeyValue> wanted, List<KeyValue> actual, boolean ignoreCase) {
+        return wanted.stream()
+                .filter(condition -> condition.enabled() && !condition.key().isBlank())
+                .allMatch(condition -> actual.stream().anyMatch(entry ->
+                        (ignoreCase ? entry.key().equalsIgnoreCase(condition.key())
+                                : entry.key().equals(condition.key()))
+                                && (condition.value().isEmpty()
+                                || entry.value().equals(resolver.apply(condition.value())))));
+    }
+
+    private boolean bodyMatches(MockMatch match, PreparedRequest request) {
+        if (match.body().isEmpty()) {
+            return true;
+        }
+        String text = request.body() == null ? "" : request.body().text();
+        ResponseContext context = ResponseContext.of(
+                new ResponseData(200, "", 0, 0, 0, 1, request.headers(), List.of(), text));
+        return Assertions.checkAll(match.body(), context, resolver).stream().allMatch(Assertions.Result::passed);
+    }
+
+    private String relativePath(String url) {
+        String full = path(url);
+        if (!basePath.isEmpty() && (full.equals(basePath) || full.startsWith(basePath + "/"))) {
+            String rest = full.substring(basePath.length());
+            return rest.isEmpty() ? "/" : rest;
+        }
+        return full;
+    }
+
+    static boolean pathMatches(String pattern, String path) {
+        if (pattern.isBlank()) {
+            return false;
+        }
+        String[] wanted = segments(pattern);
+        String[] actual = segments(path);
+        for (int i = 0; i < wanted.length; i++) {
+            if (wanted[i].equals("**") && i == wanted.length - 1) {
+                return true;
+            }
+            if (i >= actual.length) {
+                return false;
+            }
+            boolean any = wanted[i].equals("*") || wanted[i].startsWith("{") && wanted[i].endsWith("}");
+            if (!any && !decode(wanted[i]).equals(decode(actual[i]))) {
+                return false;
+            }
+        }
+        return wanted.length == actual.length;
+    }
+
+    private static String[] segments(String path) {
+        String trimmed = trimSlash(path.startsWith("/") ? path.substring(1) : path);
+        return trimmed.isEmpty() ? new String[0] : trimmed.split("/", -1);
+    }
+
+    private static String trimSlash(String path) {
+        int end = path.length();
+        while (end > 0 && path.charAt(end - 1) == '/') {
+            end--;
+        }
+        return path.substring(0, end);
+    }
+
+    private static String path(String url) {
+        String text = url == null ? "" : url.trim();
+        int cut = text.length();
+        for (char mark : new char[] {'?', '#'}) {
+            int at = text.indexOf(mark);
+            if (at >= 0) {
+                cut = Math.min(cut, at);
+            }
+        }
+        text = text.substring(0, cut);
+        int scheme = text.indexOf("://");
+        if (scheme >= 0) {
+            int slash = text.indexOf('/', scheme + 3);
+            return slash < 0 ? "/" : text.substring(slash);
+        }
+        if (text.startsWith("${") && text.indexOf('}') > 0) {
+            text = text.substring(text.indexOf('}') + 1);
+        }
+        return text.startsWith("/") ? text : "/" + text;
+    }
+
+    private static List<KeyValue> query(String url) {
+        List<KeyValue> found = new ArrayList<>();
+        String text = url == null ? "" : url;
+        int hash = text.indexOf('#');
+        if (hash >= 0) {
+            text = text.substring(0, hash);
+        }
+        int start = text.indexOf('?');
+        if (start < 0) {
+            return found;
+        }
+        for (String pair : text.substring(start + 1).split("&")) {
+            int equals = pair.indexOf('=');
+            String key = equals < 0 ? pair : pair.substring(0, equals);
+            String value = equals < 0 ? "" : pair.substring(equals + 1);
+            found.add(KeyValue.of(decode(key.replace('+', ' ')), decode(value.replace('+', ' '))));
+        }
+        return found;
+    }
+
+    private static String decode(String text) {
+        try {
+            return URLDecoder.decode(text.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException error) {
+            return text;
+        }
+    }
+
+    private static boolean pause(long millis, CancelToken token) {
+        long deadline = System.nanoTime() + millis * 1_000_000;
+        while (true) {
+            if (token != null && token.isCancelled()) {
+                return false;
+            }
+            long left = (deadline - System.nanoTime()) / 1_000_000;
+            if (left <= 0) {
+                return true;
+            }
+            try {
+                Thread.sleep(Math.min(left, SLICE_MILLIS));
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+}

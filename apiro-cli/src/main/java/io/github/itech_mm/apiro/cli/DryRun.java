@@ -35,8 +35,7 @@ final class DryRun {
 
     static Project masked(Project project) {
         List<Environment> environments = project.environments().stream()
-                .map(environment -> new Environment(environment.id(), environment.name(),
-                        mask(environment.variables())))
+                .map(environment -> environment.withVariables(mask(environment.variables())))
                 .toList();
         Set<String> secrets = new HashSet<>();
         project.environments().forEach(environment -> addSecrets(environment.variables(), secrets));

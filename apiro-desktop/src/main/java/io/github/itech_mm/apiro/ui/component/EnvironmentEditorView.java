@@ -131,7 +131,7 @@ public class EnvironmentEditorView {
         current = null;
         entries.clear();
         environments.forEach(environment ->
-                entries.add(new Entry(environment.id(), environment.name(), environment.variables())));
+                entries.add(new Entry(environment.id(), environment.name(), environment.variables(), environment.mock())));
         if (entries.isEmpty()) {
             select(null);
         } else {
@@ -143,14 +143,14 @@ public class EnvironmentEditorView {
         store();
         return entries.stream()
                 .map(entry -> new Environment(entry.id, entry.name.isBlank() ? "Environment" : entry.name.trim(),
-                        entry.variables))
+                        entry.variables, entry.mock))
                 .toList();
     }
 
     @FXML
     private void onAdd() {
         Environment created = Environment.of("New environment", List.of());
-        Entry entry = new Entry(created.id(), created.name(), created.variables());
+        Entry entry = new Entry(created.id(), created.name(), created.variables(), created.mock());
         entries.add(entry);
         list.getSelectionModel().select(entry);
         nameField.requestFocus();
@@ -165,7 +165,7 @@ public class EnvironmentEditorView {
         }
         store();
         Environment copy = Environment.of(current.name + " copy", current.variables);
-        Entry entry = new Entry(copy.id(), copy.name(), copy.variables());
+        Entry entry = new Entry(copy.id(), copy.name(), copy.variables(), current.mock);
         entries.add(entries.indexOf(current) + 1, entry);
         list.getSelectionModel().select(entry);
         onChange.run();
@@ -216,10 +216,13 @@ public class EnvironmentEditorView {
 
         private List<Variable> variables;
 
-        private Entry(String id, String name, List<Variable> variables) {
+        private final boolean mock;
+
+        private Entry(String id, String name, List<Variable> variables, boolean mock) {
             this.id = id;
             this.name = name;
             this.variables = variables;
+            this.mock = mock;
         }
 
         @Override

@@ -1,0 +1,125 @@
+package io.github.itech_mm.apiro.service.mock;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.itech_framework.api_client.utils.CancelToken;
+import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.MockMatch;
+import io.github.itech_mm.apiro.model.MockResponse;
+import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestBody;
+import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.repository.ProjectJson;
+import io.github.itech_mm.apiro.service.http.FailureKind;
+import io.github.itech_mm.apiro.service.http.RequestPreparer;
+import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
+import io.github.itech_mm.apiro.service.http.SendOutcome;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class MockEngineTest {
+
+    private static PreparedRequest get(String url) {
+        return new PreparedRequest(HttpMethod.GET, url, List.of(KeyValue.of("Authorization", "Bearer t")),
+                RequestBody.none(), null, List.of());
+    }
+
+    private static MockEngine engine(MockRule... rules) {
+        return new MockEngine(List.of(rules), "http://host/api/v1", text -> text.replace("${id}", "7"), null);
+    }
+
+    private static MockRule rule(String path, int status) {
+        return MockRule.of(path, MockMatch.of(HttpMethod.GET, path), MockResponse.of(status, "{\"id\":\"${id}\"}"));
+    }
+
+    private static int status(SendOutcome outcome) {
+        return ((SendOutcome.Done) outcome).result().response().status();
+    }
+
+    private static int status(MockEngine engine, String url) {
+        return status(engine.respond(get(url), new CancelToken()));
+    }
+
+    @Test
+    void pathsAreMatchedAfterTheBasePath() {
+        MockEngine engine = engine(rule("/pets/{id}", 200));
+        assertEquals(200, status(engine, "http://other/api/v1/pets/3?x=1"));
+        assertEquals(200, status(engine, "${baseUrl}/pets/3/"));
+        assertEquals(404, status(engine, "http://host/api/v1/pets"));
+        assertEquals(404, status(engine, "http://host/api/v1/admin/pets/3"));
+    }
+
+    @Test
+    void bodyAndHeadersAreResolved() {
+        SendOutcome outcome = engine(rule("/a", 201)).respond(get("http://host/api/v1/a"), new CancelToken());
+        var response = ((SendOutcome.Done) outcome).result().response();
+        assertEquals("{\"id\":\"7\"}", response.body());
+        assertEquals("application/json", response.headers().get(0).value());
+    }
+
+    @Test
+    void lowerPriorityNumberWinsAndDisabledRulesAreSkipped() {
+        MockRule late = new MockRule(null, "late", true, 5, null, null, MockMatch.of(null, "/a"),
+                List.of(MockResponse.of(500, "")), null, false);
+        MockRule off = new MockRule(null, "off", false, 0, null, null, MockMatch.of(null, "/a"),
+                List.of(MockResponse.of(418, "")), null, false);
+        assertEquals(204, status(engine(late, off, rule("/a", 204)), "http://host/api/v1/a"));
+    }
+
+    @Test
+    void queryHeaderAndBodyConditions() {
+        MockMatch match = new MockMatch(null, "/a", List.of(KeyValue.of("q", "x y")),
+                List.of(KeyValue.of("authorization", "")), null);
+        MockEngine engine = engine(MockRule.of("r", match, MockResponse.of(200, "")));
+        assertEquals(200, status(engine, "http://host/api/v1/a?q=x+y"));
+        assertEquals(404, status(engine, "http://host/api/v1/a?q=z"));
+        MockMatch body = new MockMatch(null, "/a", null, null,
+                List.of(new Assertion(Assertion.Source.JSON_PATH, "$.name", Assertion.Operator.EQUALS, "tom")));
+        PreparedRequest post = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/a", List.of(),
+                new RequestBody(io.github.itech_mm.apiro.model.BodyType.JSON, "{\"name\":\"tom\"}", null, null, null,
+                        null, null), null, List.of());
+        assertTrue(engine(MockRule.of("r", body, MockResponse.of(200, ""))).find(post).isPresent());
+        assertFalse(engine(MockRule.of("r", body, MockResponse.of(200, ""))).find(get("/a")).isPresent());
+    }
+
+    @Test
+    void responsesCycleUntilTheStateIsReset() {
+        MockRule rule = MockRule.of("r", MockMatch.of(null, "/a"), MockResponse.of(200, ""),
+                MockResponse.of(429, ""));
+        MockState state = new MockState();
+        MockEngine engine = new MockEngine(List.of(rule), "", null, state);
+        assertEquals(200, status(engine, "http://h/a"));
+        assertEquals(429, status(engine, "http://h/a"));
+        assertEquals(200, status(engine, "http://h/a"));
+        state.reset();
+        assertEquals(200, status(engine, "http://h/a"));
+    }
+
+    @Test
+    void failuresCanBeSimulated() {
+        MockRule rule = MockRule.of("r", MockMatch.of(null, "/a"),
+                new MockResponse(0, null, null, 0, FailureKind.TIMEOUT));
+        SendOutcome outcome = new MockEngine(List.of(rule), "", null, null)
+                .respond(get("http://h/a"), new CancelToken());
+        assertEquals(FailureKind.TIMEOUT, ((SendOutcome.Failed) outcome).kind());
+    }
+
+    @Test
+    void mocksAndTheMockFlagAreSaved() {
+        Project plain = Project.create("p")
+                .withItems(List.of(RequestItem.of("a", HttpMethod.GET, "http://x")));
+        assertTrue(ProjectJson.fromJson(ProjectJson.toJson(plain)).version() < Project.MOCKS_VERSION);
+        MockRule rule = rule("/a", 200);
+        Project loaded = ProjectJson.fromJson(ProjectJson.toJson(plain.withMocks(List.of(rule))
+                .withEnvironments(List.of(new Environment("m", "Mock", List.of(), true)))));
+        assertEquals(Project.MOCKS_VERSION, loaded.version());
+        assertEquals(List.of(rule), loaded.mocks());
+        assertTrue(loaded.environments().get(0).mock());
+    }
+}

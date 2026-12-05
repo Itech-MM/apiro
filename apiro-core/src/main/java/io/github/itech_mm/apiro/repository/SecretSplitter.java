@@ -35,7 +35,7 @@ public final class SecretSplitter {
                     variables.add(variable);
                 }
             }
-            environments.add(new Environment(environment.id(), environment.name(), variables));
+            environments.add(environment.withVariables(variables));
         }
         return new Split(withEnvironments(project, environments), next);
     }
@@ -52,7 +52,7 @@ public final class SecretSplitter {
                     variables.add(variable);
                 }
             }
-            environments.add(new Environment(environment.id(), environment.name(), variables));
+            environments.add(environment.withVariables(variables));
         }
         return withEnvironments(project, environments);
     }

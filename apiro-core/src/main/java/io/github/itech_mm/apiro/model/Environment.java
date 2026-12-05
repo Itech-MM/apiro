@@ -4,12 +4,20 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public record Environment(String id, String name, List<Variable> variables) {
+public record Environment(String id, String name, List<Variable> variables, boolean mock) {
 
     public Environment {
         id = id == null || id.isBlank() ? UUID.randomUUID().toString() : id;
         name = name == null ? "" : name;
         variables = variables == null ? List.of() : List.copyOf(variables);
+    }
+
+    public Environment(String id, String name, List<Variable> variables) {
+        this(id, name, variables, false);
+    }
+
+    public Environment withVariables(List<Variable> next) {
+        return new Environment(id, name, next, mock);
     }
 
     public static Environment of(String name, List<Variable> variables) {

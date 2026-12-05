@@ -168,7 +168,7 @@ public final class VarCommand implements Command {
             return new Scope("environment '" + found.name() + "'", found.id(), found.variables(), next -> {
                 List<Environment> environments = new ArrayList<>(project.environments());
                 environments.set(environments.indexOf(found),
-                        new Environment(found.id(), found.name(), next));
+                        found.withVariables(next));
                 return ProjectEdits.withEnvironments(project, environments);
             });
         }
