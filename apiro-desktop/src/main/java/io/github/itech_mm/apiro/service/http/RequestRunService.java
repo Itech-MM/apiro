@@ -4,6 +4,9 @@ import io.github.itech_framework.api_client.utils.CancelToken;
 import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_framework.core.annotations.methods.PreDestroy;
+import io.github.itech_mm.apiro.service.mock.MockTransport;
+import io.github.itech_mm.apiro.service.mock.MockState;
+import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
 import javafx.application.Platform;
@@ -75,7 +78,8 @@ public class RequestRunService {
         }
     }
 
-    public boolean run(String requestId, PreparedRequest request, Consumer<SendOutcome> onFinished) {
+    public boolean run(String requestId, RequestTransport transport, PreparedRequest request,
+                       Consumer<SendOutcome> onFinished) {
         if (requestId == null) {
             return false;
         }
@@ -89,7 +93,7 @@ public class RequestRunService {
         boolean sslVerification = appSettings == null || appSettings.isSslVerification();
         boolean cookiesEnabled = appSettings == null || appSettings.isCookiesEnabled();
         try {
-            CompletableFuture.supplyAsync(() -> executor.send(request, token, sslVerification, cookiesEnabled), pool)
+            CompletableFuture.supplyAsync(() -> transport.send(request, token, sslVerification, cookiesEnabled), pool)
                     .whenComplete((outcome, error) -> Platform.runLater(
                             () -> finish(requestId, token, outcome != null ? outcome : failure(error),
                                     request.unresolved(), onFinished)));
@@ -99,7 +103,7 @@ public class RequestRunService {
         return true;
     }
 
-    public boolean runSteps(String requestId, Function<Function<PreparedRequest, SendOutcome>, Result> steps,
+    public boolean runSteps(String requestId, RequestTransport transport, Function<Function<PreparedRequest, SendOutcome>, Result> steps,
                             Consumer<SendOutcome> onFinished) {
         if (requestId == null) {
             return false;
@@ -114,7 +118,7 @@ public class RequestRunService {
         boolean sslVerification = appSettings == null || appSettings.isSslVerification();
         boolean cookiesEnabled = appSettings == null || appSettings.isCookiesEnabled();
         Function<PreparedRequest, SendOutcome> sender =
-                request -> executor.send(request, token, sslVerification, cookiesEnabled);
+                request -> transport.send(request, token, sslVerification, cookiesEnabled);
         try {
             CompletableFuture.supplyAsync(() -> steps.apply(sender), pool)
                     .whenComplete((result, error) -> Platform.runLater(() -> finish(requestId, token,
@@ -124,6 +128,10 @@ public class RequestRunService {
             finish(requestId, token, failure(error), List.of(), onFinished);
         }
         return true;
+    }
+
+    public RequestTransport transport(Project project, String environmentId) {
+        return MockTransport.select(project, environmentId, executor, mockState);
     }
 
     public void cancel(String requestId) {

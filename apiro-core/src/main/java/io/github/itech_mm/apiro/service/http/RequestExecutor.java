@@ -47,7 +47,7 @@ import java.lang.reflect.Proxy;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
-public class RequestExecutor {
+public class RequestExecutor implements RequestTransport {
 
     private static final Pattern CHARSET = Pattern.compile("charset=\"?([^;\"\\s]+)", Pattern.CASE_INSENSITIVE);
 
@@ -80,6 +80,7 @@ public class RequestExecutor {
         return send(request, token, calls);
     }
 
+    @Override
     public SendOutcome send(PreparedRequest request, CancelToken token,
                             boolean sslVerification, boolean cookiesEnabled) {
         return send(request, token, clientFor(sslVerification, cookiesEnabled));

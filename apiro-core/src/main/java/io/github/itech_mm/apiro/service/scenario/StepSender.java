@@ -8,4 +8,7 @@ import io.github.itech_mm.apiro.service.http.SendOutcome;
 public interface StepSender {
 
     SendOutcome send(PreparedRequest request, CancelToken token);
+
+    default void reset() {
+    }
 }

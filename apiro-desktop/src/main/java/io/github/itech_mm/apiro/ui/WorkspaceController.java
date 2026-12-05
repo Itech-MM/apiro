@@ -29,6 +29,9 @@ import io.github.itech_framework.java_fx.annotations.components.FxScope;
 import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
+import io.github.itech_framework.api_client.utils.CancelToken;
+import io.github.itech_mm.apiro.service.mock.MockTransport;
+import io.github.itech_mm.apiro.service.http.RequestTransport;
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.Capture;
@@ -301,8 +304,8 @@ public class WorkspaceController implements Routable {
 		}
 
 		@Override
-		public StepSender sender() {
-			return (request, token) -> executor.send(request, token,
+		public StepSender sender(Project project, String environmentId) {
+			return MockTransport.steps(project, environmentId, executor,
 					appSettings == null || appSettings.isSslVerification(),
 					appSettings == null || appSettings.isCookiesEnabled());
 		}
@@ -1583,14 +1586,16 @@ public class WorkspaceController implements Routable {
 		refreshEdits();
 		RequestItem edited = state.draft.withName(find(state).map(RequestItem::name).orElse(state.draft.name()));
 		PreparedRequest prepared;
+		Project preview;
+		String environmentId;
 		try {
-			Project preview = ProjectTree.withRequest(state.owner.project(), edited);
+			preview = ProjectTree.withRequest(state.owner.project(), edited);
 			if (!Prerequisites.effective(preview, edited.id()).isEmpty()) {
 				dispatchAfterOthers(state, edited, preview);
 				return;
 			}
 			RequestSettings defaultSettings = appSettings == null ? null : appSettings.defaultRequestSettings();
-			String environmentId = state.owner.environmentIdProperty().get();
+			environmentId = state.owner.environmentIdProperty().get();
 			prepared = RequestPreparer.prepareWithCaptured(preview, environmentId, edited.id(), List.of(), List.of(),
 					state.owner.capturedLayer(environmentId), List.of(), null, List.of(), "", defaultSettings);
 		} catch (RuntimeException e) {
@@ -1599,22 +1604,24 @@ public class WorkspaceController implements Routable {
 			return;
 		}
 		if (prepared.unresolved().isEmpty()) {
-			dispatch(state, edited, prepared);
+			dispatch(state, edited, preview, environmentId, prepared);
 			return;
 		}
-		confirmUnresolved(prepared.unresolved(), () -> dispatch(state, edited, prepared));
+		PreparedRequest ready = prepared;
+		Project project = preview;
+		String chosen = environmentId;
+		confirmUnresolved(ready.unresolved(), () -> dispatch(state, edited, project, chosen, ready));
 	}
 
-	private void dispatch(OpenRequest state, RequestItem sent, PreparedRequest prepared) {
+	private void dispatch(OpenRequest state, RequestItem sent, Project project, String environmentId,
+			PreparedRequest prepared) {
 		if (runService.isRunning(state.id)) {
 			return;
 		}
-		OpenProject target = state.owner;
-		String environmentId = target.environmentIdProperty().get();
-		String environmentName = target.project().findEnvironment(environmentId).map(Environment::name).orElse("");
+		String environmentName = project.findEnvironment(environmentId).map(Environment::name).orElse("");
 		long sentAt = System.currentTimeMillis();
 		long started = System.nanoTime();
-		runService.run(state.id, prepared,
+		runService.run(state.id, runService.transport(project, environmentId), prepared,
 				outcome -> finished(state, sent, environmentId, environmentName, sentAt, started, outcome));
 	}
 
@@ -1648,7 +1655,7 @@ public class WorkspaceController implements Routable {
 		RequestSettings defaultSettings = appSettings == null ? null : appSettings.defaultRequestSettings();
 		AtomicLong sentAt = new AtomicLong();
 		AtomicLong started = new AtomicLong();
-		runService.runSteps(state.id, sender -> {
+		runService.runSteps(state.id, runService.transport(preview, environmentId), sender -> {
 			Prerequisites.Outcome first = Prerequisites.run(preview, environmentId, sent.id(),
 					prerequisiteHost(target, preview, environmentId, environmentName, defaultSettings, sender));
 			if (!first.success()) {

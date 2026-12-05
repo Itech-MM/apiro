@@ -2,6 +2,7 @@ package io.github.itech_mm.apiro.ui.scenario;
 
 import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.dependency.Use;
+import io.github.itech_mm.apiro.service.mock.MockTransport;
 import io.github.itech_mm.apiro.ui.component.AuthEditorView;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestSettings;
@@ -46,11 +47,11 @@ public class ScenarioWorkspace {
         }
 
         @Override
-        public StepSender sender() {
+        public StepSender sender(Project project, String environmentId) {
             if (delegate != null) {
-                return delegate.sender();
+                return delegate.sender(project, environmentId);
             }
-            return (request, token) -> executor.send(request, token,
+            return MockTransport.steps(project, environmentId, executor,
                     appSettings == null || appSettings.isSslVerification(),
                     appSettings == null || appSettings.isCookiesEnabled());
         }

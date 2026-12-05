@@ -88,6 +88,7 @@ public final class ScenarioRunner {
                     List.of(), elapsed(started)));
         }
         listener.onStarted(plan.steps());
+        sender.reset();
         Map<String, String> extracted = new LinkedHashMap<>();
         List<StepResult> results = new ArrayList<>();
         Set<String> executed = new LinkedHashSet<>();

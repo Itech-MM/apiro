@@ -84,7 +84,7 @@ public final class ScenarioPane extends BorderPane {
 
         String environmentId();
 
-        StepSender sender();
+        StepSender sender(Project project, String environmentId);
 
         default RequestSettings defaultSettings() {
             return RequestSettings.defaults().withDefaults();
@@ -1343,7 +1343,7 @@ public final class ScenarioPane extends BorderPane {
         ScenarioItem scenario = current;
         Project project = host.project();
         String environment = host.environmentId();
-        StepSender sender = host.sender();
+        StepSender sender = host.sender(project, environment);
         RequestSettings defaultSettings = host.defaultSettings();
         RunStore store = host.runStore();
         long startedAt = System.currentTimeMillis();

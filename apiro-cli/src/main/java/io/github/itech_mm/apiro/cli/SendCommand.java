@@ -3,6 +3,8 @@ package io.github.itech_mm.apiro.cli;
 import io.github.itech_framework.api_client.utils.CancelToken;
 import io.github.itech_framework.core.annotations.components.levels.Presentation;
 import io.github.itech_framework.core.annotations.dependency.Use;
+import io.github.itech_mm.apiro.service.mock.MockTransport;
+import io.github.itech_mm.apiro.service.mock.MockState;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ResponseData;
@@ -130,7 +132,10 @@ public final class SendCommand implements Command {
 
         String method = prepared.method().name();
         String url = printable(prepared.url());
-        SendOutcome outcome = executor.send(prepared, new CancelToken());
+        SendOutcome outcome = MockTransport.isMock(used, environmentId)
+                ? new MockTransport(used, environmentId, new MockState())
+                        .send(prepared, new CancelToken(), true, false)
+                : executor.send(prepared, new CancelToken());
         if (outcome instanceof SendOutcome.Done done) {
             ResponseData data = done.result().response();
             String body = arguments.flag(PRETTY) ? SendOutput.pretty(data.body()) : data.body();
