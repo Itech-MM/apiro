@@ -33,6 +33,7 @@ public final class SendCommand implements Command {
     private static final String ALLOW_UNRESOLVED = "--allow-unresolved";
     private static final String PRETTY = "--pretty";
     private static final String DRY_RUN = "--dry-run";
+    private static final String MOCK = "--mock";
     private static final int SEND_FAILED = 1;
     private static final int HTTP_ERROR = 3;
 
@@ -69,6 +70,7 @@ public final class SendCommand implements Command {
                   --allow-unresolved    Send even when some variables have no value
                   --dry-run             Print the final request without sending it. Secrets
                                         and authorization are shown as ***
+                  --mock                Send against the mock engine instead of the network
 
                 Changes for this send only, never saved:
                   --body <text>         Replace the body
@@ -98,7 +100,7 @@ public final class SendCommand implements Command {
 
     @Override
     public Set<String> flagOptions() {
-        return Set.of(INCLUDE, INCLUDE_SHORT, JSON, PRETTY, FAIL, ALLOW_UNRESOLVED, DRY_RUN);
+        return Set.of(INCLUDE, INCLUDE_SHORT, JSON, PRETTY, FAIL, ALLOW_UNRESOLVED, DRY_RUN, MOCK);
     }
 
     @Override
@@ -132,7 +134,8 @@ public final class SendCommand implements Command {
 
         String method = prepared.method().name();
         String url = printable(prepared.url());
-        SendOutcome outcome = MockTransport.isMock(used, environmentId)
+        boolean mocked = arguments.flag(MOCK) || MockTransport.isMock(used, environmentId);
+        SendOutcome outcome = mocked
                 ? new MockTransport(used, environmentId, new MockState())
                         .send(prepared, new CancelToken(), true, false)
                 : executor.send(prepared, new CancelToken());
@@ -140,10 +143,10 @@ public final class SendCommand implements Command {
             ResponseData data = done.result().response();
             String body = arguments.flag(PRETTY) ? SendOutput.pretty(data.body()) : data.body();
             if (arguments.flag(JSON)) {
-                SendOutput.json(out, SendOutput.response(found, method, url, data, body));
+                SendOutput.json(out, SendOutput.response(found, method, url, data, body, mocked));
             } else {
                 err.println(method + " " + url + " -> " + data.status() + " " + data.statusText() + " ("
-                        + data.totalMillis() + " ms, " + data.sizeBytes() + " bytes)");
+                        + data.totalMillis() + " ms, " + data.sizeBytes() + " bytes)" + (mocked ? " [mock]" : ""));
                 if (arguments.flag(INCLUDE) || arguments.flag(INCLUDE_SHORT)) {
                     SendOutput.headers(out, data);
                 }
@@ -159,7 +162,7 @@ public final class SendCommand implements Command {
         }
         if (arguments.flag(JSON)) {
             SendOutput.json(out,
-                    new SendOutput.Failure(found.request().id(), found.path(), method, url, kind, message));
+                    new SendOutput.Failure(found.request().id(), found.path(), method, url, kind, message, mocked));
         } else {
             err.println("apiro: " + method + " " + url + " failed (" + kind + "): " + message);
         }

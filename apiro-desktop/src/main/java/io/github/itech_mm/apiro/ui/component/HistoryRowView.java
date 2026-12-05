@@ -14,6 +14,7 @@ import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.scenario.StepSummary;
 import javafx.fxml.FXML;
 import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 
 @FxComponent("/views/components/history-row.fxml")
@@ -35,6 +36,9 @@ public class HistoryRowView {
 
     @FXML
     private Label urlLabel;
+
+    @FXML
+    private Label mockLabel;
 
     @FXML
     private Label environmentLabel;
@@ -67,6 +71,14 @@ public class HistoryRowView {
         nameLabel.setText(item.name().isBlank() ? (item.scenario() ? "Untitled scenario" : "Untitled request")
                 : item.name());
         urlLabel.setText(item.detail());
+        boolean mocked = item.mocked();
+        mockLabel.setVisible(mocked);
+        mockLabel.setManaged(mocked);
+        if (mocked && !item.mockRuleName().isBlank()) {
+            mockLabel.setTooltip(new Tooltip("Mocked by " + item.mockRuleName()));
+        } else {
+            mockLabel.setTooltip(mocked ? new Tooltip("Mock environment") : null);
+        }
         environmentLabel.setText(item.environmentName());
         statusLabel.getStyleClass().removeIf(style -> style.startsWith("status-") && !style.equals("status-text"));
         statusLabel.getStyleClass().add(styleFor(item));

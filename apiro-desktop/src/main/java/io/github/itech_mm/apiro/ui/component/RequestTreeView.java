@@ -12,12 +12,18 @@ import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_framework.java_fx.ui.dialog.ModalDialog;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
+import io.github.itech_mm.apiro.service.http.ExchangeResult;
+import io.github.itech_mm.apiro.service.http.RequestRunService;
+import io.github.itech_mm.apiro.service.http.SendOutcome;
+import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
+import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.session.ProjectSlot;
@@ -31,6 +37,7 @@ import io.github.itech_mm.apiro.ui.settings.ImportManifestDialog;
 import io.github.itech_mm.apiro.ui.settings.FolderSettingsDialog;
 import io.github.itech_mm.apiro.ui.settings.ProjectSettingsDialog;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -119,6 +126,9 @@ public class RequestTreeView {
 
     @Use
     private AppSettings appSettings;
+
+    @Use
+    private RequestRunService runService;
 
     @FxUse(scope = FxScope.PROTOTYPE)
     private FxProvider<AuthEditorView> authEditors;
@@ -586,6 +596,44 @@ public class RequestTreeView {
         session.duplicate(node.getValue().id()).ifPresent(this::select);
     }
 
+    private void mockRequestItem(TreeItem<ProjectItem> node) {
+        if (node == null || isRoot(node) || !(node.getValue() instanceof RequestItem request)) {
+            return;
+        }
+        activateOwner(node);
+        var project = session.project();
+        if (project == null) {
+            return;
+        }
+        String envId = session.environmentIdProperty().get();
+        VariableResolver resolver = VariableResolver.forItem(project, envId, request.id());
+        String baseUrl = resolver.value("baseUrl").map(resolver::resolve).orElse("");
+        ExchangeResult lastResult = runService.lastResult(request.id())
+                .map(RequestRunService.Result::outcome)
+                .filter(SendOutcome.Done.class::isInstance)
+                .map(outcome -> ((SendOutcome.Done) outcome).result())
+                .orElse(null);
+        MockRule.Source source = lastResult != null ? MockRule.Source.CAPTURED : MockRule.Source.MANUAL;
+        MockRule rule = MockRules.fromRequest(request, lastResult, baseUrl, source);
+        Runnable commit = () -> {
+            session.updateProject(current -> {
+                List<MockRule> next = new ArrayList<>(current.mocks());
+                next.add(rule);
+                return current.withMocks(next);
+            });
+            status.show("Created mock rule: " + rule.name());
+        };
+        String body = rule.responses().isEmpty() ? "" : rule.responses().get(0).body();
+        Optional<String> warning = MockRules.looksLikeSecret(body);
+        if (warning.isPresent()) {
+            AlertDialog.builder().level(AlertDialog.Level.WARNING).title("Possible secret in mock body")
+                    .message(warning.get()).addOwner(owner()).addButton("Save anyway", commit)
+                    .addButton("Cancel", null).build().showAsync();
+        } else {
+            commit.run();
+        }
+    }
+
     private void deleteItem(TreeItem<ProjectItem> node) {
         if (isRoot(node)) {
             return;
@@ -732,6 +780,7 @@ public class RequestTreeView {
         private final SeparatorMenuItem separator = new SeparatorMenuItem();
         private final MenuItem rename = new MenuItem("Rename");
         private final MenuItem duplicate = new MenuItem("Duplicate");
+        private final MenuItem mockRequest = new MenuItem("Mock this request");
         private final MenuItem delete = new MenuItem("Delete");
         private final MenuItem removeFromWorkspace = new MenuItem("Remove project from workspace");
 
@@ -748,6 +797,7 @@ public class RequestTreeView {
             newFolder.setOnAction(event -> addFolder(getTreeItem()));
             rename.setOnAction(event -> renameItem(getTreeItem()));
             duplicate.setOnAction(event -> duplicateItem(getTreeItem()));
+            mockRequest.setOnAction(event -> mockRequestItem(getTreeItem()));
             delete.setOnAction(event -> deleteItem(getTreeItem()));
             projectSettings.setOnAction(event -> openProjectSettings(getTreeItem()));
             folderSettings.setOnAction(event -> openFolderSettings(getTreeItem()));
@@ -759,6 +809,7 @@ public class RequestTreeView {
             newFolder.setGraphic(menuIcon("icon-folder-plus"));
             rename.setGraphic(menuIcon("icon-edit"));
             duplicate.setGraphic(menuIcon("icon-copy"));
+            mockRequest.setGraphic(menuIcon("icon-mock"));
             delete.setGraphic(menuIcon("icon-trash"));
             projectSettings.setGraphic(menuIcon("icon-settings"));
             folderSettings.setGraphic(menuIcon("icon-settings"));
@@ -768,7 +819,7 @@ public class RequestTreeView {
             rename.setAccelerator(new KeyCodeCombination(KeyCode.F2));
             duplicate.setAccelerator(DUPLICATE_KEYS);
             delete.setAccelerator(new KeyCodeCombination(KeyCode.DELETE));
-            menu.getItems().addAll(newRequest, newScenario, newFolder, separator, rename, duplicate, delete, settingsSeparator,
+            menu.getItems().addAll(newRequest, newScenario, newFolder, separator, rename, duplicate, mockRequest, delete, settingsSeparator,
                     importEndpoints, projectSettings, folderSettings, deleteSeparator, deleteProject, removeFromWorkspace);
             setOnDragDetected(this::onDragDetected);
             setOnDragOver(this::onDragOver);
@@ -805,6 +856,7 @@ public class RequestTreeView {
             separator.setVisible(!root);
             rename.setVisible(!root);
             duplicate.setVisible(!root);
+            mockRequest.setVisible(!root && item instanceof RequestItem);
             delete.setVisible(!root);
             boolean folder = !root && item instanceof Folder;
             settingsSeparator.setVisible(root || folder);

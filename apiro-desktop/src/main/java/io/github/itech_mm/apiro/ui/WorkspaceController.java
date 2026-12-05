@@ -9,15 +9,19 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -29,26 +33,16 @@ import io.github.itech_framework.java_fx.annotations.components.FxScope;
 import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
-import io.github.itech_framework.api_client.utils.CancelToken;
-import io.github.itech_mm.apiro.service.mock.MockTransport;
-import io.github.itech_mm.apiro.service.http.RequestTransport;
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.Capture;
-import io.github.itech_mm.apiro.model.Prerequisite;
-import java.util.function.Function;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.CompletableFuture;
-import io.github.itech_mm.apiro.service.prerequisite.Prerequisites;
-import io.github.itech_mm.apiro.service.capture.Captures;
-import io.github.itech_mm.apiro.service.capture.CapturedValues;
 import io.github.itech_mm.apiro.model.ComputedVariable;
-import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.model.Prerequisite;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestBody;
@@ -57,21 +51,28 @@ import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.LastRun;
 import io.github.itech_mm.apiro.repository.OpenProjectsStore;
+import io.github.itech_mm.apiro.service.capture.CapturedValues;
+import io.github.itech_mm.apiro.service.capture.Captures;
 import io.github.itech_mm.apiro.service.history.RequestHistory;
+import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.http.RequestExecutor;
 import io.github.itech_mm.apiro.service.http.RequestPreparer;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
+import io.github.itech_mm.apiro.service.mock.MockRules;
+import io.github.itech_mm.apiro.service.mock.MockTransport;
+import io.github.itech_mm.apiro.service.prerequisite.Prerequisites;
 import io.github.itech_mm.apiro.service.project.Inheritance;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
 import io.github.itech_mm.apiro.service.scenario.CsvData;
 import io.github.itech_mm.apiro.service.scenario.RunStore;
-import io.github.itech_mm.apiro.service.scenario.ScenarioScope;
 import io.github.itech_mm.apiro.service.scenario.ScenarioEdit;
+import io.github.itech_mm.apiro.service.scenario.ScenarioScope;
 import io.github.itech_mm.apiro.service.scenario.StepSender;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
@@ -116,8 +117,8 @@ import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.SplitPane.Divider;
 import javafx.scene.control.Tab;
-import javafx.scene.control.Tooltip;
 import javafx.scene.control.TabPane;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.InputMethodEvent;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
@@ -248,6 +249,9 @@ public class WorkspaceController implements Routable {
 
 	@Use
 	private AppSettings appSettings;
+	
+	@Use
+	private AppStatus status;
 
 	private List<String> savedOrder = new ArrayList<>();
 	private String savedSelected = "";
@@ -549,7 +553,37 @@ public class WorkspaceController implements Routable {
 
 	private void setupResponse() {
 		response = responsePanels.create();
+		response.setOnSaveMock(this::saveResponseAsMock);
 		responsePane.getChildren().setAll(response.getRoot());
+	}
+
+	private void saveResponseAsMock(ExchangeResult result) {
+		if (active == null || result == null) {
+			return;
+		}
+		OpenProject target = active.owner;
+		Project project = target.project();
+		String envId = target.environmentIdProperty().get();
+		VariableResolver resolver = VariableResolver.forItem(project, envId, active.id);
+		String baseUrl = resolver.value("baseUrl").map(resolver::resolve).orElse("");
+		MockRule rule = MockRules.fromRequest(active.draft, result, baseUrl, MockRule.Source.CAPTURED);
+		Runnable commit = () -> {
+			target.updateProject(current -> {
+				List<MockRule> next = new ArrayList<>(current.mocks());
+				next.add(rule);
+				return current.withMocks(next);
+			});
+			status.show("Saved mock rule: " + rule.name());
+		};
+		String body = rule.responses().isEmpty() ? "" : rule.responses().get(0).body();
+		Optional<String> warning = MockRules.looksLikeSecret(body);
+		if (warning.isPresent()) {
+			AlertDialog.builder().level(AlertDialog.Level.WARNING).title("Possible secret in mock body")
+					.message(warning.get()).addOwner(owner()).addButton("Save anyway", commit)
+					.addButton("Cancel", null).build().showAsync();
+		} else {
+			commit.run();
+		}
 	}
 
 	private void setupSections() {

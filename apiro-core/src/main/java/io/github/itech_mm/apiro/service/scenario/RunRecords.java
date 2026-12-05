@@ -28,6 +28,11 @@ public final class RunRecords {
 
     public static RunRecord of(ScenarioItem scenario, String environmentName, long startedAt, ScenarioResult result,
                                Function<Step, String> labels) {
+        return of(scenario, environmentName, startedAt, result, labels, false);
+    }
+
+    public static RunRecord of(ScenarioItem scenario, String environmentName, long startedAt, ScenarioResult result,
+                               Function<Step, String> labels, boolean mocked) {
         List<RunStep> steps = new ArrayList<>();
         StringBuilder log = new StringBuilder();
         for (StepResult step : result.steps()) {
@@ -37,7 +42,7 @@ public final class RunRecords {
         }
         log.append(RunLog.summary(result)).append('\n');
         return new RunRecord(String.valueOf(startedAt), startedAt, scenario.name(), environmentName,
-                result.state().name(), result.message(), result.millis(), steps, log.toString());
+                result.state().name(), result.message(), result.millis(), steps, log.toString(), mocked);
     }
 
     public static List<RunRecord> add(List<RunRecord> existing, RunRecord next, int limit) {

@@ -58,7 +58,10 @@ class MockEngineTest {
     @Test
     void bodyAndHeadersAreResolved() {
         SendOutcome outcome = engine(rule("/a", 201)).respond(get("http://host/api/v1/a"), new CancelToken());
-        var response = ((SendOutcome.Done) outcome).result().response();
+        var result = ((SendOutcome.Done) outcome).result();
+        var response = result.response();
+        assertTrue(result.mocked());
+        assertEquals("/a", result.mockRuleName());
         assertEquals("{\"id\":\"7\"}", response.body());
         assertEquals("application/json", response.headers().get(0).value());
     }
@@ -121,5 +124,22 @@ class MockEngineTest {
         assertEquals(Project.MOCKS_VERSION, loaded.version());
         assertEquals(List.of(rule), loaded.mocks());
         assertTrue(loaded.environments().get(0).mock());
+    }
+
+    @Test
+    void olderProjectVersionIsBumpedWhenMocksAreAdded() {
+        Project v1 = ProjectJson.fromJson(ProjectJson.toJson(Project.create("legacy")));
+        assertEquals(Project.BASE_VERSION, v1.version());
+        Project withMockRule = ProjectJson.fromJson(ProjectJson.toJson(v1.withMocks(List.of(rule("/a", 200)))));
+        assertEquals(Project.MOCKS_VERSION, withMockRule.version());
+        Project withMockEnv = ProjectJson.fromJson(
+                ProjectJson.toJson(v1.withEnvironments(List.of(Environment.mock("Mock", List.of())))));
+        assertEquals(Project.MOCKS_VERSION, withMockEnv.version());
+    }
+
+    @Test
+    void nullRulesAndTrailingQuestionMarkAreHandledSafely() {
+        MockEngine empty = new MockEngine(null, "", null, null);
+        assertEquals(404, status(empty, "http://host/a?"));
     }
 }

@@ -995,10 +995,11 @@ public final class ScenarioPane extends BorderPane {
     }
 
     private static List<RunRecord> persist(RunStore store, ScenarioItem scenario, String environmentName,
-                                           long startedAt, ScenarioResult result, Map<String, String> labels) {
+                                           long startedAt, ScenarioResult result, Map<String, String> labels,
+                                           boolean mocked) {
         try {
             return store.add(scenario.id(), RunRecords.of(scenario, environmentName, startedAt, result,
-                    step -> labels.getOrDefault(step.id(), RunLog.label(step))));
+                    step -> labels.getOrDefault(step.id(), RunLog.label(step)), mocked));
         } catch (RuntimeException error) {
             return null;
         }
@@ -1349,6 +1350,8 @@ public final class ScenarioPane extends BorderPane {
         long startedAt = System.currentTimeMillis();
         String environmentName = project == null ? ""
                 : project.findEnvironment(environment).map(Environment::name).orElse("");
+        boolean mocked = project != null
+                && project.findEnvironment(environment).map(Environment::mock).orElse(false);
         Map<String, String> labels = stepLabels(scenario);
         refreshRunState();
         refreshIterationBar();
@@ -1387,7 +1390,7 @@ public final class ScenarioPane extends BorderPane {
         pool.execute(() -> {
             try {
                 new ScenarioRunner(sender, defaultSettings).run(project, environment, scenario, token,
-                        listener(scenario, view, store, startedAt, environmentName, labels));
+                        listener(scenario, view, store, startedAt, environmentName, labels, mocked));
             } catch (RuntimeException error) {
                 Platform.runLater(() -> {
                     view.running = false;
@@ -1507,7 +1510,7 @@ public final class ScenarioPane extends BorderPane {
     }
 
     private ScenarioListener listener(ScenarioItem scenario, RunView view, RunStore store, long startedAt,
-                                      String environmentName, Map<String, String> labels) {
+                                      String environmentName, Map<String, String> labels, boolean mocked) {
         return new ScenarioListener() {
             @Override
             public void onStarted(List<Step> steps) {
@@ -1539,7 +1542,7 @@ public final class ScenarioPane extends BorderPane {
 
             @Override
             public void onFinished(ScenarioResult result) {
-                List<RunRecord> persisted = persist(store, scenario, environmentName, startedAt, result, labels);
+                List<RunRecord> persisted = persist(store, scenario, environmentName, startedAt, result, labels, mocked);
                 Platform.runLater(() -> {
                     if (persisted != null) {
                         saved.put(scenario.id(), persisted);

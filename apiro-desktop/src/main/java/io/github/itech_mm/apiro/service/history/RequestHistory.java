@@ -4,6 +4,7 @@ import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_framework.core.annotations.methods.PreDestroy;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
+import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RunRecord;
@@ -62,7 +63,9 @@ public class RequestHistory {
 
     public void record(OpenProject project, RequestItem sent, String environmentName, long sentAtMillis,
                        long elapsedMillis, SendOutcome outcome) {
-        RequestHistories.of(sent, environmentName, sentAtMillis, elapsedMillis, outcome)
+        String envId = project.environmentIdProperty().get();
+        boolean mockedEnv = project.project().findEnvironment(envId).map(Environment::mock).orElse(false);
+        RequestHistories.of(sent, environmentName, sentAtMillis, elapsedMillis, outcome, mockedEnv)
                 .ifPresent(entry -> append(project.file(), project.id(), entry));
     }
 

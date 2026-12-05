@@ -17,12 +17,13 @@ public final class HistoryItems {
     public static HistoryItem ofRequest(RequestHistoryEntry entry) {
         return new HistoryItem(HistoryItem.Kind.REQUEST, entry.requestId(), entry.requestName(), entry.method(),
                 entry.urlTemplate(), entry.environmentName(), entry.sentAtMillis(), entry.status(), "",
-                entry.failure(), entry.durationMillis(), entry.sizeBytes());
+                entry.failure(), entry.durationMillis(), entry.sizeBytes(), entry.mocked(), entry.mockRuleName());
     }
 
     public static HistoryItem ofRun(String scenarioId, RunRecord run) {
         return new HistoryItem(HistoryItem.Kind.SCENARIO, scenarioId, run.scenarioName(), SCENARIO_METHOD,
-                detail(run), run.environmentName(), run.startedAt(), 0, run.state(), "", run.millis(), 0);
+                detail(run), run.environmentName(), run.startedAt(), 0, run.state(), "", run.millis(), 0,
+                run.mocked(), "");
     }
 
     public static List<HistoryItem> merge(List<HistoryItem> requests, List<HistoryItem> runs) {
@@ -49,7 +50,8 @@ public final class HistoryItems {
     private static String text(HistoryItem item) {
         String status = item.status() > 0 ? String.valueOf(item.status()) : "";
         String kind = item.scenario() ? "scenario" : "";
+        String mockTag = item.mocked() ? "mock" : "";
         return String.join("\n", item.name(), item.method(), item.detail(), item.environmentName(), status,
-                item.state(), item.failure(), kind).toLowerCase(Locale.ROOT);
+                item.state(), item.failure(), kind, mockTag, item.mockRuleName()).toLowerCase(Locale.ROOT);
     }
 }

@@ -14,6 +14,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
@@ -36,6 +37,9 @@ public class EnvironmentEditorView {
 
     @FXML
     private TextField nameField;
+
+    @FXML
+    private CheckBox mockCheck;
 
     @FXML
     private ScrollPane scroll;
@@ -70,7 +74,7 @@ public class EnvironmentEditorView {
             protected void updateItem(Entry item, boolean empty) {
                 super.updateItem(item, empty);
                 setText(empty || item == null ? null
-                        : item.toString() + (item.id.equals(activeId) ? "  (active)" : ""));
+                        : item.toString() + (item.mock ? "  [mock]" : "") + (item.id.equals(activeId) ? "  (active)" : ""));
             }
         });
         list.getSelectionModel().selectedItemProperty().addListener((obs, old, next) -> select(next));
@@ -79,6 +83,13 @@ public class EnvironmentEditorView {
         nameField.textProperty().addListener((obs, old, text) -> {
             if (!loading && current != null) {
                 current.name = text;
+                list.refresh();
+                onChange.run();
+            }
+        });
+        mockCheck.selectedProperty().addListener((obs, old, selected) -> {
+            if (!loading && current != null) {
+                current.mock = selected;
                 list.refresh();
                 onChange.run();
             }
@@ -195,6 +206,7 @@ public class EnvironmentEditorView {
         try {
             editor.setDisable(next == null);
             nameField.setText(next == null ? "" : next.name);
+            mockCheck.setSelected(next != null && next.mock);
             table.setItems(next == null ? List.of() : next.variables);
         } finally {
             loading = false;
@@ -216,7 +228,7 @@ public class EnvironmentEditorView {
 
         private List<Variable> variables;
 
-        private final boolean mock;
+        private boolean mock;
 
         private Entry(String id, String name, List<Variable> variables, boolean mock) {
             this.id = id;

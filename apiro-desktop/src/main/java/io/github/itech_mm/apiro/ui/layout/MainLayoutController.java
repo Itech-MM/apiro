@@ -93,6 +93,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private Label cursorLabel;
 
 	@FXML
+	private Label mockBadgeLabel;
+
+	@FXML
 	private Label envStatusLabel;
 
 	@FXML
@@ -134,6 +137,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private Button environmentsRailButton;
+
+	@FXML
+	private Button mocksRailButton;
 
 	@FXML
 	private Label projectTitleLabel;
@@ -256,6 +262,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 		requestsRailButton.setTooltip(new Tooltip("Requests"));
 		historyRailButton.setTooltip(new Tooltip("History"));
 		environmentsRailButton.setTooltip(new Tooltip("Environments"));
+		mocksRailButton.setTooltip(new Tooltip("Mocks"));
+		Tooltip.install(mockBadgeLabel, new Tooltip("Mock environment active: requests run against mock rules instead of the real network"));
 		Tooltip.install(envStatusLabel, new Tooltip("Switch environment"));
 		statusLabel.textProperty().bind(status.messageProperty());
 		subscriptions.on(session.treeVersionProperty(), (obs, oldValue, newValue) -> syncEnvironments(session.project()));
@@ -360,7 +368,10 @@ public class MainLayoutController extends LayoutController implements Routable {
 		envCombo.setConverter(new StringConverter<>() {
 			@Override
 			public String toString(Environment environment) {
-				return environment == null ? "" : environment.name();
+				if (environment == null) {
+					return "";
+				}
+				return environment.mock() ? environment.name() + " [MOCK]" : environment.name();
 			}
 
 			@Override
@@ -378,11 +389,17 @@ public class MainLayoutController extends LayoutController implements Routable {
 	}
 
 	private void updateEnvIndicator(Environment environment) {
-		envStatusLabel.setText(environment == null ? "Env: none" : "Env: " + environment.name());
-		envDot.getStyleClass().remove("env-none");
+		boolean mock = environment != null && environment.mock();
+		envStatusLabel.setText(environment == null ? "Env: none"
+				: "Env: " + environment.name() + (mock ? " (mock)" : ""));
+		envDot.getStyleClass().removeAll("env-none", "env-mock");
 		if (environment == null) {
 			envDot.getStyleClass().add("env-none");
+		} else if (mock) {
+			envDot.getStyleClass().add("env-mock");
 		}
+		mockBadgeLabel.setVisible(mock);
+		mockBadgeLabel.setManaged(mock);
 	}
 
 	@FXML
@@ -607,6 +624,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		Button active = switch (navigation.current()) {
 		case Pages.HISTORY -> historyRailButton;
 		case Pages.ENVIRONMENTS -> environmentsRailButton;
+		case Pages.MOCKS -> mocksRailButton;
 		case Pages.WORKSPACE -> viewState.treeVisibleProperty().get() ? requestsRailButton : null;
 		default -> null;
 		};
@@ -614,7 +632,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 	}
 
 	private void setActiveRail(Button active) {
-		List<Button> buttons = List.of(requestsRailButton, historyRailButton, environmentsRailButton);
+		List<Button> buttons = List.of(requestsRailButton, historyRailButton, environmentsRailButton, mocksRailButton);
 		buttons.forEach(button -> button.getStyleClass().remove(RAIL_ACTIVE));
 		if (active != null) {
 			active.getStyleClass().add(RAIL_ACTIVE);
@@ -755,6 +773,11 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@FXML
 	private void onRailEnvironments() {
 		selectRail(Pages.ENVIRONMENTS);
+	}
+
+	@FXML
+	private void onRailMocks() {
+		selectRail(Pages.MOCKS);
 	}
 
 	private void rebuildRecentMenu() {

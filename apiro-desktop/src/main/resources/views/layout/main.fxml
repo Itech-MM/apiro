@@ -30,6 +30,7 @@
                             <MenuItem text="Requests" onAction="#onRailRequests" />
                             <MenuItem text="History" onAction="#onRailHistory" />
                             <MenuItem text="Environments" onAction="#onRailEnvironments" />
+                            <MenuItem text="Mocks" onAction="#onRailMocks" />
                             <SeparatorMenuItem />
                             <MenuItem fx:id="quickSettingsItem" text="Quick Settings" onAction="#onToggleQuickSettings" />
                             <SeparatorMenuItem />
@@ -103,6 +104,11 @@
                     <Region styleClass="icon, icon-globe" />
                 </graphic>
             </Button>
+            <Button fx:id="mocksRailButton" styleClass="rail-button" onAction="#onRailMocks">
+                <graphic>
+                    <Region styleClass="icon, icon-mock" />
+                </graphic>
+            </Button>
         </VBox>
     </left>
     <center>
@@ -114,6 +120,7 @@
             <Label fx:id="saveStateLabel" text="Project saved" styleClass="muted" onMouseClicked="#onSaveStateClicked" />
             <Region HBox.hgrow="ALWAYS" />
             <Label fx:id="cursorLabel" text="1:1" styleClass="muted" />
+            <Label fx:id="mockBadgeLabel" text="MOCK" styleClass="mock-badge" visible="false" managed="false" />
             <Label fx:id="envStatusLabel" text="Env: none" styleClass="muted, status-widget" onMouseClicked="#onEnvStatusClicked" />
             <Label fx:id="tlsLabel" text="TLS verify: on" styleClass="muted, status-widget" onMouseClicked="#onTlsClicked" />
             <Label fx:id="cookiesLabel" text="Cookies: on" styleClass="muted, status-widget" onMouseClicked="#onCookiesClicked" />

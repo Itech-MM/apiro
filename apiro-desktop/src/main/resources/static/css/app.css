@@ -250,6 +250,15 @@
     -fx-max-height: 16.7;
 }
 
+.icon-mock {
+    -fx-min-width: 16;
+    -fx-pref-width: 16;
+    -fx-max-width: 16;
+    -fx-min-height: 16;
+    -fx-pref-height: 16;
+    -fx-max-height: 16;
+}
+
 .icon-settings {
     -fx-min-width: 15.6;
     -fx-pref-width: 15.6;
@@ -419,6 +428,10 @@
 
 .env-dot.env-none {
     -fx-background-color: -fx-disabled;
+}
+
+.env-dot.env-mock {
+    -fx-background-color: -fx-warning;
 }
 
 .combo-box.env-combo,
@@ -1025,6 +1038,53 @@
 .status-bar .label.status-warning,
 .status-bar .label.status-widget.status-warning:hover {
     -fx-text-fill: -fx-warning;
+}
+
+.status-bar .label.mock-badge,
+.mock-badge {
+    -fx-background-color: -app-accent-wash-strong;
+    -fx-border-color: -fx-warning;
+    -fx-border-width: 1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 1 6 1 6;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-warning;
+}
+
+.mock-chip {
+    -fx-background-color: -app-accent-wash;
+    -fx-border-color: -fx-primary;
+    -fx-border-width: 1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 1 6 1 6;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-primary;
+}
+
+.button.resp-action-button,
+.button.resp-action-button:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 2 8 2 8;
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-icon;
+    -fx-cursor: hand;
+}
+
+.button.resp-action-button:hover {
+    -fx-background-color: -fx-row-hover;
+    -fx-text-fill: -fx-text-color;
+}
+
+.button.resp-action-button:disabled {
+    -fx-opacity: 0.45;
 }
 
 /**workspace**/

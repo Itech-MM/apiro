@@ -18,15 +18,22 @@ public final class RequestHistories {
 
     public static Optional<RequestHistoryEntry> of(RequestItem sent, String environmentName, long sentAtMillis,
                                                    long elapsedMillis, SendOutcome outcome) {
+        return of(sent, environmentName, sentAtMillis, elapsedMillis, outcome, false);
+    }
+
+    public static Optional<RequestHistoryEntry> of(RequestItem sent, String environmentName, long sentAtMillis,
+                                                   long elapsedMillis, SendOutcome outcome, boolean mockedEnvironment) {
         if (outcome instanceof SendOutcome.Done done) {
             ResponseData data = done.result().response();
+            boolean mocked = mockedEnvironment || done.result().mocked();
             return Optional.of(new RequestHistoryEntry(null, sent.id(), sent.name(), sent.method().name(),
                     sent.url(), environmentName, sentAtMillis, data.status(), data.totalMillis(), data.sizeBytes(),
-                    null));
+                    null, mocked, done.result().mockRuleName()));
         }
         if (outcome instanceof SendOutcome.Failed failed) {
             return Optional.of(new RequestHistoryEntry(null, sent.id(), sent.name(), sent.method().name(),
-                    sent.url(), environmentName, sentAtMillis, 0, elapsedMillis, 0, failed.kind().name()));
+                    sent.url(), environmentName, sentAtMillis, 0, elapsedMillis, 0, failed.kind().name(),
+                    mockedEnvironment, ""));
         }
         return Optional.empty();
     }

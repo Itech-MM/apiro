@@ -8,6 +8,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import io.github.itech_framework.api_client.interceptor.HeaderRedactor;
@@ -102,6 +103,12 @@ public class ResponsePanelView {
     private Hyperlink fullBodyButton;
     
     @FXML
+    private Label mockChipLabel;
+
+    @FXML
+    private Button saveMockButton;
+
+    @FXML
     private ToggleButton prettyToggle;
 
     @FXML
@@ -133,6 +140,7 @@ public class ResponsePanelView {
     private ExchangeResult exchange;
     private List<String> unresolved = List.of();
     private String notice = "";
+    private Consumer<ExchangeResult> onSaveMock;
 
     @OnInit
     private void init() {
@@ -165,6 +173,11 @@ public class ResponsePanelView {
         return root;
     }
 
+    public void setOnSaveMock(Consumer<ExchangeResult> handler) {
+        this.onSaveMock = handler;
+        updateActions();
+    }
+
     public void showResult(ExchangeResult result, List<String> undefined) {
     	fullBody = false;
         setSending(false);
@@ -173,6 +186,7 @@ public class ResponsePanelView {
         unresolved = undefined == null ? List.of() : List.copyOf(undefined);
         notice = "";
         show(statusBox, true);
+        updateMockChip(result);
         updateStatus(data);
         updateTabLabels();
         renderContent();
@@ -193,6 +207,7 @@ public class ResponsePanelView {
         unresolved = List.of();
         notice = "";
         show(statusBox, false);
+        updateMockChip(null);
         setStatusTip(null);
         updateTabLabels();
         renderContent();
@@ -205,6 +220,7 @@ public class ResponsePanelView {
         notice = "Waiting for the server to respond...";
         setSending(true);
         show(statusBox, true);
+        updateMockChip(null);
         applyStyle(statusLabel, "status-info");
         statusLabel.setText("Sending request...");
         setWidth(timingHeaders, 0);
@@ -259,6 +275,7 @@ public class ResponsePanelView {
         unresolved = List.of();
         notice = message;
         show(statusBox, true);
+        updateMockChip(null);
         applyStyle(statusDot, style);
         applyStyle(statusLabel, style);
         statusLabel.setText(title);
@@ -330,11 +347,31 @@ public class ResponsePanelView {
         updateActions();
     }
 
+    private void updateMockChip(ExchangeResult result) {
+        boolean mocked = result != null && result.mocked();
+        show(mockChipLabel, mocked);
+        if (mocked) {
+            String rule = result.mockRuleName();
+            mockChipLabel.setText(rule.isBlank() ? "Mock: no rule matched" : "Mocked by " + rule);
+        } else {
+            mockChipLabel.setText("");
+        }
+    }
+
     private void updateActions() {
         boolean content = !sending && (data != null || !notice.isEmpty());
         copyButton.setDisable(!content);
         saveButton.setDisable(!content);
         clearButton.setDisable(!content);
+        boolean canSaveMock = !sending && data != null && onSaveMock != null && (exchange == null || !exchange.mocked());
+        show(saveMockButton, canSaveMock);
+    }
+
+    @FXML
+    private void onSaveMock() {
+        if (onSaveMock != null && exchange != null) {
+            onSaveMock.accept(exchange);
+        }
     }
 
     private void applyWrap() {

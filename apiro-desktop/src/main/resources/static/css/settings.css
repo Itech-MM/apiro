@@ -393,3 +393,71 @@
     -fx-font-size: 12px;
     -fx-text-fill: -fx-success;
 }
+
+/* ---- Mocks page ---- */
+.mock-banner {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 6 12 6 12;
+}
+.mock-banner-warning {
+    -fx-border-color: -fx-warning;
+}
+.mock-editor-pane {
+    -fx-padding: 0 4 12 0;
+}
+.mock-section {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12 10 12;
+}
+.mock-rule-cell {
+    -fx-padding: 2 0 2 0;
+}
+.mock-rule-name {
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+.mock-rule-meta {
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+}
+.mock-rule-disabled {
+    -fx-opacity: 0.55;
+}
+.mock-status-pill {
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -app-muted;
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 1 5 1 5;
+}
+.mock-source-badge {
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -app-muted;
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 2 6 2 6;
+}
+.mock-method-any {
+    -fx-text-fill: -fx-primary;
+}
+.mock-secret-warning {
+    -fx-font-size: 11px;
+    -fx-text-fill: -fx-warning;
+    -fx-background-color: -app-accent-wash-strong;
+    -fx-border-color: -fx-warning;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 6 10 6 10;
+}

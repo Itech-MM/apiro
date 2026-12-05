@@ -39,6 +39,7 @@ public class RequestRunService {
     private final Map<String, Long> started = new ConcurrentHashMap<>();
     private final Map<String, Result> results = new ConcurrentHashMap<>();
     private final ExecutorService pool = createPool();
+    private final MockState mockState = new MockState();
 
     @Use
     private RequestExecutor executor;

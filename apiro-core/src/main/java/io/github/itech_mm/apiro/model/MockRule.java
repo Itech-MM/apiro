@@ -20,6 +20,18 @@ public record MockRule(String id, String name, boolean enabled, int priority, So
         generatedHash = generatedHash == null ? "" : generatedHash;
     }
 
+    public MockRule withEnabled(boolean next) {
+        return new MockRule(id, name, next, priority, source, endpointId, match, responses, generatedHash, edited);
+    }
+
+    public MockRule withPriority(int next) {
+        return new MockRule(id, name, enabled, next, source, endpointId, match, responses, generatedHash, edited);
+    }
+
+    public MockRule withResponses(List<MockResponse> next) {
+        return new MockRule(id, name, enabled, priority, source, endpointId, match, next, generatedHash, edited);
+    }
+
     public static MockRule of(String name, MockMatch match, MockResponse... responses) {
         return new MockRule(null, name, true, 0, null, null, match, List.of(responses), null, false);
     }

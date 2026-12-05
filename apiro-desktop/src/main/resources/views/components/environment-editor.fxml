@@ -16,6 +16,7 @@
     <VBox fx:id="editor" spacing="8" HBox.hgrow="ALWAYS">
         <Label text="Name" styleClass="settings-field-label" />
         <TextField fx:id="nameField" />
+        <CheckBox fx:id="mockCheck" text="Mock environment (use mock rules instead of real network)" />
         <Label wrapText="true" styleClass="settings-page-hint"
                text="Secret values are not written to the project file. They are stored in the .apiro folder next to it, so keep that folder out of version control." />
         <ScrollPane fx:id="scroll" fitToWidth="true" styleClass="settings-scroll" VBox.vgrow="ALWAYS" />

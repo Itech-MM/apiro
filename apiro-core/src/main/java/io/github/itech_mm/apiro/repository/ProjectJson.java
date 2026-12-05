@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import io.github.itech_mm.apiro.model.Edge;
+import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
@@ -49,11 +50,11 @@ public final class ProjectJson {
         if (!project.prerequisites().isEmpty()) {
             version = Math.max(version, Project.PREREQUISITES_VERSION);
         }
+        if (!project.mocks().isEmpty() || project.environments().stream().anyMatch(Environment::mock)) {
+            version = Math.max(version, Project.MOCKS_VERSION);
+        }
         if (version == project.version()) {
             return project;
-        }
-        if (!project.mocks().isEmpty() || project.environments().stream().anyMatch(environment -> environment.mock())) {
-            version = Math.max(version, Project.MOCKS_VERSION);
         }
         return new Project(project.format(), version, project.id(), project.name(), project.description(),
                 project.settings(), project.auth(), project.headers(), project.variables(),

@@ -10,6 +10,7 @@
         <Label fx:id="nameLabel" styleClass="history-name" />
         <Label fx:id="urlLabel" styleClass="history-url" />
     </VBox>
+    <Label fx:id="mockLabel" text="MOCK" styleClass="mock-chip" visible="false" managed="false" minWidth="-Infinity" />
     <Label fx:id="environmentLabel" styleClass="history-meta" minWidth="80" prefWidth="80" />
     <Label fx:id="statusLabel" styleClass="status-text" minWidth="104" prefWidth="104" />
     <Label fx:id="durationLabel" styleClass="history-meta" alignment="CENTER_RIGHT" minWidth="64" prefWidth="64" />

@@ -69,6 +69,7 @@ public final class IconPackCatalog {
         map.put("wrap", List.of(".icon-wrap"));
         map.put("history", List.of(".icon-history"));
         map.put("globe", List.of(".icon-globe"));
+        map.put("mock", List.of(".icon-mock"));
         map.put("settings", List.of(".icon-settings"));
         map.put("contrast", List.of(".icon-contrast"));
         map.put("chevron-right", List.of(".icon-chevron-right", ".request-tree .tree-disclosure-node .arrow"));

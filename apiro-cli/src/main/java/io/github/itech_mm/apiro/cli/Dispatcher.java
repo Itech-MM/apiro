@@ -17,6 +17,8 @@ public class Dispatcher {
 
     @Use
     private SendCommand sendCommand;
+    @Use
+    private MockCommand mockCommand;
 
     @Use
     private ImportCommand importCommand;
@@ -43,8 +45,8 @@ public class Dispatcher {
 
     @OnInit
     private void collectCommands() {
-        commands = List.of(listCommand, showCommand, sendCommand, importCommand, updateCommand, envCommand, varCommand,
-                projectsCommand, addCommand, removeCommand);
+        commands = List.of(listCommand, showCommand, sendCommand, mockCommand, importCommand, updateCommand,
+                envCommand, varCommand, projectsCommand, addCommand, removeCommand);
     }
 
     int dispatch(List<String> raw, PrintStream out, PrintStream err) {

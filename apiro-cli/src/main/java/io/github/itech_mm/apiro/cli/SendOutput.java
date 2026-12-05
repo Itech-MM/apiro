@@ -17,10 +17,11 @@ final class SendOutput {
     }
 
     record Response(String requestId, String request, String method, String url, int status, String statusText,
-                    long timeMillis, long sizeBytes, List<Header> headers, String body) {
+                    long timeMillis, long sizeBytes, List<Header> headers, String body, boolean mocked) {
     }
 
-    record Failure(String requestId, String request, String method, String url, String error, String message) {
+    record Failure(String requestId, String request, String method, String url, String error, String message,
+                   boolean mocked) {
     }
 
     private SendOutput() {
@@ -30,12 +31,13 @@ final class SendOutput {
         write(out, GSON.toJson(value) + System.lineSeparator());
     }
 
-    static Response response(ProjectLookup.Found found, String method, String url, ResponseData data, String body) {
+    static Response response(ProjectLookup.Found found, String method, String url, ResponseData data, String body,
+                             boolean mocked) {
         List<Header> headers = data.headers().stream()
                 .map(header -> new Header(header.key(), header.value()))
                 .toList();
         return new Response(found.request().id(), found.path(), method, url, data.status(), data.statusText(),
-                data.totalMillis(), data.sizeBytes(), headers, body);
+                data.totalMillis(), data.sizeBytes(), headers, body, mocked);
     }
 
     static String pretty(String body) {

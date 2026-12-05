@@ -9,6 +9,8 @@
     <HBox alignment="CENTER_LEFT" spacing="4" styleClass="response-header">
         <HBox fx:id="tabBox" alignment="CENTER_LEFT" spacing="2" />
         <Region HBox.hgrow="ALWAYS" />
+        <Label fx:id="mockChipLabel" styleClass="mock-chip" visible="false" managed="false" minWidth="-Infinity" />
+        <Button fx:id="saveMockButton" text="Save as mock" styleClass="resp-action-button" onAction="#onSaveMock" visible="false" managed="false" minWidth="-Infinity" />
         <ToggleButton fx:id="prettyToggle" text="Pretty" selected="true" styleClass="resp-tab" minWidth="-Infinity" />
         <Hyperlink fx:id="fullBodyButton" text="Show full body" minWidth="-Infinity" onAction="#onShowFullBody"
                    visible="false" managed="false" />

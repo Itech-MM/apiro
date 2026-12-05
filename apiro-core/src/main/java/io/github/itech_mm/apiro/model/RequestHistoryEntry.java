@@ -4,7 +4,7 @@ import java.util.UUID;
 
 public record RequestHistoryEntry(String id, String requestId, String requestName, String method, String urlTemplate,
                                   String environmentName, long sentAtMillis, int status, long durationMillis,
-                                  long sizeBytes, String failure) {
+                                  long sizeBytes, String failure, boolean mocked, String mockRuleName) {
 
     public RequestHistoryEntry {
         id = id == null || id.isBlank() ? UUID.randomUUID().toString() : id;
@@ -18,6 +18,14 @@ public record RequestHistoryEntry(String id, String requestId, String requestNam
         durationMillis = Math.max(0, durationMillis);
         sizeBytes = Math.max(0, sizeBytes);
         failure = failure == null ? "" : failure;
+        mockRuleName = mockRuleName == null ? "" : mockRuleName;
+    }
+
+    public RequestHistoryEntry(String id, String requestId, String requestName, String method, String urlTemplate,
+                               String environmentName, long sentAtMillis, int status, long durationMillis,
+                               long sizeBytes, String failure) {
+        this(id, requestId, requestName, method, urlTemplate, environmentName, sentAtMillis, status,
+                durationMillis, sizeBytes, failure, false, "");
     }
 
     public boolean failed() {

@@ -19,9 +19,10 @@ import java.util.Set;
 public final class EnvCommand implements Command {
 
     private static final String JSON = "--json";
+    private static final String MOCK = "--mock";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
-    record EnvironmentLine(String id, String name, int variables) {
+    record EnvironmentLine(String id, String name, int variables, boolean mock) {
     }
 
     @Override
@@ -38,7 +39,7 @@ public final class EnvCommand implements Command {
     public String usage() {
         return """
                 Usage: apiro env list <project> [--json]
-                       apiro env add <project> <name>
+                       apiro env add <project> <name> [--mock]
                        apiro env remove <project> <environment>
 
                 An environment holds its own variables, set with 'apiro var set ... -e <name>'.
@@ -55,7 +56,7 @@ public final class EnvCommand implements Command {
 
     @Override
     public Set<String> flagOptions() {
-        return Set.of(JSON);
+        return Set.of(JSON, MOCK);
     }
 
     @Override
@@ -63,6 +64,9 @@ public final class EnvCommand implements Command {
         List<String> given = arguments.positionals();
         String action = given.isEmpty() ? "" : given.get(0);
         if (action.equals("list") && given.size() == 2) {
+            if (arguments.flag(MOCK)) {
+                throw new CliException(MOCK + " is only used with 'env add'");
+            }
             list(ProjectFiles.open(given.get(1)).project(), arguments.flag(JSON), out);
             return 0;
         }
@@ -70,8 +74,11 @@ public final class EnvCommand implements Command {
             throw new CliException(JSON + " is only used with 'env list'");
         }
         if (action.equals("add") && given.size() == 3) {
-            add(given.get(1), given.get(2).trim(), out);
+            add(given.get(1), given.get(2).trim(), arguments.flag(MOCK), out);
             return 0;
+        }
+        if (arguments.flag(MOCK)) {
+            throw new CliException(MOCK + " is only used with 'env add'");
         }
         if (action.equals("remove") && given.size() == 3) {
             remove(given.get(1), given.get(2), out);
@@ -84,7 +91,7 @@ public final class EnvCommand implements Command {
     private static void list(Project project, boolean json, PrintStream out) {
         List<EnvironmentLine> lines = project.environments().stream()
                 .map(environment -> new EnvironmentLine(environment.id(), environment.name(),
-                        environment.variables().size()))
+                        environment.variables().size(), environment.mock()))
                 .toList();
         if (json) {
             out.println(GSON.toJson(lines));
@@ -95,10 +102,10 @@ public final class EnvCommand implements Command {
             return;
         }
         lines.forEach(line -> out.println("  " + line.id() + "  " + line.name() + "  (variables: "
-                + line.variables() + ")"));
+                + line.variables() + ")" + (line.mock() ? " [mock]" : "")));
     }
 
-    private static void add(String reference, String name, PrintStream out) throws IOException {
+    private static void add(String reference, String name, boolean mock, PrintStream out) throws IOException {
         if (name.isEmpty()) {
             throw new CliException("An environment needs a name");
         }
@@ -109,9 +116,9 @@ public final class EnvCommand implements Command {
             throw new CliException("An environment named '" + name + "' already exists");
         }
         List<Environment> environments = new ArrayList<>(project.environments());
-        environments.add(Environment.of(name, List.of()));
+        environments.add(mock ? Environment.mock(name, List.of()) : Environment.of(name, List.of()));
         ProjectStore.save(ProjectEdits.withEnvironments(project, environments), opened.state(), Path.of(file));
-        out.println("Added environment '" + name + "'");
+        out.println("Added " + (mock ? "mock " : "") + "environment '" + name + "'");
     }
 
     private static void remove(String reference, String environmentReference, PrintStream out) throws IOException {

@@ -20,8 +20,16 @@ public record Environment(String id, String name, List<Variable> variables, bool
         return new Environment(id, name, next, mock);
     }
 
+    public Environment withMock(boolean next) {
+        return new Environment(id, name, variables, next);
+    }
+
     public static Environment of(String name, List<Variable> variables) {
         return new Environment(null, name, variables);
+    }
+
+    public static Environment mock(String name, List<Variable> variables) {
+        return new Environment(null, name, variables, true);
     }
 
     public Optional<Variable> find(String key) {

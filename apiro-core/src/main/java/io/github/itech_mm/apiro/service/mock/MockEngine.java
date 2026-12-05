@@ -31,7 +31,7 @@ public final class MockEngine {
     private final MockState state;
 
     public MockEngine(List<MockRule> rules, String baseUrl, UnaryOperator<String> resolver, MockState state) {
-        this.rules = rules.stream()
+        this.rules = (rules == null ? List.<MockRule>of() : rules).stream()
                 .filter(MockRule::enabled)
                 .sorted(Comparator.comparingInt(MockRule::priority))
                 .toList();
@@ -48,7 +48,7 @@ public final class MockEngine {
         long started = System.nanoTime();
         Optional<MockRule> found = find(request);
         if (found.isEmpty() || found.get().responses().isEmpty()) {
-            return done(notMatched(request), started);
+            return done(notMatched(request), started, "");
         }
         MockRule rule = found.get();
         MockResponse response = rule.responses().get(Math.floorMod(state.next(rule.id()), rule.responses().size()));
@@ -72,7 +72,8 @@ public final class MockEngine {
                 headers.add(KeyValue.of("Content-Type", "application/json"));
             }
         }
-        return done(new MockResponse(response.status(), headers, body, 0, null), started);
+        String ruleName = rule.name().isBlank() ? rule.match().path() : rule.name();
+        return done(new MockResponse(response.status(), headers, body, 0, null), started, ruleName);
     }
 
     private MockResponse notMatched(PreparedRequest request) {
@@ -84,12 +85,12 @@ public final class MockEngine {
                 null);
     }
 
-    private static SendOutcome done(MockResponse response, long started) {
+    private static SendOutcome done(MockResponse response, long started, String ruleName) {
         long millis = (System.nanoTime() - started) / 1_000_000;
         ResponseData data = new ResponseData(response.status(), HttpStatusText.of(response.status()), millis, millis,
                 response.body().getBytes(StandardCharsets.UTF_8).length, 1, response.headers(), List.of(),
                 response.body());
-        return new SendOutcome.Done(new ExchangeResult(data, null, List.of()));
+        return new SendOutcome.Done(ExchangeResult.mocked(data, ruleName));
     }
 
     private boolean accepts(MockMatch match, PreparedRequest request) {
@@ -157,7 +158,7 @@ public final class MockEngine {
         return trimmed.isEmpty() ? new String[0] : trimmed.split("/", -1);
     }
 
-    private static String trimSlash(String path) {
+    static String trimSlash(String path) {
         int end = path.length();
         while (end > 0 && path.charAt(end - 1) == '/') {
             end--;
@@ -165,7 +166,7 @@ public final class MockEngine {
         return path.substring(0, end);
     }
 
-    private static String path(String url) {
+    static String path(String url) {
         String text = url == null ? "" : url.trim();
         int cut = text.length();
         for (char mark : new char[] {'?', '#'}) {
@@ -198,6 +199,9 @@ public final class MockEngine {
             return found;
         }
         for (String pair : text.substring(start + 1).split("&")) {
+            if (pair.isEmpty()) {
+                continue;
+            }
             int equals = pair.indexOf('=');
             String key = equals < 0 ? pair : pair.substring(0, equals);
             String value = equals < 0 ? "" : pair.substring(equals + 1);

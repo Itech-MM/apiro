@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<StackPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="io.github.itech_mm.apiro.ui.page.mocks.MocksController" styleClass="page">
+    <VBox fx:id="content" spacing="12" styleClass="settings-content">
+        <HBox alignment="CENTER_LEFT" spacing="8">
+            <Label text="Mocks" styleClass="settings-page-title" />
+            <ComboBox fx:id="projectCombo" prefWidth="220" />
+            <Region HBox.hgrow="ALWAYS" />
+            <TextField fx:id="filterField" promptText="Filter rules" prefWidth="210" />
+            <Button fx:id="revertButton" text="Revert" styleClass="link-button" onAction="#onRevert" />
+            <Button fx:id="saveButton" text="Save" onAction="#onSave" />
+        </HBox>
+        <HBox fx:id="envBanner" alignment="CENTER_LEFT" spacing="10" styleClass="mock-banner">
+            <Label fx:id="envBannerLabel" wrapText="true" HBox.hgrow="ALWAYS" />
+            <Button fx:id="envActionButton" styleClass="link-button" onAction="#onEnvAction" />
+        </HBox>
+        <StackPane fx:id="editorHost" VBox.vgrow="ALWAYS" />
+    </VBox>
+    <VBox fx:id="emptyState" alignment="CENTER" spacing="8" maxWidth="480" visible="false" managed="false">
+        <Label text="Mocks" styleClass="welcome-title" />
+        <Label text="Open a project to manage its mock rules and mock environments." styleClass="welcome-subtitle" />
+        <Button text="Open Project" styleClass="link-button" onAction="#onOpenProject" />
+    </VBox>
+</StackPane>
