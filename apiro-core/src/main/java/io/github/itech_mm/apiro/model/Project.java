@@ -7,7 +7,8 @@ import java.util.UUID;
 public record Project(String format, int version, String id, String name, String description,
                       RequestSettings settings, AuthConfig auth, List<KeyValue> headers,
                       List<Variable> variables, List<Environment> environments,
-                      List<ProjectItem> items, List<ComputedVariable> computed) {
+                      List<ProjectItem> items, List<ComputedVariable> computed,
+                      List<Prerequisite> prerequisites) {
 
     public static final String FORMAT = "apiro-project";
     public static final int BASE_VERSION = 1;
@@ -20,7 +21,8 @@ public record Project(String format, int version, String id, String name, String
     public static final int LOOPS_DATA_VERSION = 8;
     public static final int COMPUTED_VERSION = 9;
     public static final int CAPTURES_VERSION = 10;
-    public static final int CURRENT_VERSION = CAPTURES_VERSION;
+    public static final int PREREQUISITES_VERSION = 11;
+    public static final int CURRENT_VERSION = PREREQUISITES_VERSION;
 
     public Project {
         format = format == null || format.isBlank() ? FORMAT : format;
@@ -35,6 +37,15 @@ public record Project(String format, int version, String id, String name, String
         environments = environments == null ? List.of() : List.copyOf(environments);
         items = items == null ? List.of() : List.copyOf(items);
         computed = computed == null ? List.of() : List.copyOf(computed);
+        prerequisites = prerequisites == null ? List.of() : List.copyOf(prerequisites);
+    }
+
+    public Project(String format, int version, String id, String name, String description,
+                   RequestSettings settings, AuthConfig auth, List<KeyValue> headers,
+                   List<Variable> variables, List<Environment> environments, List<ProjectItem> items,
+                   List<ComputedVariable> computed) {
+        this(format, version, id, name, description, settings, auth, headers, variables, environments, items,
+                computed, null);
     }
 
     public Project(String format, int version, String id, String name, String description,
@@ -49,22 +60,27 @@ public record Project(String format, int version, String id, String name, String
 
     public Project withItems(List<ProjectItem> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, variables,
-                environments, next, computed);
+                environments, next, computed, prerequisites);
     }
 
     public Project withVariables(List<Variable> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, next,
-                environments, items, computed);
+                environments, items, computed, prerequisites);
     }
 
     public Project withEnvironments(List<Environment> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, variables,
-                next, items, computed);
+                next, items, computed, prerequisites);
     }
 
     public Project withComputed(List<ComputedVariable> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, variables,
-                environments, items, next);
+                environments, items, next, prerequisites);
+    }
+
+    public Project withPrerequisites(List<Prerequisite> next) {
+        return new Project(format, version, id, name, description, settings, auth, headers, variables,
+                environments, items, computed, next);
     }
 
     public Optional<Environment> findEnvironment(String environmentId) {

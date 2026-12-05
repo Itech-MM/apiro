@@ -3,9 +3,11 @@ package io.github.itech_mm.apiro.ui.layout;
 import io.github.itech_mm.apiro.model.Capture;
 import io.github.itech_mm.apiro.model.ComputedVariable;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.Prerequisite;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.service.capture.CapturedValues;
+import io.github.itech_mm.apiro.service.prerequisite.Prerequisites;
 import io.github.itech_mm.apiro.service.project.Inheritance.InheritedRow;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
@@ -14,6 +16,7 @@ import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.CapturesView;
 import io.github.itech_mm.apiro.ui.component.ComputedVariablesView;
 import io.github.itech_mm.apiro.ui.component.InheritedRowsView;
+import io.github.itech_mm.apiro.ui.component.PrerequisitesView;
 import java.time.Instant;
 import java.util.List;
 import javafx.animation.PauseTransition;
@@ -78,6 +81,14 @@ public final class QuickSettingsPanel {
 
     private OpenProject watched;
 
+    private final PrerequisitesView projectFirst = new PrerequisitesView();
+
+    private final PrerequisitesView requestFirst = new PrerequisitesView();
+
+    private final Label inheritedFirst = new Label();
+
+    private boolean firstDirty;
+
     private final ToggleButton projectScope = new ToggleButton("Project");
 
     private final ToggleButton requestScope = new ToggleButton("Request");
@@ -139,7 +150,7 @@ public final class QuickSettingsPanel {
     private boolean rowsDirty;
 
     private enum Edit {
-        ENVIRONMENT, PROJECT_VARIABLES, PROJECT_ROWS
+        ENVIRONMENT, PROJECT_VARIABLES, PROJECT_ROWS, PROJECT_FIRST
     }
 
     public QuickSettingsPanel(ProjectSession session, CurrentRequestRows currentRows, Runnable onClose) {
@@ -177,16 +188,19 @@ public final class QuickSettingsPanel {
         boolean applyEnvironment = envDirty;
         boolean applyProject = projectDirty;
         boolean applyRows = rowsDirty;
+        boolean applyFirst = firstDirty;
         pendingTarget = null;
         envDirty = false;
         projectDirty = false;
         rowsDirty = false;
+        firstDirty = false;
+        List<Prerequisite> firstItems = projectFirst.getItems();
         List<Variable> environmentItems = envVariables.getItems();
         List<Variable> projectItems = projectVariables.getItems();
         List<ComputedVariable> rowItems = projectRows.getItems();
         target.updateProject(current -> withEdits(current, environmentId,
                 applyEnvironment ? environmentItems : null, applyProject ? projectItems : null,
-                applyRows ? rowItems : null));
+                applyRows ? rowItems : null, applyFirst ? firstItems : null));
     }
 
     public void dispose() {
@@ -298,14 +312,20 @@ public final class QuickSettingsPanel {
 
         Label projectTitle = new Label("All requests in this project");
         projectTitle.getStyleClass().add("quick-section-title");
-        VBox projectRowsPane = new VBox(8, projectTitle, projectRowsHint, projectRows.getRoot());
+        projectFirst.setOnChanged(() -> schedule(Edit.PROJECT_FIRST));
+        requestFirst.setOnChanged(this::applyFirst);
+        inheritedFirst.setWrapText(true);
+        inheritedFirst.getStyleClass().add("quick-hint");
+        VBox projectRowsPane = new VBox(8, projectTitle, projectRowsHint, projectFirst.getRoot(),
+                projectRows.getRoot());
         inheritedTitle.getStyleClass().add("quick-section-title");
         inheritedHint.setWrapText(true);
         inheritedHint.getStyleClass().add("quick-hint");
         inheritedPane.getChildren().addAll(inheritedTitle, inheritedHint, inheritedRows.getRoot());
         inheritedPane.setVisible(false);
         inheritedPane.setManaged(false);
-        VBox requestRowsPane = new VBox(8, requestTitle, requestHint, computed.getRoot(), inheritedPane);
+        VBox requestRowsPane = new VBox(8, requestTitle, requestHint, inheritedFirst, requestFirst.getRoot(),
+                computed.getRoot(), inheritedPane);
         projectRowsPane.visibleProperty().bind(projectScope.selectedProperty());
         projectRowsPane.managedProperty().bind(projectScope.selectedProperty());
         requestRowsPane.visibleProperty().bind(requestScope.selectedProperty());
@@ -380,6 +400,10 @@ public final class QuickSettingsPanel {
         requestTitle.setManaged(open);
         computed.getRoot().setVisible(open);
         computed.getRoot().setManaged(open);
+        requestFirst.getRoot().setVisible(open);
+        requestFirst.getRoot().setManaged(open);
+        inheritedFirst.setVisible(open && !target.inheritedPrerequisites().isEmpty());
+        inheritedFirst.setManaged(open && !target.inheritedPrerequisites().isEmpty());
         capturesTitle.setVisible(open);
         capturesTitle.setManaged(open);
         captures.getRoot().setVisible(open);
@@ -390,6 +414,7 @@ public final class QuickSettingsPanel {
         if (!open) {
             shownKey = null;
             captures.setItems(List.of());
+            requestFirst.setItems(List.of());
             countRows();
             showInherited();
             return;
@@ -405,6 +430,13 @@ public final class QuickSettingsPanel {
             captures.setItems(target.captures());
         }
         captures.showResults(target.captureResults().get());
+        requestFirst.setChoices(target.choices());
+        if (switched || !requestFirst.getItems().equals(target.prerequisites())) {
+            requestFirst.setItems(target.prerequisites());
+        }
+        inheritedFirst.setText("Runs first from the project or a folder: "
+                + String.join(", ", target.inheritedPrerequisites())
+                + ". Add the same request here to change it, or untick it to skip it.");
         countRows();
         showInherited();
     }
@@ -424,6 +456,14 @@ public final class QuickSettingsPanel {
             target.onChange().accept(computed.getItems());
             countRows();
             showInherited();
+        }
+    }
+
+    private void applyFirst() {
+        CurrentRequestRows.Target target = currentRows.targetProperty().get();
+        if (target != null && target.key() == shownKey) {
+            target.onPrerequisitesChange().accept(requestFirst.getItems());
+            countRows();
         }
     }
 
@@ -463,8 +503,8 @@ public final class QuickSettingsPanel {
     }
 
     private void countRows() {
-        int request = requestOpen ? computed.getItems().size() : 0;
-        int project = projectRows.getItems().size();
+        int request = requestOpen ? computed.getItems().size() + requestFirst.getItems().size() : 0;
+        int project = projectRows.getItems().size() + projectFirst.getItems().size();
         projectScope.setText(label("Project", project));
         requestScope.setText(label("Request", request));
         beforeSendTab.setText(label("Before send", request + project));
@@ -490,6 +530,10 @@ public final class QuickSettingsPanel {
                 envDirty = true;
             }
             case PROJECT_VARIABLES -> projectDirty = true;
+            case PROJECT_FIRST -> {
+                firstDirty = true;
+                countRows();
+            }
             case PROJECT_ROWS -> {
                 rowsDirty = true;
                 countRows();
@@ -511,8 +555,11 @@ public final class QuickSettingsPanel {
         projectRowsHint.setManaged(!open);
         projectRows.getRoot().setVisible(open);
         projectRows.getRoot().setManaged(open);
+        projectFirst.getRoot().setVisible(open);
+        projectFirst.getRoot().setManaged(open);
         if (!open) {
             projectRows.setItems(List.of());
+            projectFirst.setItems(List.of());
             countRows();
             showInherited();
             return;
@@ -541,6 +588,10 @@ public final class QuickSettingsPanel {
         show(projectVariables, project.variables());
         if (!projectRows.getItems().equals(project.computed())) {
             projectRows.setItems(project.computed());
+        }
+        projectFirst.setChoices(Prerequisites.choices(project));
+        if (!projectFirst.getItems().equals(project.prerequisites())) {
+            projectFirst.setItems(project.prerequisites());
         }
         countRows();
         showInherited();
@@ -604,7 +655,7 @@ public final class QuickSettingsPanel {
     }
 
     private static Project withEdits(Project current, String environmentId, List<Variable> environmentItems,
-            List<Variable> projectItems, List<ComputedVariable> rowItems) {
+            List<Variable> projectItems, List<ComputedVariable> rowItems, List<Prerequisite> firstItems) {
         List<Environment> environments = current.environments().stream()
                 .map(environment -> environmentItems != null && environment.id().equals(environmentId)
                         ? new Environment(environment.id(), environment.name(), environmentItems)
@@ -612,6 +663,7 @@ public final class QuickSettingsPanel {
                 .toList();
         return current.withVariables(projectItems != null ? projectItems : current.variables())
                 .withEnvironments(environments)
-                .withComputed(rowItems != null ? rowItems : current.computed());
+                .withComputed(rowItems != null ? rowItems : current.computed())
+                .withPrerequisites(firstItems != null ? firstItems : current.prerequisites());
     }
 }

@@ -32,6 +32,14 @@ import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.Capture;
+import io.github.itech_mm.apiro.model.Prerequisite;
+import java.util.function.Function;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletableFuture;
+import io.github.itech_mm.apiro.service.prerequisite.Prerequisites;
+import io.github.itech_mm.apiro.service.capture.Captures;
+import io.github.itech_mm.apiro.service.capture.CapturedValues;
 import io.github.itech_mm.apiro.model.ComputedVariable;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.model.DatasetConfig;
@@ -577,14 +585,16 @@ public class WorkspaceController implements Routable {
 	}
 
 	private void publishRows(OpenRequest state) {
-		showRowCount(state.draft.computed().size());
+		showRowCount(state.draft.computed().size() + state.draft.prerequisites().size());
 		showCaptureCount(state.draft.captures().size());
 		currentRows.show(new CurrentRequestRows.Target(state,
 				find(state).map(RequestItem::name).orElse(state.draft.name()), state.draft.computed(),
 				rows -> applyRows(state, rows), () -> previewRows(state),
 				rows -> Inheritance.inheritedRows(state.owner.project(), state.id, rows),
 				state.draft.captures(), rows -> applyCaptureRows(state, rows),
-				() -> state.owner.captureResults(state.id)));
+				() -> state.owner.captureResults(state.id),
+				state.draft.prerequisites(), rows -> applyPrerequisiteRows(state, rows),
+				choicesFor(state), inheritedPrerequisites(state)));
 	}
 
 	private void showRowCount(int count) {
@@ -593,6 +603,34 @@ public class WorkspaceController implements Routable {
 
 	private void showCaptureCount(int count) {
 		afterResponseButton.setText(count == 0 ? "After response" : "After response (" + count + ")");
+	}
+
+	private void applyPrerequisiteRows(OpenRequest state, List<Prerequisite> rows) {
+		if (state != active || loading) {
+			return;
+		}
+		state.draft = state.draft.withPrerequisites(rows);
+		showRowCount(state.draft.computed().size() + rows.size());
+		refreshEdits();
+	}
+
+	private static Map<String, String> choicesFor(OpenRequest state) {
+		Map<String, String> choices = Prerequisites.choices(state.owner.project());
+		choices.remove(state.id);
+		return choices;
+	}
+
+	private static List<String> inheritedPrerequisites(OpenRequest state) {
+		Project project = state.owner.project();
+		if (project.findItem(state.id).isEmpty()) {
+			return List.of();
+		}
+		Project bare = ProjectTree.withRequest(project, state.draft.withPrerequisites(List.of()));
+		Map<String, String> names = Prerequisites.choices(project);
+		return Prerequisites.effective(bare, state.id).stream()
+				.filter(row -> !row.requestId().equals(state.id))
+				.map(row -> names.getOrDefault(row.requestId(), "(missing request)"))
+				.toList();
 	}
 
 	private void applyCaptureRows(OpenRequest state, List<Capture> rows) {
@@ -609,7 +647,7 @@ public class WorkspaceController implements Routable {
 			return;
 		}
 		state.draft = state.draft.withComputed(rows);
-		showRowCount(rows.size());
+		showRowCount(rows.size() + state.draft.prerequisites().size());
 		refreshEdits();
 		refreshScope();
 	}
@@ -1468,14 +1506,15 @@ public class WorkspaceController implements Routable {
 		}
 		return new RequestItem(original.id(), original.name(), method, urlField.getText(), queryTable.getItems(),
 				headersTable.getItems(), auth, keepStored ? original.body() : edited, original.settings(),
-				original.manifestEndpointId(), original.imported(), original.computed(), original.captures());
+				original.manifestEndpointId(), original.imported(), original.computed(), original.captures(),
+				original.prerequisites());
 	}
 
 	private static boolean sameContent(RequestItem a, RequestItem b) {
 		return a.method() == b.method() && a.url().equals(b.url()) && a.query().equals(b.query())
 				&& a.headers().equals(b.headers()) && Objects.equals(a.auth(), b.auth()) && a.body().equals(b.body())
 				&& Objects.equals(a.settings(), b.settings()) && a.computed().equals(b.computed())
-				&& a.captures().equals(b.captures());
+				&& a.captures().equals(b.captures()) && a.prerequisites().equals(b.prerequisites());
 	}
 
 	private Optional<RequestItem> find(String id) {
@@ -1541,6 +1580,10 @@ public class WorkspaceController implements Routable {
 		PreparedRequest prepared;
 		try {
 			Project preview = ProjectTree.withRequest(state.owner.project(), edited);
+			if (!Prerequisites.effective(preview, edited.id()).isEmpty()) {
+				dispatchAfterOthers(state, edited, preview);
+				return;
+			}
 			RequestSettings defaultSettings = appSettings == null ? null : appSettings.defaultRequestSettings();
 			String environmentId = state.owner.environmentIdProperty().get();
 			prepared = RequestPreparer.prepareWithCaptured(preview, environmentId, edited.id(), List.of(), List.of(),
@@ -1566,19 +1609,121 @@ public class WorkspaceController implements Routable {
 		String environmentName = target.project().findEnvironment(environmentId).map(Environment::name).orElse("");
 		long sentAt = System.currentTimeMillis();
 		long started = System.nanoTime();
-		runService.run(state.id, prepared, outcome -> {
-			record(target, state.id, outcome, started);
-			if (outcome instanceof SendOutcome.Done done && !sent.captures().isEmpty()) {
-				target.applyCaptures(state.id, sent.captures(), done.result().response(), environmentId);
-				if (!disposed) {
-					if (state == active) {
-						publishRows(state);
-					}
-					refreshScope();
-				}
+		runService.run(state.id, prepared,
+				outcome -> finished(state, sent, environmentId, environmentName, sentAt, started, outcome));
+	}
+
+	private void finished(OpenRequest state, RequestItem sent, String environmentId, String environmentName,
+			long sentAt, long started, SendOutcome outcome) {
+		OpenProject target = state.owner;
+		record(target, state.id, outcome, started);
+		if (outcome instanceof SendOutcome.Done done && !sent.captures().isEmpty()) {
+			target.applyCaptures(state.id, sent.captures(), done.result().response(), environmentId);
+			refreshCaptured(state);
+		}
+		history.record(target, sent, environmentName, sentAt, (System.nanoTime() - started) / 1_000_000, outcome);
+	}
+
+	private void refreshCaptured(OpenRequest state) {
+		if (!disposed) {
+			if (state == active) {
+				publishRows(state);
 			}
-			history.record(target, sent, environmentName, sentAt, (System.nanoTime() - started) / 1_000_000, outcome);
+			refreshScope();
+		}
+	}
+
+	private void dispatchAfterOthers(OpenRequest state, RequestItem sent, Project preview) {
+		if (runService.isRunning(state.id)) {
+			return;
+		}
+		OpenProject target = state.owner;
+		String environmentId = target.environmentIdProperty().get();
+		String environmentName = preview.findEnvironment(environmentId).map(Environment::name).orElse("");
+		RequestSettings defaultSettings = appSettings == null ? null : appSettings.defaultRequestSettings();
+		AtomicLong sentAt = new AtomicLong();
+		AtomicLong started = new AtomicLong();
+		runService.runSteps(state.id, sender -> {
+			Prerequisites.Outcome first = Prerequisites.run(preview, environmentId, sent.id(),
+					prerequisiteHost(target, preview, environmentId, environmentName, defaultSettings, sender));
+			if (!first.success()) {
+				SendOutcome failure = first.failure() instanceof SendOutcome.Cancelled
+						? first.failure()
+						: new SendOutcome.Failed(FailureKind.OTHER, first.error());
+				return new RequestRunService.Result(failure, List.of());
+			}
+			PreparedRequest prepared;
+			try {
+				prepared = onFx(() -> prepareNow(target, preview, environmentId, sent.id(), defaultSettings));
+			} catch (CompletionException e) {
+				return new RequestRunService.Result(new SendOutcome.Failed(FailureKind.INVALID_REQUEST,
+						e.getCause() == null ? message(e) : e.getCause().getMessage()), List.of());
+			}
+			sentAt.set(System.currentTimeMillis());
+			started.set(System.nanoTime());
+			return new RequestRunService.Result(sender.apply(prepared), prepared.unresolved());
+		}, outcome -> {
+			if (sentAt.get() == 0) {
+				refreshCaptured(state);
+				return;
+			}
+			finished(state, sent, environmentId, environmentName, sentAt.get(), started.get(), outcome);
+			refreshCaptured(state);
 		});
+	}
+
+	private static PreparedRequest prepareNow(OpenProject target, Project project, String environmentId,
+			String requestId, RequestSettings defaultSettings) {
+		return RequestPreparer.prepareWithCaptured(project, environmentId, requestId, List.of(), List.of(),
+				target.capturedLayer(environmentId), List.of(), null, List.of(), "", defaultSettings);
+	}
+
+	private Prerequisites.Host prerequisiteHost(OpenProject target, Project project, String environmentId,
+			String environmentName, RequestSettings defaultSettings, Function<PreparedRequest, SendOutcome> sender) {
+		return new Prerequisites.Host() {
+			@Override
+			public List<CapturedValues.Entry> captured() {
+				return onFx(() -> target.capturedEntries(environmentId));
+			}
+
+			@Override
+			public SendOutcome send(RequestItem request) {
+				PreparedRequest prepared;
+				try {
+					prepared = onFx(() -> prepareNow(target, project, environmentId, request.id(), defaultSettings));
+				} catch (CompletionException e) {
+					return new SendOutcome.Failed(FailureKind.INVALID_REQUEST,
+							e.getCause() == null ? message(e) : e.getCause().getMessage());
+				}
+				long sentAt = System.currentTimeMillis();
+				long started = System.nanoTime();
+				SendOutcome outcome = sender.apply(prepared);
+				long millis = (System.nanoTime() - started) / 1_000_000;
+				onFx(() -> {
+					record(target, request.id(), outcome, started);
+					history.record(target, request, environmentName, sentAt, millis, outcome);
+					return null;
+				});
+				return outcome;
+			}
+
+			@Override
+			public List<Captures.Result> capture(RequestItem request, ResponseData response) {
+				return onFx(() -> target.applyCaptures(request.id(), request.captures(), response, environmentId));
+			}
+		};
+	}
+
+	private static <T> T onFx(Supplier<T> work) {
+		CompletableFuture<T> result = new CompletableFuture<>();
+		Platform.runLater(() -> {
+			try {
+				result.complete(work.get());
+			} catch (RuntimeException e) {
+				result.completeExceptionally(e);
+			}
+		});
+		return result.join();
 	}
 
 	private void showResultOf(OpenRequest state) {

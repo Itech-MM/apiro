@@ -23,6 +23,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 @Service
 public class RequestRunService {
@@ -94,6 +95,33 @@ public class RequestRunService {
                                     request.unresolved(), onFinished)));
         } catch (RejectedExecutionException error) {
             finish(requestId, token, failure(error), request.unresolved(), onFinished);
+        }
+        return true;
+    }
+
+    public boolean runSteps(String requestId, Function<Function<PreparedRequest, SendOutcome>, Result> steps,
+                            Consumer<SendOutcome> onFinished) {
+        if (requestId == null) {
+            return false;
+        }
+        CancelToken token = new CancelToken();
+        if (tokens.putIfAbsent(requestId, token) != null) {
+            return false;
+        }
+        results.remove(requestId);
+        started.put(requestId, System.nanoTime());
+        running.add(requestId);
+        boolean sslVerification = appSettings == null || appSettings.isSslVerification();
+        boolean cookiesEnabled = appSettings == null || appSettings.isCookiesEnabled();
+        Function<PreparedRequest, SendOutcome> sender =
+                request -> executor.send(request, token, sslVerification, cookiesEnabled);
+        try {
+            CompletableFuture.supplyAsync(() -> steps.apply(sender), pool)
+                    .whenComplete((result, error) -> Platform.runLater(() -> finish(requestId, token,
+                            result != null ? result.outcome() : failure(error),
+                            result != null ? result.unresolved() : List.of(), onFinished)));
+        } catch (RejectedExecutionException error) {
+            finish(requestId, token, failure(error), List.of(), onFinished);
         }
         return true;
     }

@@ -46,12 +46,15 @@ public final class ProjectJson {
     private static Project stamped(Project project) {
         int version = requiredVersion(project.items(),
                 project.computed().isEmpty() ? Project.BASE_VERSION : Project.COMPUTED_VERSION);
+        if (!project.prerequisites().isEmpty()) {
+            version = Math.max(version, Project.PREREQUISITES_VERSION);
+        }
         if (version == project.version()) {
             return project;
         }
         return new Project(project.format(), version, project.id(), project.name(), project.description(),
                 project.settings(), project.auth(), project.headers(), project.variables(),
-                project.environments(), project.items(), project.computed());
+                project.environments(), project.items(), project.computed(), project.prerequisites());
     }
 
     private static int requiredVersion(List<ProjectItem> items, int found) {
@@ -80,6 +83,9 @@ public final class ProjectJson {
                 if (!folder.computed().isEmpty()) {
                     version = Math.max(version, Project.COMPUTED_VERSION);
                 }
+                if (!folder.prerequisites().isEmpty()) {
+                    version = Math.max(version, Project.PREREQUISITES_VERSION);
+                }
                 version = requiredVersion(folder.items(), version);
             } else if (item instanceof RequestItem request) {
                 if (request.manifestEndpointId() != null) {
@@ -90,6 +96,9 @@ public final class ProjectJson {
                 }
                 if (!request.captures().isEmpty()) {
                     version = Math.max(version, Project.CAPTURES_VERSION);
+                }
+                if (!request.prerequisites().isEmpty()) {
+                    version = Math.max(version, Project.PREREQUISITES_VERSION);
                 }
             }
         }

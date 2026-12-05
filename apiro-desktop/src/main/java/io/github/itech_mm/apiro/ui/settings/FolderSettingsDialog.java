@@ -4,6 +4,7 @@ import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
+import io.github.itech_mm.apiro.service.prerequisite.Prerequisites;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.component.AuthEditorView;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
@@ -53,7 +54,7 @@ public final class FolderSettingsDialog {
                 new VariablesPage(draft, tables.create(), VARIABLES_HINT).page(),
                 new HeadersPage(draft, tables.create(), HEADERS_HINT).page(),
                 new AuthorizationPage(draft, authEditors.create(), true, AUTH_HINT).page(),
-                new BeforeSendPage(draft).page());
+                new BeforeSendPage(draft, Prerequisites.choices(project)).page());
         String name = folder.name().isBlank() ? "Untitled" : folder.name();
         SettingsShell shell = new SettingsShell("Folder Settings", name, SECTION, pages);
         SettingsModal.create(owner instanceof Stage stage ? stage : null,

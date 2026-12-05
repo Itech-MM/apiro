@@ -99,6 +99,7 @@ public final class ProjectDraft implements SettingsDraft {
     public Project applyTo(Project current) {
         String finalName = name == null || name.isBlank() ? current.name() : name.trim();
         return new Project(current.format(), current.version(), current.id(), finalName, description,
-                settings, auth, headers, variables, environments, current.items(), current.computed());
+                settings, auth, headers, variables, environments, current.items(), current.computed(),
+                current.prerequisites());
     }
 }

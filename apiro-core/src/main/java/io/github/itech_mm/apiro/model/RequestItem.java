@@ -6,7 +6,8 @@ import java.util.UUID;
 public record RequestItem(String id, String name, HttpMethod method, String url, List<KeyValue> query,
                           List<KeyValue> headers, AuthConfig auth, RequestBody body,
                           RequestSettings settings, String manifestEndpointId, ImportedSnapshot imported,
-                          List<ComputedVariable> computed, List<Capture> captures)
+                          List<ComputedVariable> computed, List<Capture> captures,
+                          List<Prerequisite> prerequisites)
         implements ProjectItem {
 
     public RequestItem {
@@ -20,6 +21,15 @@ public record RequestItem(String id, String name, HttpMethod method, String url,
         manifestEndpointId = manifestEndpointId == null || manifestEndpointId.isBlank() ? null : manifestEndpointId;
         computed = computed == null ? List.of() : List.copyOf(computed);
         captures = captures == null ? List.of() : List.copyOf(captures);
+        prerequisites = prerequisites == null ? List.of() : List.copyOf(prerequisites);
+    }
+
+    public RequestItem(String id, String name, HttpMethod method, String url, List<KeyValue> query,
+                       List<KeyValue> headers, AuthConfig auth, RequestBody body, RequestSettings settings,
+                       String manifestEndpointId, ImportedSnapshot imported, List<ComputedVariable> computed,
+                       List<Capture> captures) {
+        this(id, name, method, url, query, headers, auth, body, settings, manifestEndpointId, imported, computed,
+                captures, null);
     }
 
     public RequestItem(String id, String name, HttpMethod method, String url, List<KeyValue> query,
@@ -42,37 +52,42 @@ public record RequestItem(String id, String name, HttpMethod method, String url,
 
     public RequestItem withId(String next) {
         return new RequestItem(next, name, method, url, query, headers, auth, body, settings, manifestEndpointId,
-                imported, computed, captures);
+                imported, computed, captures, prerequisites);
     }
 
     public RequestItem withName(String next) {
         return new RequestItem(id, next, method, url, query, headers, auth, body, settings, manifestEndpointId,
-                imported, computed, captures);
+                imported, computed, captures, prerequisites);
     }
 
     public RequestItem withAuth(AuthConfig next) {
         return new RequestItem(id, name, method, url, query, headers, next, body, settings, manifestEndpointId,
-                imported, computed, captures);
+                imported, computed, captures, prerequisites);
     }
 
     public RequestItem withBody(RequestBody next) {
         return new RequestItem(id, name, method, url, query, headers, auth, next, settings, manifestEndpointId,
-                imported, computed, captures);
+                imported, computed, captures, prerequisites);
     }
 
     public RequestItem withManifest(String nextEndpointId, ImportedSnapshot nextImported) {
         return new RequestItem(id, name, method, url, query, headers, auth, body, settings, nextEndpointId,
-                nextImported, computed, captures);
+                nextImported, computed, captures, prerequisites);
     }
 
     public RequestItem withComputed(List<ComputedVariable> next) {
         return new RequestItem(id, name, method, url, query, headers, auth, body, settings, manifestEndpointId,
-                imported, next, captures);
+                imported, next, captures, prerequisites);
     }
 
     public RequestItem withCaptures(List<Capture> next) {
         return new RequestItem(id, name, method, url, query, headers, auth, body, settings, manifestEndpointId,
-                imported, computed, next);
+                imported, computed, next, prerequisites);
+    }
+
+    public RequestItem withPrerequisites(List<Prerequisite> next) {
+        return new RequestItem(id, name, method, url, query, headers, auth, body, settings, manifestEndpointId,
+                imported, computed, captures, next);
     }
 
     public static RequestItem of(String name, HttpMethod method, String url) {

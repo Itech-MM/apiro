@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.ui;
 import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_mm.apiro.model.Capture;
 import io.github.itech_mm.apiro.model.ComputedVariable;
+import io.github.itech_mm.apiro.model.Prerequisite;
 import io.github.itech_mm.apiro.service.capture.Captures;
 import io.github.itech_mm.apiro.service.project.Inheritance.InheritedRow;
 import java.util.List;
@@ -20,7 +21,9 @@ public class CurrentRequestRows {
                          Consumer<List<ComputedVariable>> onChange, Supplier<Map<String, String>> preview,
                          Function<List<ComputedVariable>, List<InheritedRow>> inherited,
                          List<Capture> captures, Consumer<List<Capture>> onCapturesChange,
-                         Supplier<List<Captures.Result>> captureResults) {
+                         Supplier<List<Captures.Result>> captureResults,
+                         List<Prerequisite> prerequisites, Consumer<List<Prerequisite>> onPrerequisitesChange,
+                         Map<String, String> choices, List<String> inheritedPrerequisites) {
     }
 
     private final ReadOnlyObjectWrapper<Target> target = new ReadOnlyObjectWrapper<>();

@@ -261,7 +261,8 @@ public final class ManifestReimport {
             changes.add("Recorded the imported endpoint details");
         }
         return new RequestItem(old.id(), old.name(), method, url, query, headers, old.auth(), body,
-                old.settings(), next.manifestEndpointId(), after, old.computed(), old.captures());
+                old.settings(), next.manifestEndpointId(), after, old.computed(), old.captures(),
+                old.prerequisites());
     }
 
     private static List<KeyValue> withMissing(List<KeyValue> current, List<KeyValue> wanted, String what,
