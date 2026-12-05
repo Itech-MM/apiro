@@ -286,6 +286,11 @@ public class WorkspaceController implements Routable {
 
 	private final ScenarioPane.Host paneHost = new ScenarioPane.Host() {
 		@Override
+		public AuthEditorView authEditor() {
+			return authEditors.create();
+		}
+
+		@Override
 		public Project project() {
 			return activeScenario == null ? session.project() : activeScenario.owner.project();
 		}

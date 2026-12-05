@@ -6,7 +6,7 @@ import java.util.UUID;
 public record Step(String id, String requestId, String name, List<Extractor> extractors,
                    List<Assertion> assertions, List<KeyValue> headers, List<KeyValue> query,
                    String urlOverride, int delayMillis, OnFailure onFailure, double x, double y,
-                   BodyOverride bodyOverride) {
+                   BodyOverride bodyOverride, AuthConfig auth) {
 
     public Step {
         id = id == null || id.isBlank() ? UUID.randomUUID().toString() : id;
@@ -18,6 +18,20 @@ public record Step(String id, String requestId, String name, List<Extractor> ext
         query = query == null ? List.of() : List.copyOf(query);
         urlOverride = urlOverride == null ? "" : urlOverride;
         delayMillis = Math.max(0, delayMillis);
+        auth = auth == null || auth.isInherit() ? null : auth;
+    }
+
+    public Step(String id, String requestId, String name, List<Extractor> extractors,
+                List<Assertion> assertions, List<KeyValue> headers, List<KeyValue> query,
+                String urlOverride, int delayMillis, OnFailure onFailure, double x, double y,
+                BodyOverride bodyOverride) {
+        this(id, requestId, name, extractors, assertions, headers, query, urlOverride, delayMillis, onFailure, x, y,
+                bodyOverride, null);
+    }
+
+    public Step withAuth(AuthConfig next) {
+        return new Step(id, requestId, name, extractors, assertions, headers, query, urlOverride, delayMillis,
+                onFailure, x, y, bodyOverride, next);
     }
 
     public Step(String id, String requestId, String name, List<Extractor> extractors,
@@ -48,6 +62,6 @@ public record Step(String id, String requestId, String name, List<Extractor> ext
 
     public Step withPosition(double newX, double newY) {
         return new Step(id, requestId, name, extractors, assertions, headers, query, urlOverride, delayMillis,
-                onFailure, newX, newY, bodyOverride);
+                onFailure, newX, newY, bodyOverride, auth);
     }
 }

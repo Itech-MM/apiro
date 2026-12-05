@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.service.scenario;
 
 import io.github.itech_framework.api_client.utils.CancelToken;
+import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.EdgeCondition;
@@ -99,6 +100,7 @@ public final class ScenarioRunner {
         StepResult firstFailure = null;
         List<String> warnings = new ArrayList<>();
         int totalExecuted = 0;
+        AuthConfig inherited = null;
         Step current = plan.root();
         while (current != null) {
             if (totalExecuted >= MAX_TOTAL_STEPS) {
@@ -109,7 +111,10 @@ public final class ScenarioRunner {
             int pass = stepPasses.merge(current.id(), 1, Integer::sum);
             executed.add(current.id());
             listener.onStepStarted(current);
-            StepResult raw = execute(project, environmentId, scenario, current, extracted, rowVars, token)
+            if (current.auth() != null) {
+                inherited = current.auth();
+            }
+            StepResult raw = execute(project, environmentId, scenario, current, inherited, extracted, rowVars, token)
                     .withPass(pass);
             Route route = selectRoute(project, environmentId, scenario, current, raw, plan, extracted, rowVars,
                     edgeTraversals);
@@ -355,7 +360,8 @@ public final class ScenarioRunner {
     }
 
     private StepResult execute(Project project, String environmentId, ScenarioItem scenario, Step step,
-                               Map<String, String> extracted, List<Variable> datasetRow, CancelToken token) {
+                               AuthConfig auth, Map<String, String> extracted, List<Variable> datasetRow,
+                               CancelToken token) {
         if (!pause(step.delayMillis(), token)) {
             return StepResult.of(step, StepResult.State.CANCELLED, CANCELLED);
         }
@@ -365,9 +371,8 @@ public final class ScenarioRunner {
         }
         PreparedRequest prepared;
         try {
-            prepared = RequestPreparer.prepare(project, environmentId, step.requestId(),
-                    scenario.variables(), literalLayer(extracted, datasetRow), step.headers(), step.bodyOverride(),
-                    step.query(), step.urlOverride(), defaultSettings);
+            prepared = RequestPreparer.prepareStep(project, environmentId, step, auth,
+                    scenario.variables(), literalLayer(extracted, datasetRow), defaultSettings);
         } catch (RuntimeException error) {
             return failed(step, messageOf(error), started);
         }

@@ -147,4 +147,20 @@ class RequestPreparerOverridesTest {
                 List.of(), null, List.of(KeyValue.of("counterId", "${missingCounter}")), "");
         assertEquals(List.of("missingCounter"), prepared.unresolved());
     }
+
+    @org.junit.jupiter.api.Test
+    void anAuthorizationHeaderOverrideReplacesAuthAndItsVariables() {
+        io.github.itech_mm.apiro.model.RequestItem request = new io.github.itech_mm.apiro.model.RequestItem("r", "r",
+                io.github.itech_mm.apiro.model.HttpMethod.GET, "http://x", null, null,
+                new io.github.itech_mm.apiro.model.AuthConfig(io.github.itech_mm.apiro.model.AuthType.BEARER, "", "",
+                        "${missing}", "", ""), null, null);
+        RequestPreparer.PreparedRequest prepared = RequestPreparer.prepare(
+                io.github.itech_mm.apiro.model.Project.create("p").withItems(java.util.List.of(request)), "", "r",
+                java.util.List.of(),
+                java.util.List.of(io.github.itech_mm.apiro.model.Variable.of("token", "t1")),
+                java.util.List.of(io.github.itech_mm.apiro.model.KeyValue.of("authorization", "Bearer ${token}")));
+        org.junit.jupiter.api.Assertions.assertEquals("Bearer t1", prepared.headers().get(0).value());
+        org.junit.jupiter.api.Assertions.assertEquals(1, prepared.headers().size());
+        org.junit.jupiter.api.Assertions.assertTrue(prepared.unresolved().isEmpty());
+    }
 }

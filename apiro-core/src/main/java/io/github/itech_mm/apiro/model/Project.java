@@ -22,7 +22,8 @@ public record Project(String format, int version, String id, String name, String
     public static final int COMPUTED_VERSION = 9;
     public static final int CAPTURES_VERSION = 10;
     public static final int PREREQUISITES_VERSION = 11;
-    public static final int CURRENT_VERSION = PREREQUISITES_VERSION;
+    public static final int STEP_AUTH_VERSION = 12;
+    public static final int CURRENT_VERSION = STEP_AUTH_VERSION;
 
     public Project {
         format = format == null || format.isBlank() ? FORMAT : format;

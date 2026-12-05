@@ -57,6 +57,9 @@ public class AuthEditorView {
 
 	private boolean allowInherit = true;
 
+	private Runnable onChanged = () -> {
+	};
+
 	private final ReadOnlyStringWrapper preview = new ReadOnlyStringWrapper("Inherit from parent");
 
 	@OnInit
@@ -82,6 +85,10 @@ public class AuthEditorView {
 		List.of(passwordField, tokenField, keyValueField)
 				.forEach(field -> field.textProperty().addListener((observable, oldValue, newValue) -> refresh()));
 		refresh();
+	}
+
+	public void setOnChanged(Runnable handler) {
+		onChanged = handler;
 	}
 
 	public VBox getRoot() {
@@ -139,6 +146,7 @@ public class AuthEditorView {
 		show(bearerBox, type == AuthType.BEARER);
 		show(apiKeyBox, type == AuthType.API_KEY);
 		preview.set(buildPreview(type));
+		onChanged.run();
 	}
 
 	private void show(Node node, boolean visible) {

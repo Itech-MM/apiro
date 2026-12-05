@@ -63,6 +63,9 @@ public final class ProjectJson {
             if (item instanceof ScenarioItem scenario) {
                 version = Math.max(version, Project.SCENARIO_VERSION);
                 for (Step step : scenario.steps()) {
+                    if (step.auth() != null) {
+                        version = Math.max(version, Project.STEP_AUTH_VERSION);
+                    }
                     if (!step.headers().isEmpty()) {
                         version = Math.max(version, Project.HEADERS_VERSION);
                     }

@@ -2,6 +2,7 @@ package io.github.itech_mm.apiro.ui.scenario;
 
 import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.dependency.Use;
+import io.github.itech_mm.apiro.ui.component.AuthEditorView;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.RunRecord;
@@ -68,6 +69,11 @@ public class ScenarioWorkspace {
             if (delegate != null) {
                 delegate.save(scenario);
             }
+        }
+
+        @Override
+        public AuthEditorView authEditor() {
+            return delegate == null ? null : delegate.authEditor();
         }
 
         @Override

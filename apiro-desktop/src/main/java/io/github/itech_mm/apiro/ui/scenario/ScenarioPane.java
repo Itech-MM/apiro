@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 
 import io.github.itech_framework.api_client.utils.CancelToken;
 import io.github.itech_framework.code_editor.CodeEditor;
+import io.github.itech_mm.apiro.ui.component.AuthEditorView;
 import io.github.itech_mm.apiro.model.BranchRule;
 import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Edge;
@@ -92,6 +93,10 @@ public final class ScenarioPane extends BorderPane {
         void save(ScenarioItem scenario);
 
         RunStore runStore();
+
+        default AuthEditorView authEditor() {
+            return null;
+        }
     }
 
     private static final double LIST_SPLIT = 0.5;
@@ -222,7 +227,7 @@ public final class ScenarioPane extends BorderPane {
             public void onSelectStep(String stepId) {
                 selectStep(stepId);
             }
-        });
+        }, host::authEditor);
         stepFloat = new StepFloat(inspector, this::closeFloat);
         stepFloat.attach();
         diagram = new DiagramView(support(), this::selectStep, new DiagramView.Actions() {

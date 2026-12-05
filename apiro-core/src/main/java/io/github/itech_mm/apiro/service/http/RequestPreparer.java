@@ -11,6 +11,7 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RequestSettings;
+import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.service.project.Inheritance;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
@@ -88,7 +89,14 @@ public final class RequestPreparer {
                                                       BodyOverride bodyOverride, List<KeyValue> queryOverrides,
                                                       String urlOverride, RequestSettings defaultSettings) {
         return build(project, environmentId, requestId, runtime, literal, captured, headerOverrides, bodyOverride,
-                queryOverrides, urlOverride, defaultSettings).request();
+                queryOverrides, urlOverride, null, defaultSettings).request();
+    }
+
+    public static PreparedRequest prepareStep(Project project, String environmentId, Step step,
+                                              AuthConfig stepAuth, List<Variable> runtime, List<Variable> literal,
+                                              RequestSettings defaultSettings) {
+        return build(project, environmentId, step.requestId(), runtime, literal, List.of(), step.headers(),
+                step.bodyOverride(), step.query(), step.urlOverride(), stepAuth, defaultSettings).request();
     }
 
     public static Map<String, String> computedValues(Project project, String environmentId, String requestId) {
@@ -98,7 +106,7 @@ public final class RequestPreparer {
     public static Map<String, String> computedValues(Project project, String environmentId, String requestId,
                                                      List<Variable> captured) {
         return build(project, environmentId, requestId, List.of(), List.of(), captured, List.of(), null, List.of(),
-                "", null).computed();
+                "", null, null).computed();
     }
 
     private record Built(PreparedRequest request, Map<String, String> computed) {
@@ -110,7 +118,7 @@ public final class RequestPreparer {
     private static Built build(Project project, String environmentId, String requestId,
                                List<Variable> runtime, List<Variable> literal, List<Variable> captured,
                                List<KeyValue> headerOverrides, BodyOverride bodyOverride,
-                               List<KeyValue> queryOverrides, String urlOverride,
+                               List<KeyValue> queryOverrides, String urlOverride, AuthConfig stepAuth,
                                RequestSettings defaultSettings) {
         RequestItem original = project.findItem(requestId)
                 .filter(RequestItem.class::isInstance)
@@ -140,11 +148,16 @@ public final class RequestPreparer {
         for (KeyValue header : effective.headers()) {
             headers.add(new KeyValue(resolver.resolve(header.key()), resolver.resolve(header.value()), true));
         }
+        if (stepAuth != null) {
+            headers.removeIf(header -> header.key().equalsIgnoreCase("Authorization"));
+        }
         applyOverrides(headers, headerOverrides, resolver);
-        applyAuth(headers, effective.auth(), resolver);
+        AuthConfig chosen = stepAuth != null ? stepAuth : effective.auth();
+        AuthConfig auth = replaced(headers, chosen, resolver) ? AuthConfig.none() : chosen;
+        applyAuth(headers, auth, resolver);
         addContentType(headers, body);
         Set<String> unresolved = new LinkedHashSet<>(
-                unresolved(target[0].baseUrl(), target[0].query(), headers, body, effective.auth(), resolver));
+                unresolved(target[0].baseUrl(), target[0].query(), headers, body, auth, resolver));
         unresolved.addAll(values.missing());
         return new Built(new PreparedRequest(request.method(), url, List.copyOf(headers), body,
                 effective.settings(), List.copyOf(unresolved)), computed);
@@ -245,6 +258,14 @@ public final class RequestPreparer {
             }
         }
         return -1;
+    }
+
+    private static boolean replaced(List<KeyValue> headers, AuthConfig auth, VariableResolver resolver) {
+        return switch (auth.type()) {
+            case BASIC, BEARER -> hasHeader(headers, "Authorization");
+            case API_KEY -> hasHeader(headers, resolver.resolve(auth.keyName()));
+            case NONE, INHERIT -> false;
+        };
     }
 
     private static void applyAuth(List<KeyValue> headers, AuthConfig auth, VariableResolver resolver) {

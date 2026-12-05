@@ -2,6 +2,9 @@ package io.github.itech_mm.apiro.ui.scenario;
 
 import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.ui.component.AuthEditorView;
+import java.util.function.Supplier;
 import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.Extractor;
@@ -127,8 +130,13 @@ final class StepInspector extends StackPane {
     private VariableUsage.Result usage = VariableUsage.Result.EMPTY;
     private boolean loading;
 
-    StepInspector(Callbacks callbacks) {
+    private final Supplier<AuthEditorView> authEditors;
+    private final VBox authSection = new VBox(6);
+    private AuthEditorView authEditor;
+
+    StepInspector(Callbacks callbacks, Supplier<AuthEditorView> authEditors) {
         this.callbacks = callbacks;
+        this.authEditors = authEditors;
         getStyleClass().add("step-inspector");
         setMinWidth(340);
 
@@ -176,7 +184,8 @@ final class StepInspector extends StackPane {
         VBox branchesSection = new VBox(8, branchesHeader, branchRows, addBranchButton);
         branchesSection.getStyleClass().add("section-body");
 
-        VBox overridesPane = new VBox(urlSection, queryParams, headers, bodyEditor);
+        authSection.getStyleClass().add("section-body");
+        VBox overridesPane = new VBox(urlSection, authSection, queryParams, headers, bodyEditor);
         overridesPane.setFillWidth(true);
         Tab overridesTab = tab(overridesTabLabel);
         overridesTab.setContent(scrollPane(overridesPane));
@@ -374,6 +383,7 @@ final class StepInspector extends StackPane {
         assertionValues = next.assertions();
         queryParams.set(next.query(), owner);
         headers.set(next.headers());
+        showAuth(next.auth());
         bodyValue = next.bodyOverride();
         bodyEditor.set(next.bodyOverride(), owner);
         extractors.set(next.extractors());
@@ -383,6 +393,23 @@ final class StepInspector extends StackPane {
         setView(mainTabs);
         loading = false;
         showResults(passes, result);
+    }
+
+    private void showAuth(AuthConfig config) {
+        if (authEditor == null) {
+            authEditor = authEditors.get();
+            if (authEditor == null) {
+                return;
+            }
+            authEditor.setConfig(config);
+            authEditor.setOnChanged(this::emit);
+            authSection.getChildren().setAll(InfoTip.header("Authorization",
+                    "Inherit uses the authorization of the step before this one. If no earlier step sets one, "
+                            + "the request's own is used. Values are saved in the project file as typed, so use "
+                            + "a variable such as ${token} for secrets."), authEditor.getRoot());
+            return;
+        }
+        authEditor.setConfig(config);
     }
 
     void showEdge(Edge edge, ScenarioItem nextScenario, VariableUsage.Result nextUsage) {
@@ -523,7 +550,8 @@ final class StepInspector extends StackPane {
         int overrideCount = (urlOverrideValue.isBlank() ? 0 : 1)
                 + queryValues.size()
                 + headerValues.size()
-                + (bodyValue == null ? 0 : 1);
+                + (bodyValue == null ? 0 : 1)
+                + (step == null || step.auth() == null ? 0 : 1);
         overridesTabLabel.setText(overrideCount > 0 ? "Overrides (" + overrideCount + ")" : "Overrides");
         int eaCount = extractorValues.size() + assertionValues.size();
         extractAssertTabLabel.setText(eaCount > 0 ? "Extract & Assert (" + eaCount + ")" : "Extract & Assert");
@@ -687,7 +715,8 @@ final class StepInspector extends StackPane {
                 : "Stop".equals(chosen) ? OnFailure.STOP : OnFailure.CONTINUE;
         urlOverrideValue = urlOverride.getText().trim();
         Step next = new Step(step.id(), step.requestId(), name.getText(), extractorValues, assertionValues,
-                headerValues, queryValues, urlOverrideValue, delayValue, onFailure, step.x(), step.y(), bodyValue);
+                headerValues, queryValues, urlOverrideValue, delayValue, onFailure, step.x(), step.y(), bodyValue)
+                .withAuth(authEditor == null ? step.auth() : authEditor.getConfig());
         step = next;
         updateTabCounts();
         callbacks.onStepChanged(next);

@@ -271,7 +271,9 @@ public final class VariableUsage {
         Optional<Inheritance.Effective> effective = Inheritance.forItem(project, request.id());
         addPairs(texts, effective.map(Inheritance.Effective::headers).orElse(request.headers()));
         addPairs(texts, step.headers());
-        AuthConfig auth = effective.map(Inheritance.Effective::auth).orElse(request.auth());
+        AuthConfig auth = step.auth() != null
+                ? step.auth()
+                : effective.map(Inheritance.Effective::auth).orElse(request.auth());
         if (auth != null) {
             texts.add(auth.username());
             texts.add(auth.password());
