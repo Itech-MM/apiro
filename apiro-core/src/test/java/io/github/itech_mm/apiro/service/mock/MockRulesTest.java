@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.MockMatch;
+import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ResponseData;
@@ -43,5 +45,20 @@ class MockRulesTest {
         assertTrue(MockRules.looksLikeSecret("{\"token\":\"eyJhbGciOiJIUzI1NiJ9.abcdefghijkl.mnop\"}").isPresent());
         assertTrue(MockRules.looksLikeSecret("{\"apiKey\":\"super-secret-value-123456\"}").isPresent());
         assertFalse(MockRules.looksLikeSecret("{\"token\":\"${mockToken}\",\"name\":\"Pet\"}").isPresent());
+    }
+
+    @Test
+    void treatsCrlfAndLfBodiesAsEquivalentWhenComparingRules() {
+        MockRule crlf = new MockRule("r1", "Pets", true, 0, MockRule.Source.CAPTURED, "",
+                MockMatch.of(HttpMethod.GET, "/pets"),
+                List.of(MockResponse.of(200, "{\r\n  \"ok\": true\r\n}")), "", false);
+        MockRule lf = new MockRule("r1", "Pets", true, 0, MockRule.Source.CAPTURED, "",
+                MockMatch.of(HttpMethod.GET, "/pets"),
+                List.of(MockResponse.of(200, "{\n  \"ok\": true\n}")), "", false);
+        MockRule changed = new MockRule("r1", "Pets", true, 0, MockRule.Source.CAPTURED, "",
+                MockMatch.of(HttpMethod.GET, "/pets"),
+                List.of(MockResponse.of(200, "{\n  \"ok\": false\n}")), "", false);
+        assertTrue(MockRules.sameRules(List.of(crlf), List.of(lf)));
+        assertFalse(MockRules.sameRules(List.of(crlf), List.of(changed)));
     }
 }

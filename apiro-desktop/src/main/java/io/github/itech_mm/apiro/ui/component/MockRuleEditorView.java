@@ -684,7 +684,11 @@ public class MockRuleEditorView {
         FailureChoice failureChoice = failureCombo.getValue();
         FailureKind failure = failureChoice == null ? null : failureChoice.kind();
         List<KeyValue> headers = responseHeadersTable.getItems();
-        String body = bodyEditor.getText() == null ? "" : bodyEditor.getText();
+        String editedBody = bodyEditor.getText() == null ? "" : bodyEditor.getText();
+        String body = MockRules.normalizeLineEndings(editedBody)
+                .equals(MockRules.normalizeLineEndings(existing.body()))
+                ? existing.body()
+                : editedBody;
         current.responses.set(responseIndex, new MockResponse(status, headers, body, delay, failure));
     }
 
@@ -982,6 +986,7 @@ public class MockRuleEditorView {
         private final MockRule.Source source;
         private final String endpointId;
         private final String generatedHash;
+        private final String originalName;
         private boolean edited;
         private String name;
         private boolean enabled;
@@ -998,6 +1003,7 @@ public class MockRuleEditorView {
                       List<KeyValue> query, List<KeyValue> headers, List<Assertion> bodyConditions,
                       List<MockResponse> responses) {
             this.id = id;
+            this.originalName = name;
             this.name = name;
             this.enabled = enabled;
             this.priority = priority;
@@ -1021,9 +1027,10 @@ public class MockRuleEditorView {
         }
 
         private MockRule toRule() {
-            String trimmedName = Objects.requireNonNullElse(name, "").trim();
+            String rawName = Objects.requireNonNullElse(name, "");
+            String savedName = rawName.equals(originalName) ? rawName : rawName.trim();
             MockMatch match = new MockMatch(method, path, query, headers, bodyConditions);
-            return new MockRule(id, trimmedName, enabled, priority, source, endpointId, match,
+            return new MockRule(id, savedName, enabled, priority, source, endpointId, match,
                     responses, generatedHash, edited);
         }
     }

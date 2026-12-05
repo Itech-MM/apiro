@@ -11,6 +11,7 @@ import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -91,6 +92,69 @@ public final class MockRules {
 			}
 		}
 		return new MockResponse(data.status() > 0 ? data.status() : 200, headers, data.body(), 0, null);
+	}
+
+	public static String normalizeLineEndings(String text) {
+		return text == null ? "" : text.replace("\r\n", "\n").replace('\r', '\n');
+	}
+
+	public static boolean sameRules(List<MockRule> first, List<MockRule> second) {
+		List<MockRule> left = first == null ? List.of() : first;
+		List<MockRule> right = second == null ? List.of() : second;
+		if (left.size() != right.size()) {
+			return false;
+		}
+		for (int i = 0; i < left.size(); i++) {
+			if (!sameRule(left.get(i), right.get(i))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	public static boolean sameRule(MockRule first, MockRule second) {
+		if (first == second) {
+			return true;
+		}
+		if (first == null || second == null) {
+			return false;
+		}
+		if (!Objects.equals(first.id(), second.id())
+				|| !Objects.equals(first.name(), second.name())
+				|| first.enabled() != second.enabled()
+				|| first.priority() != second.priority()
+				|| first.source() != second.source()
+				|| !Objects.equals(first.endpointId(), second.endpointId())
+				|| !Objects.equals(first.match(), second.match())
+				|| !Objects.equals(first.generatedHash(), second.generatedHash())
+				|| first.edited() != second.edited()) {
+			return false;
+		}
+		List<MockResponse> leftResponses = first.responses();
+		List<MockResponse> rightResponses = second.responses();
+		if (leftResponses.size() != rightResponses.size()) {
+			return false;
+		}
+		for (int i = 0; i < leftResponses.size(); i++) {
+			if (!sameResponse(leftResponses.get(i), rightResponses.get(i))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean sameResponse(MockResponse first, MockResponse second) {
+		if (first == second) {
+			return true;
+		}
+		if (first == null || second == null) {
+			return false;
+		}
+		return first.status() == second.status()
+				&& first.delayMillis() == second.delayMillis()
+				&& Objects.equals(first.failure(), second.failure())
+				&& Objects.equals(first.headers(), second.headers())
+				&& normalizeLineEndings(first.body()).equals(normalizeLineEndings(second.body()));
 	}
 
 	private static String replaceVars(String path) {

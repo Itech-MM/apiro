@@ -167,6 +167,8 @@ public class MocksController implements Routable {
         if (target == null) {
             return;
         }
+        baseline = List.copyOf(next);
+        pending.clear(loadedProjectId);
         target.updateProject(project -> project.withMocks(next));
         baseline = target.project().mocks();
         try {
@@ -287,10 +289,13 @@ public class MocksController implements Routable {
 
     private void onProjectUpdated(Project newProject) {
         if (editor != null && newProject != null) {
-            boolean dirty = !editor.getRules().equals(baseline);
-            if (!dirty && !newProject.mocks().equals(baseline)) {
-                editor.setRules(newProject.mocks());
-                baseline = editor.getRules();
+            List<MockRule> latest = newProject.mocks();
+            if (!MockRules.sameRules(latest, baseline)) {
+                List<MockRule> current = editor.getRules();
+                boolean dirty = !MockRules.sameRules(current, baseline);
+                List<MockRule> next = dirty ? MocksDraft.merge(baseline, current, latest) : latest;
+                baseline = latest;
+                editor.setRules(next);
             }
         }
         refreshActions();
@@ -334,9 +339,10 @@ public class MocksController implements Routable {
             editor.setOnChange(this::refreshActions);
         }
         editor.setFilter(filterField.getText());
-        editor.setRules(project.mocks());
-        baseline = editor.getRules();
-        pending.take(loadedProjectId).ifPresent(editor::setRules);
+        List<MockRule> projectRules = project.mocks();
+        Optional<List<MockRule>> restored = pending.take(loadedProjectId, projectRules);
+        baseline = projectRules;
+        editor.setRules(restored.orElse(projectRules));
         refreshActions();
         refreshEnvBanner();
     }
@@ -345,7 +351,7 @@ public class MocksController implements Routable {
         if (editor == null || target == null) {
             return;
         }
-        boolean dirty = !editor.getRules().equals(baseline);
+        boolean dirty = !MockRules.sameRules(editor.getRules(), baseline);
         saveButton.setDisable(!dirty);
         revertButton.setDisable(!dirty);
     }
@@ -384,10 +390,10 @@ public class MocksController implements Routable {
             return;
         }
         List<MockRule> current = editor.getRules();
-        if (current.equals(baseline)) {
+        if (MockRules.sameRules(current, baseline)) {
             pending.clear(loadedProjectId);
         } else {
-            pending.keep(loadedProjectId, current);
+            pending.keep(loadedProjectId, baseline, current);
         }
     }
 
