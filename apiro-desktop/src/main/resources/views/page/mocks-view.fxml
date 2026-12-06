@@ -7,16 +7,16 @@
            fx:controller="io.github.itech_mm.apiro.ui.page.mocks.MocksController" styleClass="page">
     <VBox fx:id="content" spacing="12" styleClass="settings-content">
         <HBox alignment="CENTER_LEFT" spacing="8">
-            <Label text="Mocks" styleClass="settings-page-title" />
+            <Label text="Mocks" styleClass="settings-page-title" minWidth="-Infinity" />
             <ComboBox fx:id="projectCombo" prefWidth="220" />
             <Region HBox.hgrow="ALWAYS" />
-            <TextField fx:id="filterField" promptText="Filter rules" prefWidth="210" />
-            <Button fx:id="revertButton" text="Revert" styleClass="link-button" onAction="#onRevert" />
-            <Button fx:id="saveButton" text="Save" onAction="#onSave" />
+            <TextField fx:id="filterField" promptText="Filter rules" prefWidth="210" styleClass="mock-field" />
+            <Button fx:id="revertButton" text="Revert" styleClass="link-button" minWidth="-Infinity" onAction="#onRevert" />
+            <Button fx:id="saveButton" text="Save" minWidth="-Infinity" onAction="#onSave" />
         </HBox>
         <HBox fx:id="envBanner" alignment="CENTER_LEFT" spacing="10" styleClass="mock-banner">
-            <Label fx:id="envBannerLabel" wrapText="true" HBox.hgrow="ALWAYS" />
-            <Button fx:id="envActionButton" styleClass="link-button" onAction="#onEnvAction" />
+            <Label fx:id="envBannerLabel" wrapText="true" minHeight="-Infinity" HBox.hgrow="ALWAYS" />
+            <Button fx:id="envActionButton" styleClass="link-button" minWidth="-Infinity" onAction="#onEnvAction" />
         </HBox>
         <StackPane fx:id="editorHost" VBox.vgrow="ALWAYS" />
     </VBox>

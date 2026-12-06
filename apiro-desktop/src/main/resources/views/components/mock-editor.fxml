@@ -7,85 +7,98 @@
 <HBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="root" spacing="16">
     <VBox spacing="8" prefWidth="290" minWidth="260">
-        <ListView fx:id="list" styleClass="settings-env-list" VBox.vgrow="ALWAYS" />
+        <ListView fx:id="list" styleClass="settings-env-list, mock-endpoint-list" VBox.vgrow="ALWAYS" />
         <HBox spacing="4" alignment="CENTER_LEFT">
             <Button text="Add" styleClass="link-button" onAction="#onAdd" />
-            <Button fx:id="duplicateButton" text="Duplicate" styleClass="link-button" onAction="#onDuplicate" />
             <Region HBox.hgrow="ALWAYS" />
             <Button fx:id="upButton" text="Up" styleClass="link-button" onAction="#onMoveUp" />
             <Button fx:id="downButton" text="Down" styleClass="link-button" onAction="#onMoveDown" />
-            <Button fx:id="deleteButton" text="Delete" styleClass="link-button" onAction="#onDelete" />
         </HBox>
     </VBox>
-    <ScrollPane fx:id="scroll" fitToWidth="true" styleClass="settings-scroll" HBox.hgrow="ALWAYS">
-        <VBox fx:id="editor" spacing="12" styleClass="mock-editor-pane">
-            <HBox spacing="10" alignment="CENTER_LEFT">
-                <CheckBox fx:id="enabledCheck" text="Enabled" />
-                <Label fx:id="sourceBadge" styleClass="mock-source-badge" />
-                <Region HBox.hgrow="ALWAYS" />
-                <Label text="Priority" styleClass="settings-field-label" />
-                <TextField fx:id="priorityField" prefWidth="72" promptText="0" />
+    <VBox spacing="10" HBox.hgrow="ALWAYS" minWidth="0">
+        <VBox fx:id="caseBar" spacing="8" styleClass="mock-case-bar" minWidth="0" visible="false" managed="false">
+            <HBox spacing="8" alignment="CENTER_LEFT" minWidth="0">
+                <Label fx:id="groupMethodLabel" styleClass="method-tag" minWidth="-Infinity" />
+                <Label fx:id="groupPathLabel" styleClass="mock-case-path" HBox.hgrow="ALWAYS"
+                       minWidth="0" maxWidth="1.7976931348623157E308" />
+                <Button fx:id="newCaseButton" text="+ New case" styleClass="link-button" minWidth="-Infinity" onAction="#onNewCase" />
+                <Button fx:id="duplicateButton" text="Duplicate" styleClass="link-button" minWidth="-Infinity" onAction="#onDuplicate" />
+                <Button fx:id="deleteButton" text="Delete" styleClass="link-button" minWidth="-Infinity" onAction="#onDelete" />
             </HBox>
-            <Label fx:id="shadowWarningLabel" wrapText="true" styleClass="mock-secret-warning"
-                   visible="false" managed="false" />
-            <VBox spacing="4">
-                <Label text="Rule name" styleClass="settings-field-label" />
-                <TextField fx:id="nameField" promptText="e.g. Get pet by id" />
-            </VBox>
-            <VBox spacing="8" styleClass="mock-section">
-                <Label text="Match request" styleClass="section-title" />
-                <HBox spacing="8" alignment="CENTER_LEFT">
-                    <ComboBox fx:id="methodCombo" prefWidth="112" styleClass="field-combo" />
-                    <TextField fx:id="pathField" HBox.hgrow="ALWAYS" promptText="/pets/{id} or /pets/**" />
-                </HBox>
-                <Label text="Query conditions (optional)" styleClass="settings-field-label" />
-                <StackPane fx:id="matchQueryHost" />
-                <Label text="Header conditions (optional)" styleClass="settings-field-label" />
-                <StackPane fx:id="matchHeadersHost" />
-                <HBox spacing="8" alignment="CENTER_LEFT">
-                    <Label text="Body conditions (optional)" styleClass="settings-field-label" />
-                    <Region HBox.hgrow="ALWAYS" />
-                    <Button text="+ Add condition" styleClass="link-button" onAction="#onAddBodyCondition" />
-                </HBox>
-                <VBox fx:id="matchBodyBox" spacing="6" />
-            </VBox>
-            <VBox spacing="8" styleClass="mock-section">
-                <HBox spacing="6" alignment="CENTER_LEFT">
-                    <Label text="Responses" styleClass="section-title" />
-                    <Region HBox.hgrow="ALWAYS" />
-                    <Button fx:id="prevResponseButton" text="‹" styleClass="link-button" onAction="#onPrevResponse" />
-                    <Label fx:id="responseIndexLabel" text="Response 1 of 1" styleClass="settings-field-label" />
-                    <Button fx:id="nextResponseButton" text="›" styleClass="link-button" onAction="#onNextResponse" />
-                    <Button fx:id="addResponseButton" text="+ Add response" styleClass="link-button" onAction="#onAddResponse" />
-                    <Button fx:id="removeResponseButton" text="Remove" styleClass="link-button" onAction="#onRemoveResponse" />
-                </HBox>
-                <Label text="Multiple responses cycle in order on each matching call." styleClass="settings-page-hint" />
-                <HBox spacing="12" alignment="CENTER_LEFT">
-                    <VBox spacing="4">
-                        <Label text="Status" styleClass="settings-field-label" />
-                        <TextField fx:id="statusField" prefWidth="84" promptText="200" />
-                    </VBox>
-                    <VBox spacing="4">
-                        <Label text="Delay (ms)" styleClass="settings-field-label" />
-                        <TextField fx:id="delayField" prefWidth="96" promptText="0" />
-                    </VBox>
-                    <VBox spacing="4" HBox.hgrow="ALWAYS">
-                        <Label text="Simulate network failure" styleClass="settings-field-label" />
-                        <ComboBox fx:id="failureCombo" maxWidth="1.7976931348623157E308" styleClass="field-combo" />
-                    </VBox>
-                </HBox>
-                <Label text="Response headers" styleClass="settings-field-label" />
-                <StackPane fx:id="responseHeadersHost" />
-                <HBox spacing="8" alignment="CENTER_LEFT">
-                    <Label text="Response body" styleClass="settings-field-label" />
-                    <Region HBox.hgrow="ALWAYS" />
-                    <ComboBox fx:id="bodyLanguageCombo" prefWidth="110" styleClass="field-combo" />
-                    <Button fx:id="beautifyButton" text="Beautify JSON" styleClass="link-button" onAction="#onBeautify" />
-                </HBox>
-                <Label fx:id="secretWarningLabel" wrapText="true" styleClass="mock-secret-warning"
-                       visible="false" managed="false" />
-                <CodeEditor fx:id="bodyEditor" minHeight="200" prefHeight="240" />
-            </VBox>
+            <FlowPane fx:id="caseTabsBox" hgap="6" vgap="6" minWidth="0" />
         </VBox>
-    </ScrollPane>
+        <ScrollPane fx:id="scroll" fitToWidth="true" styleClass="settings-scroll" VBox.vgrow="ALWAYS">
+            <VBox fx:id="editor" spacing="12" styleClass="mock-editor-pane">
+                <HBox spacing="10" alignment="CENTER_LEFT">
+                    <CheckBox fx:id="enabledCheck" text="Enabled" />
+                    <Label fx:id="sourceBadge" styleClass="mock-source-badge" />
+                    <Region HBox.hgrow="ALWAYS" />
+                    <Label text="Priority" styleClass="settings-field-label" />
+                    <TextField fx:id="priorityField" prefWidth="72" promptText="0" styleClass="kv-field" />
+                </HBox>
+                <Label fx:id="shadowWarningLabel" wrapText="true" minHeight="-Infinity"
+                       maxWidth="1.7976931348623157E308" styleClass="mock-secret-warning"
+                       visible="false" managed="false" />
+                <VBox spacing="4">
+                    <Label text="Rule name" styleClass="settings-field-label" />
+                    <TextField fx:id="nameField" promptText="e.g. Get pet by id" styleClass="mock-field" />
+                </VBox>
+                <VBox spacing="8" styleClass="mock-section">
+                    <Label text="Match request" styleClass="section-title" />
+                    <HBox spacing="8" alignment="CENTER_LEFT">
+                        <ComboBox fx:id="methodCombo" prefWidth="112" minWidth="-Infinity" styleClass="field-combo" />
+                        <TextField fx:id="pathField" HBox.hgrow="ALWAYS" minWidth="0" promptText="/pets/{id} or /pets/**" styleClass="kv-field" />
+                    </HBox>
+                    <Label text="Query conditions (optional)" styleClass="settings-field-label" />
+                    <StackPane fx:id="matchQueryHost" />
+                    <Label text="Header conditions (optional)" styleClass="settings-field-label" />
+                    <StackPane fx:id="matchHeadersHost" />
+                    <HBox spacing="8" alignment="CENTER_LEFT">
+                        <Label text="Body conditions (optional)" styleClass="settings-field-label" />
+                        <Region HBox.hgrow="ALWAYS" />
+                        <Button text="+ Add condition" styleClass="link-button" minWidth="-Infinity" onAction="#onAddBodyCondition" />
+                    </HBox>
+                    <VBox fx:id="matchBodyBox" spacing="6" />
+                </VBox>
+                <VBox spacing="8" styleClass="mock-section">
+                    <HBox spacing="6" alignment="CENTER_LEFT">
+                        <Label text="Responses" styleClass="section-title" />
+                        <Region HBox.hgrow="ALWAYS" />
+                        <Button fx:id="prevResponseButton" text="‹" styleClass="link-button" minWidth="-Infinity" onAction="#onPrevResponse" />
+                        <Label fx:id="responseIndexLabel" text="Response 1 of 1" styleClass="settings-field-label" minWidth="-Infinity" />
+                        <Button fx:id="nextResponseButton" text="›" styleClass="link-button" minWidth="-Infinity" onAction="#onNextResponse" />
+                        <Button fx:id="addResponseButton" text="+ Add response" styleClass="link-button" minWidth="-Infinity" onAction="#onAddResponse" />
+                        <Button fx:id="removeResponseButton" text="Remove" styleClass="link-button" minWidth="-Infinity" onAction="#onRemoveResponse" />
+                    </HBox>
+                    <Label text="Multiple responses cycle in order on each matching call." styleClass="settings-page-hint" />
+                    <HBox spacing="12" alignment="CENTER_LEFT">
+                        <VBox spacing="4">
+                            <Label text="Status" styleClass="settings-field-label" />
+                            <TextField fx:id="statusField" prefWidth="84" promptText="200" styleClass="kv-field" />
+                        </VBox>
+                        <VBox spacing="4">
+                            <Label text="Delay (ms)" styleClass="settings-field-label" />
+                            <TextField fx:id="delayField" prefWidth="96" promptText="0" styleClass="kv-field" />
+                        </VBox>
+                        <VBox spacing="4" HBox.hgrow="ALWAYS" minWidth="0">
+                            <Label text="Simulate network failure" styleClass="settings-field-label" />
+                            <ComboBox fx:id="failureCombo" minWidth="0" maxWidth="1.7976931348623157E308" styleClass="field-combo" />
+                        </VBox>
+                    </HBox>
+                    <Label text="Response headers" styleClass="settings-field-label" />
+                    <StackPane fx:id="responseHeadersHost" />
+                    <HBox spacing="8" alignment="CENTER_LEFT">
+                        <Label text="Response body" styleClass="settings-field-label" />
+                        <Region HBox.hgrow="ALWAYS" />
+                        <ComboBox fx:id="bodyLanguageCombo" prefWidth="110" styleClass="field-combo" />
+                        <Button fx:id="beautifyButton" text="Beautify JSON" styleClass="link-button" minWidth="-Infinity" onAction="#onBeautify" />
+                    </HBox>
+                    <Label fx:id="secretWarningLabel" wrapText="true" minHeight="-Infinity"
+                           maxWidth="1.7976931348623157E308" styleClass="mock-secret-warning"
+                           visible="false" managed="false" />
+                    <CodeEditor fx:id="bodyEditor" minHeight="200" prefHeight="240" />
+                </VBox>
+            </VBox>
+        </ScrollPane>
+    </VBox>
 </HBox>

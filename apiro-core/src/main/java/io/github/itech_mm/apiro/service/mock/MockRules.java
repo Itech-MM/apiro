@@ -342,7 +342,7 @@ public final class MockRules {
 		return parent + "[\"" + key + "\"]";
 	}
 
-	private static String normalizeTargetPath(String path) {
+	public static String normalizeTargetPath(String path) {
 		if (path == null || path.isBlank()) {
 			return "/";
 		}

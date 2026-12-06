@@ -1,11 +1,14 @@
 package io.github.itech_mm.apiro.ui.component;
 
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_framework.code_editor.formatting.CodeFormatter;
@@ -24,6 +27,7 @@ import io.github.itech_mm.apiro.model.MockMatch;
 import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.service.http.FailureKind;
+import io.github.itech_mm.apiro.service.mock.MockEngine;
 import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
@@ -37,6 +41,7 @@ import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
@@ -45,6 +50,9 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -56,16 +64,16 @@ public class MockRuleEditorView {
 
     private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
     private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
+    private static final Comparator<Entry> CASE_ORDER = Comparator.comparing(Entry::toRule, MockEngine.RULE_ORDER);
+    private static final double BODY_CONDITION_LEFT_WIDTH = 224;
+    private static final double ICON_BUTTON_SM_WIDTH = 26;
 
     @FXML
     @Root
     private HBox root;
 
     @FXML
-    private ListView<Entry> list;
-
-    @FXML
-    private Button duplicateButton;
+    private ListView<EndpointGroup> list;
 
     @FXML
     private Button upButton;
@@ -74,7 +82,25 @@ public class MockRuleEditorView {
     private Button downButton;
 
     @FXML
+    private VBox caseBar;
+
+    @FXML
+    private Label groupMethodLabel;
+
+    @FXML
+    private Label groupPathLabel;
+
+    @FXML
+    private Button newCaseButton;
+
+    @FXML
+    private Button duplicateButton;
+
+    @FXML
     private Button deleteButton;
+
+    @FXML
+    private FlowPane caseTabsBox;
 
     @FXML
     private ScrollPane scroll;
@@ -155,18 +181,23 @@ public class MockRuleEditorView {
     private FxProvider<KeyValueTableView> tables;
 
     private final List<Entry> allEntries = new ArrayList<>();
-    private final ObservableList<Entry> visibleEntries = FXCollections.observableArrayList();
+    private final List<EndpointGroup> allGroups = new ArrayList<>();
+    private final ObservableList<EndpointGroup> visibleGroups = FXCollections.observableArrayList();
     private final ReadOnlyStringWrapper selectedId = new ReadOnlyStringWrapper("");
     private final List<BodyConditionRow> bodyConditionRows = new ArrayList<>();
+    private final ToggleGroup caseTabGroup = new ToggleGroup();
 
     private KeyValueTableView matchQueryTable;
     private KeyValueTableView matchHeadersTable;
     private KeyValueTableView responseHeadersTable;
 
+    private EndpointGroup currentGroup;
     private Entry current;
     private int responseIndex;
     private String filterText = "";
     private boolean loading;
+    private boolean updatingList;
+    private boolean updatingTabs;
     private Map<String, MockRule> shadowedRules = Map.of();
     private Runnable onChange = () -> {
     };
@@ -208,12 +239,17 @@ public class MockRuleEditorView {
         bodyEditor.setDiagnosticsProvider(DIAGNOSTICS);
         VariableStyler.install(bodyEditor);
 
-        list.setItems(visibleEntries);
-        list.setCellFactory(view -> new RuleCell());
-        list.getSelectionModel().selectedItemProperty().addListener((obs, old, next) -> select(next));
+        list.setItems(visibleGroups);
+        list.setCellFactory(view -> new EndpointCell());
+        list.getSelectionModel().selectedItemProperty().addListener((obs, old, next) -> {
+            if (!updatingList) {
+                onGroupSelected(next);
+            }
+        });
 
-        duplicateButton.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
-        deleteButton.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
+        newCaseButton.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
+        duplicateButton.disableProperty().bind(selectedId.isEmpty());
+        deleteButton.disableProperty().bind(selectedId.isEmpty());
 
         wireListeners();
         editor.setDisable(true);
@@ -233,7 +269,7 @@ public class MockRuleEditorView {
             if (!loading && current != null) {
                 current.name = text == null ? "" : text;
                 markEdited();
-                list.refresh();
+                refreshActiveCaseVisuals();
                 onChange.run();
             }
         });
@@ -244,7 +280,7 @@ public class MockRuleEditorView {
                     current.priority = parsed;
                 }
                 markEdited();
-                refreshShadows();
+                applyFilter(current.id);
                 onChange.run();
             }
         });
@@ -252,7 +288,7 @@ public class MockRuleEditorView {
             if (!loading && current != null && choice != null) {
                 current.method = choice.method();
                 markEdited();
-                refreshShadows();
+                applyFilter(current.id);
                 onChange.run();
             }
         });
@@ -260,7 +296,7 @@ public class MockRuleEditorView {
             if (!loading && current != null) {
                 current.path = text == null ? "" : text;
                 markEdited();
-                refreshShadows();
+                applyFilter(current.id);
                 onChange.run();
             }
         });
@@ -268,7 +304,7 @@ public class MockRuleEditorView {
         ListChangeListener<KeyValueRow> matchTableListener = change -> {
             if (!loading && current != null) {
                 markEdited();
-                refreshShadows();
+                applyFilter(current.id);
                 onChange.run();
             }
         };
@@ -341,11 +377,19 @@ public class MockRuleEditorView {
         if (id == null || id.isBlank()) {
             return;
         }
-        for (Entry entry : visibleEntries) {
-            if (entry.id.equals(id)) {
-                list.getSelectionModel().select(entry);
-                list.scrollTo(entry);
-                return;
+        for (EndpointGroup group : visibleGroups) {
+            for (Entry entry : group.cases()) {
+                if (entry.id.equals(id)) {
+                    updatingList = true;
+                    try {
+                        list.getSelectionModel().select(group);
+                    } finally {
+                        updatingList = false;
+                    }
+                    list.scrollTo(group);
+                    selectGroup(group, entry);
+                    return;
+                }
             }
         }
     }
@@ -353,6 +397,7 @@ public class MockRuleEditorView {
     public void setRules(List<MockRule> rules) {
         String keepId = selectedId.get();
         current = null;
+        currentGroup = null;
         allEntries.clear();
         if (rules != null) {
             rules.forEach(rule -> allEntries.add(Entry.from(rule)));
@@ -378,6 +423,24 @@ public class MockRuleEditorView {
     }
 
     @FXML
+    private void onNewCase() {
+        if (currentGroup == null) {
+            onAdd();
+            return;
+        }
+        store();
+        EndpointKey key = currentGroup.key();
+        MockRule created = MockRule.of("New case", MockMatch.of(key.method(), key.path()),
+                MockResponse.of(200, "{}"));
+        Entry entry = Entry.from(created);
+        allEntries.add(entry);
+        applyFilter(entry.id);
+        nameField.requestFocus();
+        nameField.selectAll();
+        onChange.run();
+    }
+
+    @FXML
     private void onDuplicate() {
         if (current == null) {
             return;
@@ -391,6 +454,8 @@ public class MockRuleEditorView {
         int idx = allEntries.indexOf(current);
         allEntries.add(idx < 0 ? allEntries.size() : idx + 1, entry);
         applyFilter(entry.id);
+        nameField.requestFocus();
+        nameField.selectAll();
         onChange.run();
     }
 
@@ -400,60 +465,72 @@ public class MockRuleEditorView {
         if (target == null) {
             return;
         }
-        int visibleIdx = visibleEntries.indexOf(target);
+        String nextId = nextIdAfterDelete(target);
         current = null;
         allEntries.remove(target);
-        String nextId = "";
-        if (!visibleEntries.isEmpty() && visibleEntries.size() > 1) {
-            int fallback = visibleIdx >= visibleEntries.size() - 1 ? visibleIdx - 1 : visibleIdx + 1;
-            if (fallback >= 0 && fallback < visibleEntries.size()) {
-                nextId = visibleEntries.get(fallback).id;
-            }
-        }
         applyFilter(nextId);
         onChange.run();
     }
 
+    private String nextIdAfterDelete(Entry target) {
+        if (currentGroup != null) {
+            List<Entry> cases = currentGroup.cases();
+            int caseIdx = cases.indexOf(target);
+            if (caseIdx >= 0 && cases.size() > 1) {
+                int fallback = caseIdx >= cases.size() - 1 ? caseIdx - 1 : caseIdx + 1;
+                return cases.get(fallback).id;
+            }
+            int groupIdx = visibleGroups.indexOf(currentGroup);
+            if (groupIdx >= 0 && visibleGroups.size() > 1) {
+                int nextGroupIdx = groupIdx >= visibleGroups.size() - 1 ? groupIdx - 1 : groupIdx + 1;
+                EndpointGroup nextGroup = visibleGroups.get(nextGroupIdx);
+                if (!nextGroup.cases().isEmpty()) {
+                    return nextGroup.cases().get(0).id;
+                }
+            }
+        }
+        return "";
+    }
+
     @FXML
     private void onMoveUp() {
-        moveSelected(-1);
+        moveGroup(-1);
     }
 
     @FXML
     private void onMoveDown() {
-        moveSelected(1);
+        moveGroup(1);
     }
 
-    private void moveSelected(int delta) {
-        if (current == null || !filterText.isEmpty()) {
+    private void moveGroup(int delta) {
+        if (currentGroup == null || !filterText.isEmpty()) {
             return;
         }
-        int idx = allEntries.indexOf(current);
+        int idx = allGroups.indexOf(currentGroup);
         int nextIdx = idx + delta;
-        if (idx < 0 || nextIdx < 0 || nextIdx >= allEntries.size()) {
+        if (idx < 0 || nextIdx < 0 || nextIdx >= allGroups.size()) {
             return;
         }
         store();
-        Entry moving = allEntries.get(idx);
-        Entry other = allEntries.get(nextIdx);
-        allEntries.set(idx, other);
-        allEntries.set(nextIdx, moving);
-        if (delta < 0 && moving.priority >= other.priority) {
-            int p = other.priority;
-            other.priority = moving.priority == p ? p + 1 : moving.priority;
-            moving.priority = p;
-        } else if (delta > 0 && moving.priority <= other.priority) {
-            int p = other.priority;
-            other.priority = moving.priority == p ? p - 1 : moving.priority;
-            moving.priority = p;
+        String keepId = current == null ? "" : current.id;
+        List<EndpointGroup> reordered = new ArrayList<>(allGroups);
+        EndpointGroup moving = reordered.get(idx);
+        EndpointGroup other = reordered.get(nextIdx);
+        reordered.set(idx, other);
+        reordered.set(nextIdx, moving);
+
+        Map<EndpointKey, List<Entry>> entriesByKey = new LinkedHashMap<>();
+        for (Entry entry : allEntries) {
+            entriesByKey.computeIfAbsent(keyOf(entry), ignored -> new ArrayList<>()).add(entry);
         }
-        loading = true;
-        try {
-            priorityField.setText(Integer.toString(moving.priority));
-        } finally {
-            loading = false;
+        allEntries.clear();
+        for (EndpointGroup group : reordered) {
+            List<Entry> grouped = entriesByKey.get(group.key());
+            if (grouped != null) {
+                allEntries.addAll(grouped);
+            }
         }
-        applyFilter(moving.id);
+        applyFilter(keepId);
         onChange.run();
     }
 
@@ -465,7 +542,7 @@ public class MockRuleEditorView {
         addBodyConditionRow(new Assertion(Assertion.Source.JSON_PATH, "$.id", Assertion.Operator.EQUALS, ""));
         storeBodyConditions();
         markEdited();
-        refreshShadows();
+        applyFilter(current.id);
         onChange.run();
     }
 
@@ -499,7 +576,7 @@ public class MockRuleEditorView {
         responseIndex = current.responses.size() - 1;
         loadCurrentResponse();
         markEdited();
-        list.refresh();
+        refreshActiveCaseVisuals();
         onChange.run();
     }
 
@@ -514,7 +591,7 @@ public class MockRuleEditorView {
         }
         loadCurrentResponse();
         markEdited();
-        list.refresh();
+        refreshActiveCaseVisuals();
         onChange.run();
     }
 
@@ -528,26 +605,206 @@ public class MockRuleEditorView {
                 new FormatOptions(bodyEditor.getTabSize(), bodyEditor.isInsertSpaces())));
     }
 
-    private void applyFilter(String preferId) {
-        visibleEntries.setAll(allEntries.stream().filter(this::matchesFilter).toList());
-        Entry match = null;
-        if (preferId != null && !preferId.isBlank()) {
-            match = visibleEntries.stream().filter(entry -> entry.id.equals(preferId)).findFirst().orElse(null);
+    private void rebuildGroups() {
+        if (current != null && !loading) {
+            current.query = matchQueryTable.getItems();
+            current.headers = matchHeadersTable.getItems();
+            storeBodyConditions();
         }
-        if (match == null && !visibleEntries.isEmpty()) {
-            match = visibleEntries.get(0);
+        shadowedRules = MockRules.shadowedBy(allEntries.stream().map(Entry::toRule).toList());
+        Map<EndpointKey, List<Entry>> grouped = new LinkedHashMap<>();
+        for (Entry entry : allEntries) {
+            grouped.computeIfAbsent(keyOf(entry), ignored -> new ArrayList<>()).add(entry);
         }
-        if (match == null) {
-            list.getSelectionModel().clearSelection();
-            select(null);
-        } else {
-            list.getSelectionModel().select(match);
-            if (current != match) {
-                select(match);
+        allGroups.clear();
+        grouped.forEach((key, entries) -> {
+            entries.sort(CASE_ORDER);
+            allGroups.add(new EndpointGroup(key, List.copyOf(entries)));
+        });
+    }
+
+    private void applyFilter(String preferRuleId) {
+        rebuildGroups();
+        List<EndpointGroup> filtered = allGroups.stream().filter(this::matchesGroupFilter).toList();
+
+        EndpointGroup targetGroup = null;
+        Entry targetCase = null;
+        if (preferRuleId != null && !preferRuleId.isBlank()) {
+            for (EndpointGroup group : filtered) {
+                for (Entry entry : group.cases()) {
+                    if (entry.id.equals(preferRuleId)) {
+                        targetGroup = group;
+                        targetCase = entry;
+                        break;
+                    }
+                }
+                if (targetGroup != null) {
+                    break;
+                }
             }
         }
-        refreshShadows();
+        if (targetGroup == null && currentGroup != null) {
+            EndpointKey previousKey = currentGroup.key();
+            for (EndpointGroup group : filtered) {
+                if (group.key().equals(previousKey)) {
+                    targetGroup = group;
+                    targetCase = group.cases().isEmpty() ? null : group.cases().get(0);
+                    break;
+                }
+            }
+        }
+        if (targetGroup == null && !filtered.isEmpty()) {
+            targetGroup = filtered.get(0);
+            targetCase = targetGroup.cases().isEmpty() ? null : targetGroup.cases().get(0);
+        }
+
+        updatingList = true;
+        try {
+            visibleGroups.setAll(filtered);
+            if (targetGroup != null) {
+                list.getSelectionModel().select(targetGroup);
+            } else {
+                list.getSelectionModel().clearSelection();
+            }
+        } finally {
+            updatingList = false;
+        }
+        selectGroup(targetGroup, targetCase);
+    }
+
+    private void onGroupSelected(EndpointGroup nextGroup) {
+        if (nextGroup == null) {
+            selectGroup(null, null);
+            return;
+        }
+        Entry preferred = current != null && nextGroup.cases().contains(current)
+                ? current
+                : (nextGroup.cases().isEmpty() ? null : nextGroup.cases().get(0));
+        selectGroup(nextGroup, preferred);
+    }
+
+    private void selectGroup(EndpointGroup group, Entry caseEntry) {
+        currentGroup = group;
+        if (group == null) {
+            caseBar.setVisible(false);
+            caseBar.setManaged(false);
+            caseTabsBox.getChildren().clear();
+            caseTabGroup.getToggles().clear();
+            selectCase(null);
+            updateOrderButtons();
+            return;
+        }
+        caseBar.setVisible(true);
+        caseBar.setManaged(true);
+        applyMethodTag(groupMethodLabel, group.key().method());
+        groupPathLabel.setText(group.key().path());
+        Entry chosen = caseEntry != null && group.cases().contains(caseEntry)
+                ? caseEntry
+                : (group.cases().isEmpty() ? null : group.cases().get(0));
+        if (current != chosen) {
+            selectCase(chosen);
+        } else {
+            updateShadowWarning();
+        }
+        rebuildCaseTabs(group, chosen);
+        list.refresh();
         updateOrderButtons();
+    }
+
+    private void rebuildCaseTabs(EndpointGroup group, Entry selectedCase) {
+        updatingTabs = true;
+        try {
+            caseTabsBox.getChildren().clear();
+            caseTabGroup.getToggles().clear();
+            for (Entry entry : group.cases()) {
+                ToggleButton tab = createCaseTab(entry);
+                tab.setToggleGroup(caseTabGroup);
+                if (entry == selectedCase) {
+                    tab.setSelected(true);
+                }
+                caseTabsBox.getChildren().add(tab);
+            }
+        } finally {
+            updatingTabs = false;
+        }
+    }
+
+    private ToggleButton createCaseTab(Entry entry) {
+        Label nameLabel = new Label();
+        nameLabel.getStyleClass().add("mock-case-tab-name");
+        nameLabel.setMinWidth(0);
+        nameLabel.setMaxWidth(220);
+        Label statusLabel = new Label();
+        statusLabel.getStyleClass().add("mock-case-tab-status");
+        statusLabel.setMinWidth(Region.USE_PREF_SIZE);
+        Label shadowDot = new Label("!");
+        shadowDot.getStyleClass().add("mock-case-tab-shadow");
+        shadowDot.setMinWidth(Region.USE_PREF_SIZE);
+        HBox box = new HBox(6, shadowDot, nameLabel, statusLabel);
+        box.setAlignment(Pos.CENTER_LEFT);
+
+        ToggleButton tab = new ToggleButton();
+        tab.getStyleClass().add("mock-case-tab");
+        tab.setGraphic(box);
+        tab.setUserData(entry);
+        updateCaseTabNode(tab, entry);
+
+        tab.setOnAction(event -> {
+            if (updatingTabs) {
+                return;
+            }
+            if (!tab.isSelected()) {
+                tab.setSelected(true);
+                return;
+            }
+            if (current != entry) {
+                selectCase(entry);
+                updateShadowWarning();
+                list.refresh();
+            }
+        });
+        return tab;
+    }
+
+    private void updateCaseTabNode(ToggleButton tab, Entry entry) {
+        if (!(tab.getGraphic() instanceof HBox box) || box.getChildren().size() < 3) {
+            return;
+        }
+        Label shadowDot = (Label) box.getChildren().get(0);
+        Label nameLabel = (Label) box.getChildren().get(1);
+        Label statusLabel = (Label) box.getChildren().get(2);
+
+        String title = entry.name.isBlank() ? "Case" : entry.name;
+        nameLabel.setText(title);
+        statusLabel.setText(entry.enabled ? responseSummary(entry.responses) : "OFF");
+        boolean shadowed = shadowedRules.containsKey(entry.id);
+        shadowDot.setVisible(shadowed);
+        shadowDot.setManaged(shadowed);
+
+        tab.getStyleClass().remove("mock-case-tab-disabled");
+        if (!entry.enabled) {
+            tab.getStyleClass().add("mock-case-tab-disabled");
+        }
+    }
+
+    private void refreshActiveCaseVisuals() {
+        for (Node node : caseTabsBox.getChildren()) {
+            if (node instanceof ToggleButton tab && tab.getUserData() instanceof Entry entry) {
+                updateCaseTabNode(tab, entry);
+            }
+        }
+        list.refresh();
+    }
+
+    private boolean matchesGroupFilter(EndpointGroup group) {
+        if (filterText.isEmpty()) {
+            return true;
+        }
+        String method = group.key().method() == null ? "any" : group.key().method().name().toLowerCase(Locale.ROOT);
+        if (group.key().path().toLowerCase(Locale.ROOT).contains(filterText) || method.contains(filterText)) {
+            return true;
+        }
+        return group.cases().stream().anyMatch(this::matchesFilter);
     }
 
     private boolean matchesFilter(Entry entry) {
@@ -561,7 +818,7 @@ public class MockRuleEditorView {
                 || entry.source.name().toLowerCase(Locale.ROOT).contains(filterText);
     }
 
-    private void select(Entry next) {
+    private void selectCase(Entry next) {
         store();
         current = next;
         responseIndex = 0;
@@ -598,8 +855,7 @@ public class MockRuleEditorView {
             loading = false;
         }
         selectedId.set(next == null ? "" : next.id);
-        refreshShadows();
-        updateOrderButtons();
+        updateShadowWarning();
     }
 
     private void loadCurrentResponse() {
@@ -663,7 +919,7 @@ public class MockRuleEditorView {
         }
         storeResponse();
         markEdited();
-        list.refresh();
+        refreshActiveCaseVisuals();
         onChange.run();
     }
 
@@ -754,10 +1010,10 @@ public class MockRuleEditorView {
     }
 
     private void updateOrderButtons() {
-        int idx = current == null ? -1 : allEntries.indexOf(current);
+        int idx = currentGroup == null ? -1 : allGroups.indexOf(currentGroup);
         boolean unfiltered = filterText.isEmpty();
         upButton.setDisable(!unfiltered || idx <= 0);
-        downButton.setDisable(!unfiltered || idx < 0 || idx >= allEntries.size() - 1);
+        downButton.setDisable(!unfiltered || idx < 0 || idx >= allGroups.size() - 1);
     }
 
     private void updateSecretWarning(String body) {
@@ -775,7 +1031,7 @@ public class MockRuleEditorView {
         }
         shadowedRules = MockRules.shadowedBy(allEntries.stream().map(Entry::toRule).toList());
         updateShadowWarning();
-        list.refresh();
+        refreshActiveCaseVisuals();
     }
 
     private void updateShadowWarning() {
@@ -797,6 +1053,31 @@ public class MockRuleEditorView {
                 + "\": add Query/Header/Body conditions or set a lower priority number so this rule can match.");
         shadowWarningLabel.setVisible(true);
         shadowWarningLabel.setManaged(true);
+    }
+
+    private static void applyMethodTag(Label label, HttpMethod method) {
+        label.getStyleClass().removeIf(cls -> cls.startsWith("method-") && !cls.equals("method-tag"));
+        label.getStyleClass().remove("mock-method-any");
+        if (method == null) {
+            label.setText("ANY");
+            label.getStyleClass().add("mock-method-any");
+        } else {
+            label.setText(method.shortLabel());
+            label.getStyleClass().add("method-" + method.name().toLowerCase(Locale.ROOT));
+        }
+    }
+
+    private static String responseSummary(List<MockResponse> responses) {
+        if (responses.isEmpty()) {
+            return "—";
+        }
+        MockResponse first = responses.get(0);
+        String base = first.failure() != null ? first.failure().name() : Integer.toString(first.status());
+        return responses.size() > 1 ? base + " +" + (responses.size() - 1) : base;
+    }
+
+    private static EndpointKey keyOf(Entry entry) {
+        return new EndpointKey(entry.method, MockRules.normalizeTargetPath(entry.path));
     }
 
     private MethodChoice methodChoice(HttpMethod method) {
@@ -868,6 +1149,12 @@ public class MockRuleEditorView {
         }
     }
 
+    private record EndpointKey(HttpMethod method, String path) {
+    }
+
+    private record EndpointGroup(EndpointKey key, List<Entry> cases) {
+    }
+
     private record MethodChoice(HttpMethod method) {
         @Override
         public String toString() {
@@ -891,7 +1178,7 @@ public class MockRuleEditorView {
         final ComboBox<Assertion.Operator> operator = new ComboBox<>(
                 FXCollections.observableArrayList(Assertion.Operator.values()));
         final VariableField expected = new VariableField();
-        final Button remove = new Button("×");
+        final Button remove = new Button();
         final VBox box;
 
         BodyConditionRow(Assertion assertion) {
@@ -906,20 +1193,26 @@ public class MockRuleEditorView {
             expected.getStyleClass().add("kv-field");
             source.getStyleClass().add("field-combo");
             operator.getStyleClass().add("field-combo");
-            source.setPrefWidth(135);
-            source.setMinWidth(Region.USE_PREF_SIZE);
-            operator.setPrefWidth(155);
-            operator.setMinWidth(Region.USE_PREF_SIZE);
+            source.setMinWidth(BODY_CONDITION_LEFT_WIDTH);
+            source.setPrefWidth(BODY_CONDITION_LEFT_WIDTH);
+            source.setMaxWidth(BODY_CONDITION_LEFT_WIDTH);
+            operator.setMinWidth(BODY_CONDITION_LEFT_WIDTH);
+            operator.setPrefWidth(BODY_CONDITION_LEFT_WIDTH);
+            operator.setMaxWidth(BODY_CONDITION_LEFT_WIDTH);
+            expression.setMinWidth(0);
+            expected.setMinWidth(0);
+            Region closeIcon = new Region();
+            closeIcon.getStyleClass().addAll("icon", "icon-sm", "icon-close");
+            remove.setGraphic(closeIcon);
             remove.getStyleClass().addAll("icon-button", "icon-button-sm");
-            expression.setPromptText("$.field or header");
             HBox.setHgrow(expression, Priority.ALWAYS);
             HBox.setHgrow(expected, Priority.ALWAYS);
-            HBox first = new HBox(4, source, expression, remove);
+            HBox first = new HBox(8, source, expression, remove);
             Region gap = new Region();
-            gap.setMinWidth(26);
-            gap.setPrefWidth(26);
-            gap.setMaxWidth(26);
-            HBox second = new HBox(4, operator, expected, gap);
+            gap.setMinWidth(ICON_BUTTON_SM_WIDTH);
+            gap.setPrefWidth(ICON_BUTTON_SM_WIDTH);
+            gap.setMaxWidth(ICON_BUTTON_SM_WIDTH);
+            HBox second = new HBox(8, operator, expected, gap);
             first.setAlignment(Pos.CENTER_LEFT);
             second.setAlignment(Pos.CENTER_LEFT);
             box = new VBox(4, first, second);
@@ -947,7 +1240,7 @@ public class MockRuleEditorView {
             if (!loading && current != null) {
                 storeBodyConditions();
                 markEdited();
-                refreshShadows();
+                applyFilter(current.id);
                 onChange.run();
             }
         }
@@ -955,6 +1248,13 @@ public class MockRuleEditorView {
         private void syncEnabled() {
             Assertion.Source currentSource = source.getValue();
             expression.setDisable(currentSource != Assertion.Source.JSON_PATH && currentSource != Assertion.Source.HEADER);
+            if (currentSource == Assertion.Source.JSON_PATH) {
+                expression.setPromptText("$.field.path");
+            } else if (currentSource == Assertion.Source.HEADER) {
+                expression.setPromptText("Header name");
+            } else {
+                expression.setPromptText("");
+            }
             Assertion.Operator op = operator.getValue();
             expected.setDisable(op == Assertion.Operator.EXISTS || op == Assertion.Operator.NOT_EXISTS);
         }
@@ -964,37 +1264,42 @@ public class MockRuleEditorView {
         }
     }
 
-    private final class RuleCell extends ListCell<Entry> {
+    private final class EndpointCell extends ListCell<EndpointGroup> {
 
         private final Label methodLabel = new Label();
-        private final Label nameLabel = new Label();
+        private final Label pathLabel = new Label();
         private final Label shadowLabel = new Label("SHADOWED");
         private final Label statusLabel = new Label();
         private final Label metaLabel = new Label();
         private final VBox card;
 
-        private RuleCell() {
+        private EndpointCell() {
+            setPrefWidth(0);
             methodLabel.getStyleClass().add("method-tag");
             methodLabel.setMinWidth(Region.USE_PREF_SIZE);
-            nameLabel.getStyleClass().add("mock-rule-name");
-            nameLabel.setMaxWidth(Double.MAX_VALUE);
-            HBox.setHgrow(nameLabel, Priority.ALWAYS);
+            pathLabel.getStyleClass().add("mock-rule-name");
+            pathLabel.setMinWidth(0);
+            pathLabel.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(pathLabel, Priority.ALWAYS);
             shadowLabel.getStyleClass().add("mock-shadow-pill");
             shadowLabel.setMinWidth(Region.USE_PREF_SIZE);
             shadowLabel.setVisible(false);
             shadowLabel.setManaged(false);
             statusLabel.getStyleClass().add("mock-status-pill");
             statusLabel.setMinWidth(Region.USE_PREF_SIZE);
-            HBox top = new HBox(6, methodLabel, nameLabel, shadowLabel, statusLabel);
+            HBox top = new HBox(6, methodLabel, pathLabel, shadowLabel, statusLabel);
             top.setAlignment(Pos.CENTER_LEFT);
+            top.setMinWidth(0);
             metaLabel.getStyleClass().add("mock-rule-meta");
+            metaLabel.setMinWidth(0);
             metaLabel.setMaxWidth(Double.MAX_VALUE);
             card = new VBox(2, top, metaLabel);
+            card.setMinWidth(0);
             card.getStyleClass().add("mock-rule-cell");
         }
 
         @Override
-        protected void updateItem(Entry item, boolean empty) {
+        protected void updateItem(EndpointGroup item, boolean empty) {
             super.updateItem(item, empty);
             if (empty || item == null) {
                 setText(null);
@@ -1002,37 +1307,43 @@ public class MockRuleEditorView {
                 return;
             }
             setText(null);
-            methodLabel.getStyleClass().removeIf(cls -> cls.startsWith("method-") && !cls.equals("method-tag"));
-            methodLabel.getStyleClass().remove("mock-method-any");
-            if (item.method == null) {
-                methodLabel.setText("ANY");
-                methodLabel.getStyleClass().add("mock-method-any");
+            applyMethodTag(methodLabel, item.key().method());
+            pathLabel.setText(item.key().path());
+
+            List<Entry> cases = item.cases();
+            boolean anyShadowed = cases.stream().anyMatch(entry -> shadowedRules.containsKey(entry.id));
+            shadowLabel.setVisible(anyShadowed);
+            shadowLabel.setManaged(anyShadowed);
+
+            boolean anyEnabled = cases.stream().anyMatch(entry -> entry.enabled);
+            if (cases.size() == 1) {
+                Entry only = cases.get(0);
+                statusLabel.setText(only.enabled ? responseSummary(only.responses) : "OFF");
+                String title = only.name.isBlank() ? "(unnamed rule)" : only.name;
+                metaLabel.setText(title + "  •  #" + only.priority + "  •  "
+                        + only.source.name().toLowerCase(Locale.ROOT));
             } else {
-                methodLabel.setText(item.method.shortLabel());
-                methodLabel.getStyleClass().add("method-" + item.method.name().toLowerCase(Locale.ROOT));
+                statusLabel.setText(anyEnabled ? cases.size() + " cases" : "OFF");
+                long enabledCount = cases.stream().filter(entry -> entry.enabled).count();
+                String codes = cases.stream()
+                        .filter(entry -> entry.enabled)
+                        .map(entry -> responseSummary(entry.responses))
+                        .distinct()
+                        .limit(4)
+                        .collect(Collectors.joining(", "));
+                if (codes.isEmpty()) {
+                    codes = "All disabled";
+                } else if (enabledCount < cases.size()) {
+                    codes = codes + "  •  " + enabledCount + "/" + cases.size() + " active";
+                }
+                metaLabel.setText(codes);
             }
-            String title = item.name.isBlank() ? (item.path.isBlank() ? "(unnamed rule)" : item.path) : item.name;
-            nameLabel.setText(title);
-            boolean shadowed = shadowedRules.containsKey(item.id);
-            shadowLabel.setVisible(shadowed);
-            shadowLabel.setManaged(shadowed);
-            statusLabel.setText(item.enabled ? responseSummary(item.responses) : "OFF");
-            String pathText = item.path.isBlank() ? "/" : item.path;
-            metaLabel.setText(pathText + "  •  #" + item.priority + "  •  " + item.source.name().toLowerCase(Locale.ROOT));
+
             card.getStyleClass().remove("mock-rule-disabled");
-            if (!item.enabled) {
+            if (!anyEnabled) {
                 card.getStyleClass().add("mock-rule-disabled");
             }
             setGraphic(card);
-        }
-
-        private static String responseSummary(List<MockResponse> responses) {
-            if (responses.isEmpty()) {
-                return "—";
-            }
-            MockResponse first = responses.get(0);
-            String base = first.failure() != null ? first.failure().name() : Integer.toString(first.status());
-            return responses.size() > 1 ? base + " +" + (responses.size() - 1) : base;
         }
     }
 

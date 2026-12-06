@@ -147,4 +147,13 @@ class MockRulesTest {
                 MockMatch.of(HttpMethod.GET, "/pets/featured"), List.of(MockResponse.of(200, "{}")), "", false);
         assertEquals("wild", MockRules.shadowedBy(List.of(wildcard, lowerFeatured)).get("feat").id());
     }
+
+    @Test
+    void normalizesTargetPathsForEndpointGrouping() {
+        assertEquals("/", MockRules.normalizeTargetPath(null));
+        assertEquals("/", MockRules.normalizeTargetPath(""));
+        assertEquals("/", MockRules.normalizeTargetPath("/"));
+        assertEquals("/login", MockRules.normalizeTargetPath("login/"));
+        assertEquals("/pets/{id}", MockRules.normalizeTargetPath(" /pets/{id}// "));
+    }
 }

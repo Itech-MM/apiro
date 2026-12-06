@@ -415,8 +415,55 @@
     -fx-background-radius: 6;
     -fx-padding: 10 12 10 12;
 }
+.mock-section .section-title {
+    -fx-padding: 0;
+}
+.text-field.mock-field,
+.text-field.mock-field:focused {
+    -fx-background-color: -app-layer;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-border-width: 1;
+    -fx-padding: 0 10 0 10;
+    -fx-min-height: 30;
+    -fx-pref-height: 30;
+    -fx-max-height: 30;
+    -fx-font-size: 13px;
+}
+.text-field.mock-field:focused {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-primary;
+}
+.mock-endpoint-list {
+    -fx-padding: 4;
+}
+.mock-endpoint-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 5;
+    -fx-padding: 5 8 5 8;
+    -fx-text-fill: -fx-text-color;
+}
+.mock-endpoint-list .list-cell:filled:hover {
+    -fx-background-color: -fx-row-hover;
+}
+.mock-endpoint-list .list-cell:filled:selected,
+.mock-endpoint-list .list-cell:filled:selected:focused,
+.mock-endpoint-list .list-cell:filled:selected:hover {
+    -fx-background-color: -app-tree-selected;
+    -fx-text-fill: -fx-text-color;
+}
 .mock-rule-cell {
     -fx-padding: 2 0 2 0;
+}
+.mock-rule-cell .method-tag,
+.mock-case-bar .method-tag {
+    -fx-font-weight: bold;
+    -fx-min-width: 36;
+    -fx-pref-width: 36;
+    -fx-max-width: 36;
 }
 .mock-rule-name {
     -fx-font-weight: bold;
@@ -470,4 +517,55 @@
     -fx-border-radius: 4;
     -fx-background-radius: 4;
     -fx-padding: 6 10 6 10;
+}
+.mock-case-bar {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 8 12 8 12;
+}
+.mock-case-path {
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+.toggle-button.mock-case-tab,
+.toggle-button.mock-case-tab:focused {
+    -fx-background-color: -fx-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 5;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 5;
+    -fx-padding: 4 8 4 8;
+    -fx-text-fill: -fx-text-color;
+    -fx-cursor: hand;
+}
+.toggle-button.mock-case-tab:hover {
+    -fx-background-color: -fx-control-hover;
+}
+.toggle-button.mock-case-tab:selected,
+.toggle-button.mock-case-tab:selected:focused,
+.toggle-button.mock-case-tab:selected:hover {
+    -fx-background-color: -app-accent-wash;
+    -fx-border-color: -fx-primary;
+}
+.toggle-button.mock-case-tab-disabled {
+    -fx-opacity: 0.6;
+}
+.mock-case-tab-name {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-text-color;
+}
+.toggle-button.mock-case-tab:selected .mock-case-tab-name {
+    -fx-font-weight: bold;
+}
+.mock-case-tab-status {
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -app-muted;
+}
+.mock-case-tab-shadow {
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-warning;
 }
