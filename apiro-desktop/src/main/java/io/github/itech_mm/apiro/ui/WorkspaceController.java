@@ -137,6 +137,9 @@ public class WorkspaceController implements Routable {
 	private static final double SIDE_PANEL_WIDTH = 240.0;
 
 	@FXML
+	private StackPane workspaceRoot;
+
+	@FXML
 	private SplitPane workspaceSplit;
 
 	@FXML
@@ -296,6 +299,10 @@ public class WorkspaceController implements Routable {
 
 	private Divider trackedDivider;
 
+	private final PauseTransition pageLoadTimer = new PauseTransition(Duration.millis(25));
+
+	private boolean initialized;
+
 	private boolean disposed;
 
 	private final ScenarioPane.Host paneHost = new ScenarioPane.Host() {
@@ -348,13 +355,45 @@ public class WorkspaceController implements Routable {
 
 	private final BusyOverlay busy = new BusyOverlay();
 
+	private final BusyOverlay pageBusy = new BusyOverlay();
+
 	@OnInit
 	private void init() {
+		workspaceRoot.getChildren().add(pageBusy);
 		viewState.flushDrafts();
 		currentRows.setCapturedClearedHandler(this::refreshScope);
 		setupSidePanel();
 		setupMethodCombo();
 		setupUrlGroup();
+		setEditable(false);
+		if (shouldShowPageLoading()) {
+			pageBusy.show("Loading workspace...");
+		}
+	}
+
+	private boolean shouldShowPageLoading() {
+		return session.isOpen() || !session.slots().isEmpty() || !tabStore.loadTabs().isEmpty();
+	}
+
+	@Override
+	public void onNavigate(Object arguments) {
+		if (disposed || initialized) {
+			return;
+		}
+		if (shouldShowPageLoading()) {
+			pageBusy.show("Loading workspace...");
+			pageLoadTimer.setOnFinished(event -> finishInit());
+			pageLoadTimer.playFromStart();
+		} else {
+			finishInit();
+		}
+	}
+
+	private void finishInit() {
+		if (disposed || initialized) {
+			return;
+		}
+		initialized = true;
 		setupSections();
 		setupResponse();
 		setEditable(false);
@@ -425,29 +464,35 @@ public class WorkspaceController implements Routable {
 		    restoring = false;
 		}
 		persistTabs();
-		
+
 		requestTabs.getTabs().addListener((ListChangeListener<Tab>) change -> persistTabs());
 		requestTabs.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> persistTabs());
 
 		draftTimer.setOnFinished(event -> persistDrafts());
 		openRequested(requestedOwner, requestedId);
 		tree.connect(this);
+		pageBusy.hide();
 	}
 
 	@Override
 	public void dispose() {
+		pageLoadTimer.stop();
 		subscriptions.close();
-		flushDrafts();
+		if (initialized) {
+			flushDrafts();
+		}
 		draftTimer.stop();
 		disposed = true;
-		currentRows.clear();
-		currentRows.setCapturedClearedHandler(null);
-		viewState.unregisterDraftFlush(draftFlush);
-		runCommand.unregister(sendHandler);
-		openRequests.unregister(dirtySupplier, reloadConsumer);
-		session.unregisterFlush(commitHandler);
-		scenarioWorkspace.detach(paneHost);
-		tree.disconnect(this);
+		if (initialized) {
+			currentRows.clear();
+			currentRows.setCapturedClearedHandler(null);
+			viewState.unregisterDraftFlush(draftFlush);
+			runCommand.unregister(sendHandler);
+			openRequests.unregister(dirtySupplier, reloadConsumer);
+			session.unregisterFlush(commitHandler);
+			scenarioWorkspace.detach(paneHost);
+			tree.disconnect(this);
+		}
 		if (trackedDivider != null) {
 			trackedDivider.positionProperty().removeListener(dividerListener);
 			trackedDivider = null;
@@ -1052,7 +1097,7 @@ public class WorkspaceController implements Routable {
 		busy.show("Opening " + next.title.getText() + "...");
 		PauseTransition frame = new PauseTransition(Duration.millis(40));
 		frame.setOnFinished(event -> {
-			if (active == next) {
+			if (!disposed && active == next) {
 				populate(next);
 			}
 		});

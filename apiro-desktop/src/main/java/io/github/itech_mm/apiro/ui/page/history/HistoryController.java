@@ -1,5 +1,6 @@
 package io.github.itech_mm.apiro.ui.page.history;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
@@ -11,6 +12,8 @@ import io.github.itech_framework.java_fx.annotations.components.FxScope;
 import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
+import io.github.itech_framework.java_fx.utils.concurrent.BackgroundTaskService;
+import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
@@ -25,6 +28,7 @@ import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.Navigation;
 import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.Subscriptions;
+import io.github.itech_mm.apiro.ui.component.BusyOverlay;
 import io.github.itech_mm.apiro.ui.component.HistoryRowView;
 import javafx.animation.PauseTransition;
 import javafx.fxml.FXML;
@@ -36,6 +40,7 @@ import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -43,6 +48,9 @@ import javafx.util.StringConverter;
 
 @FxController
 public class HistoryController implements Routable {
+
+    @FXML
+    private StackPane root;
 
     @FXML
     private VBox content;
@@ -86,14 +94,23 @@ public class HistoryController implements Routable {
 
     private final PauseTransition reloadTimer = new PauseTransition(Duration.millis(250));
 
+    private final BusyOverlay busy = new BusyOverlay();
+
     private OpenProject target;
 
     private List<HistoryItem> all = List.of();
 
     private boolean syncingProjects;
 
+    private boolean navigated;
+
+    private boolean disposed;
+
+    private long loadToken;
+
     @OnInit
     private void init() {
+        root.getChildren().add(busy);
         content.getStylesheets().add(getClass().getResource("/static/css/settings.css").toExternalForm());
         placeholder.getStyleClass().add("settings-page-hint");
         list.setPlaceholder(placeholder);
@@ -114,16 +131,35 @@ public class HistoryController implements Routable {
                 return null;
             }
         });
-        reloadTimer.setOnFinished(event -> reload());
+        reloadTimer.setOnFinished(event -> reload(false));
         subscriptions.on(projectCombo.valueProperty(), (obs, oldValue, newValue) -> onProjectPicked(newValue));
         subscriptions.on(filterField.textProperty(), (obs, oldValue, newValue) -> applyFilter());
         subscriptions.on(session.projects(), change -> onProjectsChanged());
         subscriptions.on(history.versionProperty(), (obs, oldValue, newValue) -> reloadTimer.playFromStart());
-        select(fallback());
+        clearButton.setDisable(true);
+        prepareTarget(fallback());
+        if (target != null) {
+            busy.show("Loading history...");
+        }
+    }
+
+    @Override
+    public void onNavigate(Object arguments) {
+        if (disposed || navigated) {
+            return;
+        }
+        navigated = true;
+        if (target != null) {
+            reload(true);
+        } else {
+            busy.hide();
+        }
     }
 
     @Override
     public void dispose() {
+        disposed = true;
+        loadToken++;
         subscriptions.close();
         reloadTimer.stop();
         rows.releaseAll();
@@ -186,6 +222,13 @@ public class HistoryController implements Routable {
         if (next == target && next != null) {
             return;
         }
+        prepareTarget(next);
+        if (navigated) {
+            reload(true);
+        }
+    }
+
+    private void prepareTarget(OpenProject next) {
         target = next;
         boolean open = next != null;
         content.setVisible(open);
@@ -193,7 +236,6 @@ public class HistoryController implements Routable {
         emptyState.setVisible(!open);
         emptyState.setManaged(!open);
         syncCombo();
-        reload();
     }
 
     private static String displayName(OpenProject project) {
@@ -201,10 +243,44 @@ public class HistoryController implements Routable {
         return name.isBlank() ? project.file().getFileName().toString() : name;
     }
 
-    private void reload() {
-        all = target == null ? List.of() : history.items(target);
-        clearButton.setDisable(all.isEmpty());
-        applyFilter();
+    private void reload(boolean showOverlay) {
+        long token = ++loadToken;
+        OpenProject currentTarget = target;
+        if (currentTarget == null) {
+            all = List.of();
+            clearButton.setDisable(true);
+            applyFilter();
+            busy.hide();
+            return;
+        }
+        if (showOverlay) {
+            clearButton.setDisable(true);
+            list.getItems().clear();
+            busy.show("Loading history...");
+        }
+        Path file = currentTarget.file();
+        String projectId = currentTarget.id();
+        Project projectSnapshot = currentTarget.project();
+        BackgroundTaskService.getInstance().executeTask(
+                () -> history.items(file, projectId, projectSnapshot),
+                items -> {
+                    if (disposed || token != loadToken || target != currentTarget) {
+                        return;
+                    }
+                    all = items;
+                    clearButton.setDisable(all.isEmpty());
+                    applyFilter();
+                    busy.hide();
+                },
+                error -> {
+                    if (disposed || token != loadToken || target != currentTarget) {
+                        return;
+                    }
+                    all = List.of();
+                    clearButton.setDisable(true);
+                    applyFilter();
+                    busy.hide();
+                });
     }
 
     private void applyFilter() {

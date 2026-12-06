@@ -18,16 +18,22 @@ import io.github.itech_mm.apiro.ui.AppCommands;
 import io.github.itech_mm.apiro.ui.AppCommands.Command;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.Subscriptions;
+import io.github.itech_mm.apiro.ui.component.BusyOverlay;
 import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
+import javafx.animation.PauseTransition;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 import javafx.util.StringConverter;
 
 @FxController
 public class EnvironmentsController implements Routable {
+
+    @FXML
+    private StackPane root;
 
     @FXML
     private VBox content;
@@ -69,6 +75,10 @@ public class EnvironmentsController implements Routable {
 
     private final Subscriptions targetSubscriptions = new Subscriptions();
 
+    private final BusyOverlay busy = new BusyOverlay();
+
+    private final PauseTransition loadTimer = new PauseTransition(Duration.millis(25));
+
     private OpenProject target;
 
     private EnvironmentEditorView editor;
@@ -77,10 +87,17 @@ public class EnvironmentsController implements Routable {
 
     private String loadedProjectId = "";
 
+    private String deferredEnvironmentId = "";
+
     private boolean syncingProjects;
+
+    private boolean navigated;
+
+    private boolean disposed;
 
     @OnInit
     private void init() {
+        root.getChildren().add(busy);
         content.getStylesheets().add(getClass().getResource("/static/css/settings.css").toExternalForm());
         projectCombo.setConverter(new StringConverter<>() {
             @Override
@@ -93,20 +110,60 @@ public class EnvironmentsController implements Routable {
                 return null;
             }
         });
+        loadTimer.setOnFinished(event -> finishLoad());
+        useButton.setDisable(true);
+        revertButton.setDisable(true);
+        saveButton.setDisable(true);
         subscriptions.on(projectCombo.valueProperty(), (obs, oldValue, newValue) -> onProjectPicked(newValue));
         subscriptions.on(session.projects(), change -> onProjectsChanged());
         subscriptions.on(pending.targetVersionProperty(), (obs, oldValue, newValue) -> applyRequestedTarget());
-        select(fallback());
-        applyRequestedTarget();
+        prepareTarget(fallback());
+        if (target != null) {
+            busy.show("Loading environments...");
+        }
     }
 
-    private void applyRequestedTarget() {
+    @Override
+    public void onNavigate(Object arguments) {
+        if (disposed || navigated) {
+            return;
+        }
+        navigated = true;
+        consumeRequestedTarget();
+        attachTargetSubscriptions(target);
+        if (target != null) {
+            scheduleLoad();
+        } else {
+            busy.hide();
+        }
+    }
+
+    private void consumeRequestedTarget() {
         pending.takeTarget().ifPresent(requested -> {
             for (OpenProject open : session.projects()) {
                 if (open.id().equals(requested.projectId())) {
-                    select(open);
-                    if (editor != null && !requested.environmentId().isBlank()) {
-                        editor.selectEnvironment(requested.environmentId());
+                    prepareTarget(open);
+                    deferredEnvironmentId = requested.environmentId();
+                    return;
+                }
+            }
+        });
+    }
+
+    private void applyRequestedTarget() {
+        if (!navigated) {
+            return;
+        }
+        pending.takeTarget().ifPresent(requested -> {
+            for (OpenProject open : session.projects()) {
+                if (open.id().equals(requested.projectId())) {
+                    if (open == target && editor != null && loadedProjectId.equals(open.project().id())) {
+                        if (!requested.environmentId().isBlank()) {
+                            editor.selectEnvironment(requested.environmentId());
+                        }
+                    } else {
+                        deferredEnvironmentId = requested.environmentId();
+                        select(open);
                     }
                     return;
                 }
@@ -116,6 +173,8 @@ public class EnvironmentsController implements Routable {
 
     @Override
     public void dispose() {
+        disposed = true;
+        loadTimer.stop();
         subscriptions.close();
         targetSubscriptions.close();
         keepPending();
@@ -171,9 +230,17 @@ public class EnvironmentsController implements Routable {
         if (target != null && !session.projects().contains(target)) {
             pending.clear(loadedProjectId);
             loadedProjectId = "";
-            select(fallback());
+            if (navigated) {
+                select(fallback());
+            } else {
+                prepareTarget(fallback());
+            }
         } else if (target == null) {
-            select(fallback());
+            if (navigated) {
+                select(fallback());
+            } else {
+                prepareTarget(fallback());
+            }
         } else {
             syncCombo();
         }
@@ -187,16 +254,56 @@ public class EnvironmentsController implements Routable {
         return session.projects().isEmpty() ? null : session.projects().get(0);
     }
 
-    private void select(OpenProject next) {
-        keepPending();
-        targetSubscriptions.close();
+    private void prepareTarget(OpenProject next) {
         target = next;
-        load();
+        updateEmptyState();
+        syncCombo();
+    }
+
+    private void updateEmptyState() {
+        boolean open = target != null;
+        content.setVisible(open);
+        content.setManaged(open);
+        emptyState.setVisible(!open);
+        emptyState.setManaged(!open);
+    }
+
+    private void attachTargetSubscriptions(OpenProject next) {
+        targetSubscriptions.close();
         if (next != null) {
             targetSubscriptions.on(next.projectProperty(), (obs, oldProject, newProject) -> refreshActions());
             targetSubscriptions.on(next.environmentIdProperty(), (obs, oldId, newId) -> refreshActions());
         }
-        syncCombo();
+    }
+
+    private void select(OpenProject next) {
+        keepPending();
+        prepareTarget(next);
+        attachTargetSubscriptions(next);
+        if (next == null) {
+            loadTimer.stop();
+            load();
+            busy.hide();
+        } else if (navigated) {
+            scheduleLoad();
+        }
+    }
+
+    private void scheduleLoad() {
+        busy.show("Loading environments...");
+        loadTimer.playFromStart();
+    }
+
+    private void finishLoad() {
+        if (disposed) {
+            return;
+        }
+        load();
+        if (!deferredEnvironmentId.isBlank() && editor != null) {
+            editor.selectEnvironment(deferredEnvironmentId);
+            deferredEnvironmentId = "";
+        }
+        busy.hide();
     }
 
     private void syncCombo() {

@@ -5,6 +5,7 @@ import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_framework.core.annotations.methods.PreDestroy;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RunRecord;
@@ -47,10 +48,21 @@ public class RequestHistory {
     }
 
     public List<HistoryItem> items(OpenProject project) {
-        List<HistoryItem> requests = entries(project).stream().map(HistoryItems::ofRequest).toList();
+        if (project == null) {
+            return List.of();
+        }
+        return items(project.file(), project.id(), project.project());
+    }
+
+    public List<HistoryItem> items(Path file, String projectId, Project project) {
+        if (file == null || projectId == null || project == null) {
+            return List.of();
+        }
+        List<HistoryItem> requests = RequestHistoryStore.load(file, projectId).stream()
+                .map(HistoryItems::ofRequest).toList();
         List<HistoryItem> runs = new ArrayList<>();
-        for (String scenarioId : RunRecords.scenarioIds(project.project())) {
-            for (RunRecord run : RunHistoryStore.load(project.file(), project.id(), scenarioId)) {
+        for (String scenarioId : RunRecords.scenarioIds(project)) {
+            for (RunRecord run : RunHistoryStore.load(file, projectId, scenarioId)) {
                 runs.add(HistoryItems.ofRun(scenarioId, run));
             }
         }

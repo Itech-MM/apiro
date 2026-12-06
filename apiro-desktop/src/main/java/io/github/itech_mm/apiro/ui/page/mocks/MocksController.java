@@ -26,7 +26,9 @@ import io.github.itech_mm.apiro.ui.AppCommands;
 import io.github.itech_mm.apiro.ui.AppCommands.Command;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.Subscriptions;
+import io.github.itech_mm.apiro.ui.component.BusyOverlay;
 import io.github.itech_mm.apiro.ui.component.MockRuleEditorView;
+import javafx.animation.PauseTransition;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
@@ -36,10 +38,14 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import javafx.util.StringConverter;
 
 @FxController
 public class MocksController implements Routable {
+
+    @FXML
+    private StackPane root;
 
     @FXML
     private VBox content;
@@ -91,15 +97,21 @@ public class MocksController implements Routable {
 
     private final Subscriptions subscriptions = new Subscriptions();
     private final Subscriptions targetSubscriptions = new Subscriptions();
+    private final BusyOverlay busy = new BusyOverlay();
+    private final PauseTransition loadTimer = new PauseTransition(Duration.millis(25));
 
     private OpenProject target;
     private MockRuleEditorView editor;
     private List<MockRule> baseline = List.of();
     private String loadedProjectId = "";
+    private String deferredRuleId = "";
     private boolean syncingProjects;
+    private boolean navigated;
+    private boolean disposed;
 
     @OnInit
     private void init() {
+        root.getChildren().add(busy);
         content.getStylesheets().add(getClass().getResource("/static/css/settings.css").toExternalForm());
         projectCombo.setConverter(new StringConverter<>() {
             @Override
@@ -112,6 +124,10 @@ public class MocksController implements Routable {
                 return null;
             }
         });
+        loadTimer.setOnFinished(event -> finishLoad());
+        saveButton.setDisable(true);
+        revertButton.setDisable(true);
+        testMatchButton.setDisable(true);
         subscriptions.on(projectCombo.valueProperty(), (obs, oldValue, newValue) -> onProjectPicked(newValue));
         subscriptions.on(filterField.textProperty(), (obs, oldValue, newValue) -> {
             if (editor != null) {
@@ -120,17 +136,53 @@ public class MocksController implements Routable {
         });
         subscriptions.on(session.projects(), change -> onProjectsChanged());
         subscriptions.on(pending.targetVersionProperty(), (obs, oldValue, newValue) -> applyRequestedTarget());
-        select(fallback());
-        applyRequestedTarget();
+        prepareTarget(fallback());
+        if (target != null) {
+            busy.show("Loading mocks...");
+        }
     }
 
-    private void applyRequestedTarget() {
+    @Override
+    public void onNavigate(Object arguments) {
+        if (disposed || navigated) {
+            return;
+        }
+        navigated = true;
+        consumeRequestedTarget();
+        attachTargetSubscriptions(target);
+        if (target != null) {
+            scheduleLoad();
+        } else {
+            busy.hide();
+        }
+    }
+
+    private void consumeRequestedTarget() {
         pending.takeTarget().ifPresent(requested -> {
             for (OpenProject open : session.projects()) {
                 if (open.id().equals(requested.projectId())) {
-                    select(open);
-                    if (editor != null && !requested.ruleId().isBlank()) {
-                        editor.selectRule(requested.ruleId());
+                    prepareTarget(open);
+                    deferredRuleId = requested.ruleId();
+                    return;
+                }
+            }
+        });
+    }
+
+    private void applyRequestedTarget() {
+        if (!navigated) {
+            return;
+        }
+        pending.takeTarget().ifPresent(requested -> {
+            for (OpenProject open : session.projects()) {
+                if (open.id().equals(requested.projectId())) {
+                    if (open == target && editor != null && loadedProjectId.equals(open.project().id())) {
+                        if (!requested.ruleId().isBlank()) {
+                            editor.selectRule(requested.ruleId());
+                        }
+                    } else {
+                        deferredRuleId = requested.ruleId();
+                        select(open);
                     }
                     return;
                 }
@@ -140,6 +192,8 @@ public class MocksController implements Routable {
 
     @Override
     public void dispose() {
+        disposed = true;
+        loadTimer.stop();
         subscriptions.close();
         targetSubscriptions.close();
         keepPending();
@@ -281,9 +335,17 @@ public class MocksController implements Routable {
         if (target != null && !session.projects().contains(target)) {
             pending.clear(loadedProjectId);
             loadedProjectId = "";
-            select(fallback());
+            if (navigated) {
+                select(fallback());
+            } else {
+                prepareTarget(fallback());
+            }
         } else if (target == null) {
-            select(fallback());
+            if (navigated) {
+                select(fallback());
+            } else {
+                prepareTarget(fallback());
+            }
         } else {
             syncCombo();
         }
@@ -297,20 +359,57 @@ public class MocksController implements Routable {
         return session.projects().isEmpty() ? null : session.projects().get(0);
     }
 
-    private void select(OpenProject next) {
-        keepPending();
-        targetSubscriptions.close();
+    private void prepareTarget(OpenProject next) {
         target = next;
-        load();
+        boolean open = target != null;
+        content.setVisible(open);
+        content.setManaged(open);
+        emptyState.setVisible(!open);
+        emptyState.setManaged(!open);
+        syncCombo();
+        refreshEnvBanner();
+    }
+
+    private void attachTargetSubscriptions(OpenProject next) {
+        targetSubscriptions.close();
         if (next != null) {
             targetSubscriptions.on(next.projectProperty(), (obs, oldProject, newProject) -> onProjectUpdated(newProject));
             targetSubscriptions.on(next.environmentIdProperty(), (obs, oldId, newId) -> refreshEnvBanner());
         }
-        syncCombo();
+    }
+
+    private void select(OpenProject next) {
+        keepPending();
+        prepareTarget(next);
+        attachTargetSubscriptions(next);
+        if (next == null) {
+            loadTimer.stop();
+            load();
+            busy.hide();
+        } else if (navigated) {
+            scheduleLoad();
+        }
+    }
+
+    private void scheduleLoad() {
+        busy.show("Loading mocks...");
+        loadTimer.playFromStart();
+    }
+
+    private void finishLoad() {
+        if (disposed) {
+            return;
+        }
+        load();
+        if (!deferredRuleId.isBlank() && editor != null) {
+            editor.selectRule(deferredRuleId);
+            deferredRuleId = "";
+        }
+        busy.hide();
     }
 
     private void onProjectUpdated(Project newProject) {
-        if (editor != null && newProject != null) {
+        if (editor != null && newProject != null && newProject.id().equals(loadedProjectId)) {
             List<MockRule> latest = newProject.mocks();
             if (!MockRules.sameRules(latest, baseline)) {
                 List<MockRule> current = editor.getRules();
