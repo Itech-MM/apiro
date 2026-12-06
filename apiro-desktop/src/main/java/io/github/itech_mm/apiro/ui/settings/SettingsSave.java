@@ -23,7 +23,7 @@ final class SettingsSave {
         pages.forEach(page -> page.commit().run());
         apply.run();
         try {
-            session.save();
+            session.saveProject();
         } catch (IOException e) {
             closeCurrent();
             showSaveError(owner, e);

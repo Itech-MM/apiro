@@ -202,12 +202,22 @@ public class ProjectSession {
     }
 
     public void save() throws IOException {
-        OpenProject current = active.get();
-        if (current == null) {
+        if (active.get() == null) {
             return;
         }
         flush.run();
-        current.save();
+        OpenProject current = active.get();
+        if (current != null) {
+            current.save();
+        }
+    }
+
+    /** Saves the active project file without flushing open request or scenario tab edits. */
+    public void saveProject() throws IOException {
+        OpenProject current = active.get();
+        if (current != null) {
+            current.save();
+        }
     }
 
     public void selectEnvironment(String id) {
@@ -251,7 +261,6 @@ public class ProjectSession {
     }
 
     public Optional<String> duplicate(String id) {
-        flush.run();
         OpenProject current = active.get();
         return current == null ? Optional.empty() : current.duplicate(id);
     }

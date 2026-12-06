@@ -386,6 +386,9 @@ public class WorkspaceController implements Routable {
 		subscriptions.on(session.selectedRequestIdProperty(), (obs, oldId, newId) -> open(newId));
 		subscriptions.on(session.structureProperty(), (obs, oldValue, newValue) -> {
 			syncTabs();
+			if (active != null && find(active).isPresent()) {
+				publishRows(active);
+			}
 			refreshScope();
 			refreshCrumbs();
 		});
@@ -1426,19 +1429,29 @@ public class WorkspaceController implements Routable {
 	}
 
 	private void commit() {
+		if (saveOnly.isEmpty()) {
+			OpenProject tabOwner = activeTabOwner();
+			if (tabOwner != null && session.activeProperty().get() != tabOwner) {
+				session.activateProject(tabOwner.id());
+			}
+		}
 		OpenProject current = session.activeProperty().get();
 		if (current == null) {
 			return;
 		}
 		refreshEdits();
+		String targetId = !saveOnly.isEmpty() ? saveOnly : activeTargetId();
+		if (targetId.isEmpty()) {
+			return;
+		}
 		for (OpenRequest state : open.values()) {
-			if (state.owner != current || !state.dirty || (!saveOnly.isEmpty() && !saveOnly.equals(state.id))) {
+			if (state.owner != current || !state.dirty || !targetId.equals(state.id)) {
 				continue;
 			}
 			find(state).ifPresent(item -> current.updateRequest(state.draft.withName(item.name())));
 		}
 		for (OpenScenario state : scenarios.values()) {
-			if (state.owner != current || !state.dirty || (!saveOnly.isEmpty() && !saveOnly.equals(state.id))) {
+			if (state.owner != current || !state.dirty || !targetId.equals(state.id)) {
 				continue;
 			}
 			findScenario(state).ifPresent(item -> {
@@ -1446,6 +1459,20 @@ public class WorkspaceController implements Routable {
 				current.updateProject(project -> ProjectTree.withScenario(project, merged));
 			});
 		}
+	}
+
+	private OpenProject activeTabOwner() {
+		if (active != null) {
+			return active.owner;
+		}
+		return activeScenario != null ? activeScenario.owner : null;
+	}
+
+	private String activeTargetId() {
+		if (active != null) {
+			return active.id;
+		}
+		return activeScenario != null ? activeScenario.id : "";
 	}
 
 	private Set<String> dirtyRequestIds() {
@@ -1490,7 +1517,7 @@ public class WorkspaceController implements Routable {
 				state.showDirty(false);
 			}
 		}
-		draftTimer.playFromStart();
+		persistDrafts();
 	}
 
 	// ------------------------------------------------------ editors <-> item
