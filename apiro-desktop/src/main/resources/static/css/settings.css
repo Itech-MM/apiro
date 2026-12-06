@@ -569,3 +569,20 @@
     -fx-font-weight: bold;
     -fx-text-fill: -fx-warning;
 }
+.mock-warning-text {
+    -fx-font-size: 11px;
+    -fx-text-fill: -fx-warning;
+}
+.mock-test-result {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 8 10 8 10;
+}
+.mock-test-result-matched {
+    -fx-border-color: -fx-success;
+}
+.mock-test-result-miss {
+    -fx-border-color: -fx-warning;
+}

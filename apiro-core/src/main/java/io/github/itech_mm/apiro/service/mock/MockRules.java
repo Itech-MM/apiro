@@ -1,5 +1,6 @@
 package io.github.itech_mm.apiro.service.mock;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
@@ -75,6 +76,7 @@ public final class MockRules {
 		List<KeyValue> query = sentUri != null
 				? MockEngine.query(sentUri)
 				: resolvedQuery(request, resolvedUrl, resolve);
+		List<KeyValue> headers = resolvedHeaders(request, resolve);
 		List<Assertion> bodyConditions = extractBodyAssertions(request == null ? RequestBody.none() : request.body(),
 				resolve);
 		MockResponse response = responseFrom(lastResult);
@@ -84,21 +86,25 @@ public final class MockRules {
 		String caseName = lastResult != null && lastResult.response() != null
 				? baseName + " (" + response.status() + ")"
 				: baseName + " case";
-		MockMatch match = new MockMatch(method, path, query, List.of(), bodyConditions);
+		MockMatch match = new MockMatch(method, path, query, headers, bodyConditions);
 		return new MockRule(null, caseName, true, 0, source == null ? MockRule.Source.MANUAL : source, "",
 				match, List.of(response), "", false);
 	}
 
-	public static Optional<MockRule> findSameTarget(List<MockRule> rules, MockMatch target) {
+	public static List<MockRule> findSameTargetCandidates(List<MockRule> rules, MockMatch target) {
 		if (rules == null || rules.isEmpty() || target == null) {
-			return Optional.empty();
+			return List.of();
 		}
 		String wantedPath = normalizeTargetPath(target.path());
-		List<MockRule> candidates = rules.stream()
+		return rules.stream()
 				.filter(rule -> rule.match().method() == target.method()
 						&& normalizeTargetPath(rule.match().path()).equals(wantedPath))
 				.sorted(MockEngine.RULE_ORDER)
 				.toList();
+	}
+
+	public static Optional<MockRule> findSameTarget(List<MockRule> rules, MockMatch target) {
+		List<MockRule> candidates = findSameTargetCandidates(rules, target);
 		if (candidates.isEmpty()) {
 			return Optional.empty();
 		}
@@ -286,6 +292,25 @@ public final class MockRules {
 		return found;
 	}
 
+	private static List<KeyValue> resolvedHeaders(RequestItem request, UnaryOperator<String> resolve) {
+		if (request == null || request.headers().isEmpty()) {
+			return List.of();
+		}
+		Map<String, KeyValue> deduped = new LinkedHashMap<>();
+		for (KeyValue item : request.headers()) {
+			if (!item.enabled()) {
+				continue;
+			}
+			String key = resolve.apply(item.key()).trim();
+			String lower = key.toLowerCase(Locale.ROOT);
+			if (key.isEmpty() || HOP_HEADERS.contains(lower) || "host".equals(lower)) {
+				continue;
+			}
+			deduped.put(lower, KeyValue.of(key, resolve.apply(item.value())));
+		}
+		return List.copyOf(deduped.values());
+	}
+
 	private static List<Assertion> extractBodyAssertions(RequestBody body, UnaryOperator<String> resolve) {
 		if (body == null || body.type() == BodyType.NONE) {
 			return List.of();
@@ -296,7 +321,7 @@ public final class MockRules {
 				return List.of();
 			}
 			String trimmed = text.trim();
-			if (trimmed.startsWith("{")) {
+			if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
 				try {
 					JsonElement parsed = JsonParser.parseString(trimmed);
 					if (parsed.isJsonObject()) {
@@ -304,11 +329,26 @@ public final class MockRules {
 						collectJsonAssertions("$", parsed.getAsJsonObject(), 0, assertions);
 						return assertions;
 					}
+					if (parsed.isJsonArray()) {
+						List<Assertion> assertions = new ArrayList<>();
+						collectJsonArrayAssertions("$", parsed.getAsJsonArray(), 0, assertions);
+						if (!assertions.isEmpty()) {
+							return assertions;
+						}
+					}
 				} catch (JsonParseException ignored) {
 					// Fall through to raw body equality if JSON is invalid (e.g., malformed payload test case).
 				}
 			}
 			return List.of(new Assertion(Assertion.Source.BODY, "", Assertion.Operator.EQUALS, text));
+		}
+		if (body.type() == BodyType.FORM || body.type() == BodyType.MULTIPART) {
+			Optional<JsonObject> structured = MockEngine.structuredBodyJson(body, resolve);
+			if (structured.isPresent()) {
+				List<Assertion> assertions = new ArrayList<>();
+				collectJsonAssertions("$", structured.get(), 0, assertions);
+				return assertions;
+			}
 		}
 		return List.of();
 	}
@@ -328,6 +368,26 @@ public final class MockRules {
 				out.add(new Assertion(Assertion.Source.JSON_PATH, childPath, Assertion.Operator.EQUALS, expected));
 			} else if (val.isJsonObject()) {
 				collectJsonAssertions(childPath, val.getAsJsonObject(), depth + 1, out);
+			} else if (val.isJsonArray()) {
+				collectJsonArrayAssertions(childPath, val.getAsJsonArray(), depth + 1, out);
+			}
+		}
+	}
+
+	private static void collectJsonArrayAssertions(String parentPath, JsonArray array, int depth, List<Assertion> out) {
+		if (depth >= MAX_CASE_JSON_DEPTH || out.size() >= MAX_CASE_BODY_ASSERTIONS) {
+			return;
+		}
+		for (int i = 0; i < array.size() && out.size() < MAX_CASE_BODY_ASSERTIONS; i++) {
+			String itemPath = parentPath + "[" + i + "]";
+			JsonElement val = array.get(i);
+			if (val == null || val.isJsonNull() || val.isJsonPrimitive()) {
+				String expected = val == null ? "null" : ResponseContext.text(val);
+				out.add(new Assertion(Assertion.Source.JSON_PATH, itemPath, Assertion.Operator.EQUALS, expected));
+			} else if (val.isJsonObject()) {
+				collectJsonAssertions(itemPath, val.getAsJsonObject(), depth + 1, out);
+			} else if (val.isJsonArray()) {
+				collectJsonArrayAssertions(itemPath, val.getAsJsonArray(), depth + 1, out);
 			}
 		}
 	}

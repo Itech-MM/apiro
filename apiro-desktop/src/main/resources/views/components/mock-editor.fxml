@@ -21,6 +21,8 @@
                 <Label fx:id="groupMethodLabel" styleClass="method-tag" minWidth="-Infinity" />
                 <Label fx:id="groupPathLabel" styleClass="mock-case-path" HBox.hgrow="ALWAYS"
                        minWidth="0" maxWidth="1.7976931348623157E308" />
+                <Button fx:id="casePrevButton" text="‹" styleClass="link-button" minWidth="-Infinity" onAction="#onMoveCaseEarlier" />
+                <Button fx:id="caseNextButton" text="›" styleClass="link-button" minWidth="-Infinity" onAction="#onMoveCaseLater" />
                 <Button fx:id="newCaseButton" text="+ New case" styleClass="link-button" minWidth="-Infinity" onAction="#onNewCase" />
                 <Button fx:id="duplicateButton" text="Duplicate" styleClass="link-button" minWidth="-Infinity" onAction="#onDuplicate" />
                 <Button fx:id="deleteButton" text="Delete" styleClass="link-button" minWidth="-Infinity" onAction="#onDelete" />
@@ -36,9 +38,14 @@
                     <Label text="Priority" styleClass="settings-field-label" />
                     <TextField fx:id="priorityField" prefWidth="72" promptText="0" styleClass="kv-field" />
                 </HBox>
-                <Label fx:id="shadowWarningLabel" wrapText="true" minHeight="-Infinity"
-                       maxWidth="1.7976931348623157E308" styleClass="mock-secret-warning"
-                       visible="false" managed="false" />
+                <HBox fx:id="shadowWarningBox" spacing="10" alignment="CENTER_LEFT"
+                      styleClass="mock-secret-warning" visible="false" managed="false">
+                    <Label fx:id="shadowWarningLabel" wrapText="true" minHeight="-Infinity"
+                           HBox.hgrow="ALWAYS" maxWidth="1.7976931348623157E308"
+                           styleClass="mock-warning-text" />
+                    <Button fx:id="fixShadowButton" text="Fix priority" styleClass="link-button"
+                            minWidth="-Infinity" onAction="#onFixShadow" />
+                </HBox>
                 <VBox spacing="4">
                     <Label text="Rule name" styleClass="settings-field-label" />
                     <TextField fx:id="nameField" promptText="e.g. Get pet by id" styleClass="mock-field" />

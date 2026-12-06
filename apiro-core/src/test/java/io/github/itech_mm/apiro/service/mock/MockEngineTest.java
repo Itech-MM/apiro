@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.itech_framework.api_client.utils.CancelToken;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.MockMatch;
@@ -188,5 +190,37 @@ class MockEngineTest {
                 new RequestBody(io.github.itech_mm.apiro.model.BodyType.JSON, "{\"password\":\"wrong\"}", null, null, null, null, null),
                 null, List.of());
         assertEquals(503, status(engine(conditional, broadUrgent).respond(wrongPost, new CancelToken())));
+    }
+
+    @Test
+    void matchesFormAndMultipartBodiesWithJsonPathConditions() {
+        MockRule formOk = MockRule.of("Form OK", MockMatch.of(HttpMethod.POST, "/token"),
+                MockResponse.of(200, "{\"ok\":true}"));
+        MockRule formLocked = MockRule.of("Form Locked",
+                new MockMatch(HttpMethod.POST, "/token", List.of(), List.of(),
+                        List.of(new Assertion(Assertion.Source.JSON_PATH, "$.username", Assertion.Operator.EQUALS, "locked"))),
+                MockResponse.of(423, "{\"error\":\"locked\"}"));
+        MockEngine formEngine = engine(formOk, formLocked);
+
+        PreparedRequest lockedReq = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/token", List.of(),
+                new RequestBody(BodyType.FORM, "", null, null,
+                        List.of(KeyValue.of("username", "locked"), KeyValue.of("grant_type", "password")), null, null),
+                null, List.of());
+        PreparedRequest normalReq = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/token", List.of(),
+                new RequestBody(BodyType.FORM, "", null, null,
+                        List.of(KeyValue.of("username", "alice"), KeyValue.of("grant_type", "password")), null, null),
+                null, List.of());
+        assertEquals(423, status(formEngine.respond(lockedReq, new CancelToken())));
+        assertEquals(200, status(formEngine.respond(normalReq, new CancelToken())));
+
+        MockRule uploadRule = MockRule.of("Upload PNG",
+                new MockMatch(HttpMethod.POST, "/upload", List.of(), List.of(),
+                        List.of(new Assertion(Assertion.Source.JSON_PATH, "$.file", Assertion.Operator.EQUALS, "cat.png"))),
+                MockResponse.of(201, "{\"uploaded\":true}"));
+        PreparedRequest uploadReq = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/upload", List.of(),
+                new RequestBody(BodyType.MULTIPART, "", null, null, null,
+                        List.of(FormPart.file("file", "/Users/alice/Pictures/cat.png")), null),
+                null, List.of());
+        assertEquals(201, status(engine(uploadRule).respond(uploadReq, new CancelToken())));
     }
 }

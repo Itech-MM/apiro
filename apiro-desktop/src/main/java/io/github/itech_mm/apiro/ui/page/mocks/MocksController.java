@@ -19,6 +19,7 @@ import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.service.mock.MockRules;
+import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.AppCommands;
@@ -51,6 +52,9 @@ public class MocksController implements Routable {
 
     @FXML
     private TextField filterField;
+
+    @FXML
+    private Button testMatchButton;
 
     @FXML
     private Button revertButton;
@@ -185,6 +189,24 @@ public class MocksController implements Routable {
     private void onRevert() {
         pending.clear(loadedProjectId);
         load();
+    }
+
+    @FXML
+    private void onTestMatch() {
+        if (editor == null || target == null) {
+            return;
+        }
+        List<MockRule> rules = editor.getRules();
+        String selectedId = editor.selectedId();
+        MockRule seed = rules.stream().filter(rule -> rule.id().equals(selectedId)).findFirst().orElse(null);
+        VariableResolver resolver = VariableResolver.forItem(
+                target.project(), target.environmentIdProperty().get(), null);
+        MockMatchTesterDialog.show(owner(), rules, seed, resolver, matchedId -> {
+            if (filterField.getText() != null && !filterField.getText().isBlank()) {
+                filterField.setText("");
+            }
+            editor.selectRule(matchedId);
+        });
     }
 
     @FXML
@@ -349,11 +371,16 @@ public class MocksController implements Routable {
 
     private void refreshActions() {
         if (editor == null || target == null) {
+            if (testMatchButton != null) {
+                testMatchButton.setDisable(true);
+            }
             return;
         }
-        boolean dirty = !MockRules.sameRules(editor.getRules(), baseline);
+        List<MockRule> current = editor.getRules();
+        boolean dirty = !MockRules.sameRules(current, baseline);
         saveButton.setDisable(!dirty);
         revertButton.setDisable(!dirty);
+        testMatchButton.setDisable(current.isEmpty());
     }
 
     private void refreshEnvBanner() {

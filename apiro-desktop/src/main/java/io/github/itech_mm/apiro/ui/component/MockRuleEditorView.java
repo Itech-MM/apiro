@@ -52,6 +52,7 @@ import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -91,6 +92,12 @@ public class MockRuleEditorView {
     private Label groupPathLabel;
 
     @FXML
+    private Button casePrevButton;
+
+    @FXML
+    private Button caseNextButton;
+
+    @FXML
     private Button newCaseButton;
 
     @FXML
@@ -118,7 +125,13 @@ public class MockRuleEditorView {
     private TextField priorityField;
 
     @FXML
+    private HBox shadowWarningBox;
+
+    @FXML
     private Label shadowWarningLabel;
+
+    @FXML
+    private Button fixShadowButton;
 
     @FXML
     private TextField nameField;
@@ -247,6 +260,8 @@ public class MockRuleEditorView {
             }
         });
 
+        casePrevButton.setTooltip(new Tooltip("Move tied case earlier in match order"));
+        caseNextButton.setTooltip(new Tooltip("Move tied case later in match order"));
         newCaseButton.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
         duplicateButton.disableProperty().bind(selectedId.isEmpty());
         deleteButton.disableProperty().bind(selectedId.isEmpty());
@@ -254,6 +269,7 @@ public class MockRuleEditorView {
         wireListeners();
         editor.setDisable(true);
         updateOrderButtons();
+        updateCaseOrderButtons();
     }
 
     private void wireListeners() {
@@ -535,6 +551,67 @@ public class MockRuleEditorView {
     }
 
     @FXML
+    private void onMoveCaseEarlier() {
+        moveCase(-1);
+    }
+
+    @FXML
+    private void onMoveCaseLater() {
+        moveCase(1);
+    }
+
+    private void moveCase(int delta) {
+        if (currentGroup == null || current == null) {
+            return;
+        }
+        store();
+        List<Entry> cases = currentGroup.cases();
+        int idx = cases.indexOf(current);
+        int nextIdx = idx + delta;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= cases.size()) {
+            return;
+        }
+        Entry neighbor = cases.get(nextIdx);
+        if (CASE_ORDER.compare(current, neighbor) != 0) {
+            return;
+        }
+        int posCurrent = allEntries.indexOf(current);
+        int posNeighbor = allEntries.indexOf(neighbor);
+        if (posCurrent < 0 || posNeighbor < 0) {
+            return;
+        }
+        allEntries.set(posCurrent, neighbor);
+        allEntries.set(posNeighbor, current);
+        applyFilter(current.id);
+        onChange.run();
+    }
+
+    @FXML
+    private void onFixShadow() {
+        if (current == null) {
+            return;
+        }
+        MockRule blocker = shadowedRules.get(current.id);
+        if (blocker == null) {
+            return;
+        }
+        store();
+        int targetPriority = blocker.priority() > Integer.MIN_VALUE
+                ? blocker.priority() - 1
+                : Integer.MIN_VALUE;
+        current.priority = targetPriority;
+        loading = true;
+        try {
+            priorityField.setText(Integer.toString(targetPriority));
+        } finally {
+            loading = false;
+        }
+        markEdited();
+        applyFilter(current.id);
+        onChange.run();
+    }
+
+    @FXML
     private void onAddBodyCondition() {
         if (current == null) {
             return;
@@ -692,6 +769,7 @@ public class MockRuleEditorView {
             caseTabGroup.getToggles().clear();
             selectCase(null);
             updateOrderButtons();
+            updateCaseOrderButtons();
             return;
         }
         caseBar.setVisible(true);
@@ -709,6 +787,7 @@ public class MockRuleEditorView {
         rebuildCaseTabs(group, chosen);
         list.refresh();
         updateOrderButtons();
+        updateCaseOrderButtons();
     }
 
     private void rebuildCaseTabs(EndpointGroup group, Entry selectedCase) {
@@ -760,6 +839,7 @@ public class MockRuleEditorView {
             if (current != entry) {
                 selectCase(entry);
                 updateShadowWarning();
+                updateCaseOrderButtons();
                 list.refresh();
             }
         });
@@ -1016,6 +1096,23 @@ public class MockRuleEditorView {
         downButton.setDisable(!unfiltered || idx < 0 || idx >= allGroups.size() - 1);
     }
 
+    private void updateCaseOrderButtons() {
+        boolean canMoveEarlier = false;
+        boolean canMoveLater = false;
+        if (currentGroup != null && current != null) {
+            List<Entry> cases = currentGroup.cases();
+            int idx = cases.indexOf(current);
+            if (idx > 0 && CASE_ORDER.compare(cases.get(idx - 1), current) == 0) {
+                canMoveEarlier = true;
+            }
+            if (idx >= 0 && idx < cases.size() - 1 && CASE_ORDER.compare(current, cases.get(idx + 1)) == 0) {
+                canMoveLater = true;
+            }
+        }
+        casePrevButton.setDisable(!canMoveEarlier);
+        caseNextButton.setDisable(!canMoveLater);
+    }
+
     private void updateSecretWarning(String body) {
         Optional<String> warning = MockRules.looksLikeSecret(body);
         secretWarningLabel.setText(warning.orElse(""));
@@ -1037,22 +1134,22 @@ public class MockRuleEditorView {
     private void updateShadowWarning() {
         if (current == null) {
             shadowWarningLabel.setText("");
-            shadowWarningLabel.setVisible(false);
-            shadowWarningLabel.setManaged(false);
+            shadowWarningBox.setVisible(false);
+            shadowWarningBox.setManaged(false);
             return;
         }
         MockRule blocker = shadowedRules.get(current.id);
         if (blocker == null) {
             shadowWarningLabel.setText("");
-            shadowWarningLabel.setVisible(false);
-            shadowWarningLabel.setManaged(false);
+            shadowWarningBox.setVisible(false);
+            shadowWarningBox.setManaged(false);
             return;
         }
         String blockerName = blocker.name().isBlank() ? blocker.match().path() : blocker.name();
         shadowWarningLabel.setText("Shadowed by \"" + blockerName
-                + "\": add Query/Header/Body conditions or set a lower priority number so this rule can match.");
-        shadowWarningLabel.setVisible(true);
-        shadowWarningLabel.setManaged(true);
+                + "\": add Query/Header/Body conditions or lower the priority number so this rule can match.");
+        shadowWarningBox.setVisible(true);
+        shadowWarningBox.setManaged(true);
     }
 
     private static void applyMethodTag(Label label, HttpMethod method) {

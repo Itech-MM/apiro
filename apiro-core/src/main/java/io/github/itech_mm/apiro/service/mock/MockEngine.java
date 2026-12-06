@@ -1,11 +1,16 @@
 package io.github.itech_mm.apiro.service.mock;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.github.itech_framework.api_client.utils.CancelToken;
+import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.MockMatch;
 import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.model.PartKind;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.HttpStatusText;
@@ -17,7 +22,9 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 
@@ -125,10 +132,81 @@ public final class MockEngine {
         if (match.body().isEmpty()) {
             return true;
         }
-        String text = request.body() == null ? "" : request.body().text();
+        String text = bodyText(request.body());
         ResponseContext context = ResponseContext.of(
                 new ResponseData(200, "", 0, 0, 0, 1, request.headers(), List.of(), text));
         return Assertions.checkAll(match.body(), context, resolver).stream().allMatch(Assertions.Result::passed);
+    }
+
+    static String bodyText(RequestBody body) {
+        if (body == null || body.type() == BodyType.NONE) {
+            return "";
+        }
+        if (!body.text().isBlank()) {
+            return body.text();
+        }
+        return structuredBodyJson(body, UnaryOperator.identity())
+                .map(JsonObject::toString)
+                .orElse("");
+    }
+
+    static Optional<JsonObject> structuredBodyJson(RequestBody body, UnaryOperator<String> resolve) {
+        if (body == null) {
+            return Optional.empty();
+        }
+        Map<String, List<String>> fields = new LinkedHashMap<>();
+        if (body.type() == BodyType.FORM) {
+            for (KeyValue entry : body.form()) {
+                if (!entry.enabled()) {
+                    continue;
+                }
+                String key = resolve.apply(entry.key()).trim();
+                if (key.isEmpty()) {
+                    continue;
+                }
+                fields.computeIfAbsent(key, ignored -> new ArrayList<>())
+                        .add(resolve.apply(entry.value()));
+            }
+        } else if (body.type() == BodyType.MULTIPART) {
+            for (FormPart part : body.parts()) {
+                if (!part.enabled()) {
+                    continue;
+                }
+                String name = resolve.apply(part.name()).trim();
+                if (name.isEmpty()) {
+                    continue;
+                }
+                String value = part.kind() == PartKind.FILE
+                        ? fileName(resolve.apply(part.filePath()))
+                        : resolve.apply(part.value());
+                fields.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+            }
+        } else {
+            return Optional.empty();
+        }
+        if (fields.isEmpty()) {
+            return Optional.empty();
+        }
+        JsonObject json = new JsonObject();
+        fields.forEach((key, values) -> {
+            if (values.size() == 1) {
+                json.addProperty(key, values.get(0));
+            } else {
+                JsonArray array = new JsonArray();
+                values.forEach(array::add);
+                json.add(key, array);
+            }
+        });
+        return Optional.of(json);
+    }
+
+    private static String fileName(String path) {
+        if (path == null || path.isBlank()) {
+            return "";
+        }
+        String trimmed = path.trim();
+        int slash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+        return slash >= 0 && slash + 1 < trimmed.length() ? trimmed.substring(slash + 1) : trimmed;
     }
 
     private String relativePath(String url) {
@@ -195,7 +273,10 @@ public final class MockEngine {
         return part.equals("**") || part.equals("*") || (part.startsWith("{") && part.endsWith("}"));
     }
 
-    static int conditionCount(MockMatch match) {
+    public static int conditionCount(MockMatch match) {
+        if (match == null) {
+            return 0;
+        }
         int query = (int) match.query().stream().filter(q -> q.enabled() && !q.key().isBlank()).count();
         int headers = (int) match.headers().stream().filter(h -> h.enabled() && !h.key().isBlank()).count();
         return query + headers + match.body().size();

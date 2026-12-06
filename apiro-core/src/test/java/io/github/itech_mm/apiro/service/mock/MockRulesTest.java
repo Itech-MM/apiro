@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.itech_mm.apiro.model.Assertion;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.MockMatch;
@@ -155,5 +156,64 @@ class MockRulesTest {
         assertEquals("/", MockRules.normalizeTargetPath("/"));
         assertEquals("/login", MockRules.normalizeTargetPath("login/"));
         assertEquals("/pets/{id}", MockRules.normalizeTargetPath(" /pets/{id}// "));
+    }
+
+    @Test
+    void extractsHeadersFormMultipartAndJsonArrayConditionsInRequestCases() {
+        RequestItem formRequest = new RequestItem(null, "Submit", HttpMethod.POST, "http://api/submit",
+                List.of(),
+                List.of(KeyValue.of("X-Role", "${role}"), new KeyValue("Host", "api", true),
+                        new KeyValue("Disabled", "1", false)),
+                null,
+                new RequestBody(BodyType.FORM, "", null, null,
+                        List.of(KeyValue.of("grant_type", "password"), KeyValue.of("username", "${user}"),
+                                new KeyValue("skip", "no", false)),
+                        null, null),
+                null);
+        UnaryOperator<String> resolver = s -> s.replace("${role}", "admin").replace("${user}", "alice");
+        MockRule formCase = MockRules.fromRequestCase(formRequest, null, "http://api", resolver,
+                MockRule.Source.MANUAL);
+        assertEquals(List.of(KeyValue.of("X-Role", "admin")), formCase.match().headers());
+        assertEquals(List.of(
+                new Assertion(Assertion.Source.JSON_PATH, "$.grant_type", Assertion.Operator.EQUALS, "password"),
+                new Assertion(Assertion.Source.JSON_PATH, "$.username", Assertion.Operator.EQUALS, "alice")),
+                formCase.match().body());
+
+        RequestItem multipartRequest = new RequestItem(null, "Upload", HttpMethod.POST, "http://api/upload",
+                List.of(), List.of(), null,
+                new RequestBody(BodyType.MULTIPART, "", null, null, null,
+                        List.of(FormPart.text("folder", "avatars"), FormPart.file("file", "/tmp/cat.png")), null),
+                null);
+        MockRule multipartCase = MockRules.fromRequestCase(multipartRequest, null, "http://api",
+                UnaryOperator.identity(), MockRule.Source.MANUAL);
+        assertEquals(List.of(
+                new Assertion(Assertion.Source.JSON_PATH, "$.folder", Assertion.Operator.EQUALS, "avatars"),
+                new Assertion(Assertion.Source.JSON_PATH, "$.file", Assertion.Operator.EQUALS, "cat.png")),
+                multipartCase.match().body());
+
+        RequestItem arrayRequest = new RequestItem(null, "Batch", HttpMethod.POST, "http://api/batch",
+                List.of(), List.of(), null,
+                RequestBody.of(BodyType.JSON, "[{\"id\":1,\"action\":\"create\"}]"), null);
+        MockRule arrayCase = MockRules.fromRequestCase(arrayRequest, null, "http://api",
+                UnaryOperator.identity(), MockRule.Source.MANUAL);
+        assertEquals(List.of(
+                new Assertion(Assertion.Source.JSON_PATH, "$[0].id", Assertion.Operator.EQUALS, "1"),
+                new Assertion(Assertion.Source.JSON_PATH, "$[0].action", Assertion.Operator.EQUALS, "create")),
+                arrayCase.match().body());
+    }
+
+    @Test
+    void listsAllSameTargetCandidatesInRuleOrder() {
+        MockRule first = new MockRule("c1", "First", true, 1, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.POST, "/login"), List.of(MockResponse.of(200, "{}")), "", false);
+        MockRule second = new MockRule("c2", "Specific", true, 0, MockRule.Source.CAPTURED, "",
+                new MockMatch(HttpMethod.POST, "/login/", List.of(), List.of(),
+                        List.of(new Assertion(Assertion.Source.JSON_PATH, "$.mode", Assertion.Operator.EQUALS, "strict"))),
+                List.of(MockResponse.of(401, "{}")), "", false);
+        MockRule other = MockRule.of("Other", MockMatch.of(HttpMethod.GET, "/login"), MockResponse.of(200, "{}"));
+
+        List<MockRule> candidates = MockRules.findSameTargetCandidates(List.of(first, other, second),
+                MockMatch.of(HttpMethod.POST, "login"));
+        assertEquals(List.of("c2", "c1"), candidates.stream().map(MockRule::id).toList());
     }
 }
