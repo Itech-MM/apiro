@@ -1,23 +1,38 @@
 package io.github.itech_mm.apiro.service.mock;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.MockMatch;
 import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
+import io.github.itech_mm.apiro.service.scenario.ResponseContext;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class MockRules {
+
+	private static final int MAX_CASE_JSON_DEPTH = 2;
+	private static final int MAX_CASE_BODY_ASSERTIONS = 8;
+	private static final Pattern SIMPLE_JSON_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_-]*");
 
 	private static final Set<String> HOP_HEADERS = Set.of("connection", "keep-alive", "proxy-authenticate",
 			"proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "content-length", "date");
@@ -46,6 +61,102 @@ public final class MockRules {
 		MockResponse response = responseFrom(lastResult);
 		return new MockRule(null, name, true, 0, source == null ? MockRule.Source.MANUAL : source, "",
 				MockMatch.of(method, path), List.of(response), "", false);
+	}
+
+	public static MockRule fromRequestCase(RequestItem request, ExchangeResult lastResult, String baseUrl,
+			UnaryOperator<String> resolver, MockRule.Source source) {
+		UnaryOperator<String> resolve = resolver == null ? UnaryOperator.identity() : resolver;
+		HttpMethod method = request == null ? HttpMethod.GET : request.method();
+		String sentUri = lastResult != null && lastResult.sent() != null && lastResult.sent().uri() != null
+				&& !lastResult.sent().uri().isBlank() ? lastResult.sent().uri() : null;
+		String rawUrl = request == null ? "" : request.url();
+		String resolvedUrl = sentUri != null ? sentUri : resolve.apply(rawUrl);
+		String path = extractPath(resolvedUrl, baseUrl);
+		List<KeyValue> query = sentUri != null
+				? MockEngine.query(sentUri)
+				: resolvedQuery(request, resolvedUrl, resolve);
+		List<Assertion> bodyConditions = extractBodyAssertions(request == null ? RequestBody.none() : request.body(),
+				resolve);
+		MockResponse response = responseFrom(lastResult);
+		String baseName = request == null || request.name().isBlank()
+				? (method == null ? "ANY" : method.name()) + " " + path
+				: request.name().trim();
+		String caseName = lastResult != null && lastResult.response() != null
+				? baseName + " (" + response.status() + ")"
+				: baseName + " case";
+		MockMatch match = new MockMatch(method, path, query, List.of(), bodyConditions);
+		return new MockRule(null, caseName, true, 0, source == null ? MockRule.Source.MANUAL : source, "",
+				match, List.of(response), "", false);
+	}
+
+	public static Optional<MockRule> findSameTarget(List<MockRule> rules, MockMatch target) {
+		if (rules == null || rules.isEmpty() || target == null) {
+			return Optional.empty();
+		}
+		String wantedPath = normalizeTargetPath(target.path());
+		List<MockRule> candidates = rules.stream()
+				.filter(rule -> rule.match().method() == target.method()
+						&& normalizeTargetPath(rule.match().path()).equals(wantedPath))
+				.sorted(MockEngine.RULE_ORDER)
+				.toList();
+		if (candidates.isEmpty()) {
+			return Optional.empty();
+		}
+		return candidates.stream()
+				.filter(rule -> MockEngine.conditionCount(rule.match()) == 0)
+				.findFirst()
+				.or(() -> Optional.of(candidates.get(0)));
+	}
+
+	public static MockRule withAppendedResponse(MockRule existing, MockResponse next) {
+		List<MockResponse> updated = new ArrayList<>(existing.responses());
+		updated.add(next);
+		return withEditedResponses(existing, updated);
+	}
+
+	public static MockRule withReplacedResponse(MockRule existing, MockResponse next) {
+		return withEditedResponses(existing, List.of(next));
+	}
+
+	private static MockRule withEditedResponses(MockRule existing, List<MockResponse> responses) {
+		boolean edited = existing.edited() || existing.source() == MockRule.Source.MANIFEST;
+		return new MockRule(existing.id(), existing.name(), existing.enabled(), existing.priority(),
+				existing.source(), existing.endpointId(), existing.match(), responses,
+				existing.generatedHash(), edited);
+	}
+
+	public static List<MockRule> replaceRule(List<MockRule> rules, MockRule updated) {
+		List<MockRule> next = new ArrayList<>(rules == null ? List.of() : rules);
+		for (int i = 0; i < next.size(); i++) {
+			if (next.get(i).id().equals(updated.id())) {
+				next.set(i, updated);
+				return next;
+			}
+		}
+		next.add(updated);
+		return next;
+	}
+
+	public static Map<String, MockRule> shadowedBy(List<MockRule> rules) {
+		if (rules == null || rules.size() < 2) {
+			return Map.of();
+		}
+		List<MockRule> ordered = rules.stream()
+				.filter(MockRule::enabled)
+				.sorted(MockEngine.RULE_ORDER)
+				.toList();
+		Map<String, MockRule> shadowed = new LinkedHashMap<>();
+		for (int i = 0; i < ordered.size(); i++) {
+			MockRule target = ordered.get(i);
+			for (int j = 0; j < i; j++) {
+				MockRule earlier = ordered.get(j);
+				if (shadows(earlier.match(), target.match())) {
+					shadowed.put(target.id(), earlier);
+					break;
+				}
+			}
+		}
+		return Map.copyOf(shadowed);
 	}
 
 	public static String extractPath(String url, String baseUrl) {
@@ -155,6 +266,139 @@ public final class MockRules {
 				&& Objects.equals(first.failure(), second.failure())
 				&& Objects.equals(first.headers(), second.headers())
 				&& normalizeLineEndings(first.body()).equals(normalizeLineEndings(second.body()));
+	}
+
+	private static List<KeyValue> resolvedQuery(RequestItem request, String resolvedUrl, UnaryOperator<String> resolve) {
+		List<KeyValue> found = new ArrayList<>(MockEngine.query(resolvedUrl));
+		if (request == null) {
+			return found;
+		}
+		for (KeyValue item : request.query()) {
+			if (!item.enabled() || item.key().isBlank()) {
+				continue;
+			}
+			String key = resolve.apply(item.key());
+			String value = resolve.apply(item.value());
+			if (found.stream().noneMatch(existing -> existing.key().equals(key) && existing.value().equals(value))) {
+				found.add(KeyValue.of(key, value));
+			}
+		}
+		return found;
+	}
+
+	private static List<Assertion> extractBodyAssertions(RequestBody body, UnaryOperator<String> resolve) {
+		if (body == null || body.type() == BodyType.NONE) {
+			return List.of();
+		}
+		if (body.type().isText()) {
+			String text = resolve.apply(body.text());
+			if (text == null || text.isBlank()) {
+				return List.of();
+			}
+			String trimmed = text.trim();
+			if (trimmed.startsWith("{")) {
+				try {
+					JsonElement parsed = JsonParser.parseString(trimmed);
+					if (parsed.isJsonObject()) {
+						List<Assertion> assertions = new ArrayList<>();
+						collectJsonAssertions("$", parsed.getAsJsonObject(), 0, assertions);
+						return assertions;
+					}
+				} catch (JsonParseException ignored) {
+					// Fall through to raw body equality if JSON is invalid (e.g., malformed payload test case).
+				}
+			}
+			return List.of(new Assertion(Assertion.Source.BODY, "", Assertion.Operator.EQUALS, text));
+		}
+		return List.of();
+	}
+
+	private static void collectJsonAssertions(String parentPath, JsonObject object, int depth, List<Assertion> out) {
+		if (depth >= MAX_CASE_JSON_DEPTH || out.size() >= MAX_CASE_BODY_ASSERTIONS) {
+			return;
+		}
+		for (Map.Entry<String, JsonElement> entry : object.entrySet()) {
+			if (out.size() >= MAX_CASE_BODY_ASSERTIONS) {
+				return;
+			}
+			String childPath = jsonPathChild(parentPath, entry.getKey());
+			JsonElement val = entry.getValue();
+			if (val == null || val.isJsonNull() || val.isJsonPrimitive()) {
+				String expected = val == null ? "null" : ResponseContext.text(val);
+				out.add(new Assertion(Assertion.Source.JSON_PATH, childPath, Assertion.Operator.EQUALS, expected));
+			} else if (val.isJsonObject()) {
+				collectJsonAssertions(childPath, val.getAsJsonObject(), depth + 1, out);
+			}
+		}
+	}
+
+	private static String jsonPathChild(String parent, String key) {
+		if (SIMPLE_JSON_KEY.matcher(key).matches()) {
+			return parent + "." + key;
+		}
+		if (!key.contains("'")) {
+			return parent + "['" + key + "']";
+		}
+		return parent + "[\"" + key + "\"]";
+	}
+
+	private static String normalizeTargetPath(String path) {
+		if (path == null || path.isBlank()) {
+			return "/";
+		}
+		String trimmed = MockEngine.trimSlash(path.trim());
+		if (trimmed.isEmpty()) {
+			return "/";
+		}
+		return trimmed.startsWith("/") ? trimmed : "/" + trimmed;
+	}
+
+	private static boolean shadows(MockMatch earlier, MockMatch later) {
+		if (earlier.method() != null && earlier.method() != later.method()) {
+			return false;
+		}
+		if (!pathSubsumes(earlier.path(), later.path())) {
+			return false;
+		}
+		if (MockEngine.conditionCount(earlier) == 0) {
+			return true;
+		}
+		return Objects.equals(enabledConditions(earlier.query()), enabledConditions(later.query()))
+				&& Objects.equals(enabledConditions(earlier.headers()), enabledConditions(later.headers()))
+				&& Objects.equals(earlier.body(), later.body());
+	}
+
+	private static List<KeyValue> enabledConditions(List<KeyValue> items) {
+		return items.stream().filter(kv -> kv.enabled() && !kv.key().isBlank()).toList();
+	}
+
+	private static boolean pathSubsumes(String general, String specific) {
+		if (general.isBlank() || specific.isBlank()) {
+			return false;
+		}
+		String[] g = MockEngine.segments(general);
+		String[] s = MockEngine.segments(specific);
+		for (int i = 0; i < g.length; i++) {
+			if (g[i].equals("**") && i == g.length - 1) {
+				return true;
+			}
+			if (i >= s.length) {
+				return false;
+			}
+			if (s[i].equals("**") && !MockEngine.isWildcardSegment(g[i])) {
+				return false;
+			}
+			if (MockEngine.isWildcardSegment(g[i])) {
+				continue;
+			}
+			if (MockEngine.isWildcardSegment(s[i])) {
+				return false;
+			}
+			if (!g[i].equals(s[i])) {
+				return false;
+			}
+		}
+		return g.length == s.length;
 	}
 
 	private static String replaceVars(String path) {

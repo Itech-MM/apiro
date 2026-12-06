@@ -25,6 +25,14 @@ public final class MockEngine {
 
     private static final long SLICE_MILLIS = 50;
 
+    public static final Comparator<MockRule> RULE_ORDER = Comparator
+            .comparingInt(MockRule::priority)
+            .thenComparing(Comparator.comparingInt((MockRule rule) -> catchAllWildcard(rule.match())))
+            .thenComparing(Comparator.comparingInt((MockRule rule) -> literalSegments(rule.match())).reversed())
+            .thenComparingInt(rule -> wildcardSegments(rule.match()))
+            .thenComparing(Comparator.comparingInt((MockRule rule) -> conditionCount(rule.match())).reversed())
+            .thenComparingInt(rule -> rule.match().method() == null ? 1 : 0);
+
     private final List<MockRule> rules;
     private final String basePath;
     private final UnaryOperator<String> resolver;
@@ -33,7 +41,7 @@ public final class MockEngine {
     public MockEngine(List<MockRule> rules, String baseUrl, UnaryOperator<String> resolver, MockState state) {
         this.rules = (rules == null ? List.<MockRule>of() : rules).stream()
                 .filter(MockRule::enabled)
-                .sorted(Comparator.comparingInt(MockRule::priority))
+                .sorted(RULE_ORDER)
                 .toList();
         this.basePath = baseUrl == null || baseUrl.isBlank() ? "" : trimSlash(path(baseUrl));
         this.resolver = resolver == null ? UnaryOperator.identity() : resolver;
@@ -153,9 +161,44 @@ public final class MockEngine {
         return wanted.length == actual.length;
     }
 
-    private static String[] segments(String path) {
+    static String[] segments(String path) {
         String trimmed = trimSlash(path.startsWith("/") ? path.substring(1) : path);
         return trimmed.isEmpty() ? new String[0] : trimmed.split("/", -1);
+    }
+
+    private static int catchAllWildcard(MockMatch match) {
+        String[] parts = segments(match.path());
+        return parts.length > 0 && parts[parts.length - 1].equals("**") ? 1 : 0;
+    }
+
+    private static int literalSegments(MockMatch match) {
+        int count = 0;
+        for (String part : segments(match.path())) {
+            if (!isWildcardSegment(part)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int wildcardSegments(MockMatch match) {
+        int count = 0;
+        for (String part : segments(match.path())) {
+            if (isWildcardSegment(part)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    static boolean isWildcardSegment(String part) {
+        return part.equals("**") || part.equals("*") || (part.startsWith("{") && part.endsWith("}"));
+    }
+
+    static int conditionCount(MockMatch match) {
+        int query = (int) match.query().stream().filter(q -> q.enabled() && !q.key().isBlank()).count();
+        int headers = (int) match.headers().stream().filter(h -> h.enabled() && !h.key().isBlank()).count();
+        return query + headers + match.body().size();
     }
 
     static String trimSlash(String path) {
@@ -187,7 +230,7 @@ public final class MockEngine {
         return text.startsWith("/") ? text : "/" + text;
     }
 
-    private static List<KeyValue> query(String url) {
+    static List<KeyValue> query(String url) {
         List<KeyValue> found = new ArrayList<>();
         String text = url == null ? "" : url;
         int hash = text.indexOf('#');

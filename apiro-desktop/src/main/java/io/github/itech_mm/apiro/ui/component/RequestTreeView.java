@@ -21,23 +21,22 @@ import io.github.itech_mm.apiro.service.project.ProjectTree;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
-import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
-import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.session.ProjectSlot;
 import io.github.itech_mm.apiro.ui.AppCommands.Command;
 import io.github.itech_mm.apiro.ui.AppCommands;
 import io.github.itech_mm.apiro.ui.AppStatus;
+import io.github.itech_mm.apiro.ui.Navigation;
 import io.github.itech_mm.apiro.ui.OpenRequests;
 import io.github.itech_mm.apiro.ui.WorkspaceViewState;
 import io.github.itech_mm.apiro.ui.Subscriptions;
+import io.github.itech_mm.apiro.ui.page.mocks.MocksDraft;
 import io.github.itech_mm.apiro.ui.settings.ImportManifestDialog;
 import io.github.itech_mm.apiro.ui.settings.FolderSettingsDialog;
 import io.github.itech_mm.apiro.ui.settings.ProjectSettingsDialog;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -129,6 +128,12 @@ public class RequestTreeView {
 
     @Use
     private RequestRunService runService;
+
+    @Use
+    private Navigation navigation;
+
+    @Use
+    private MocksDraft mocksDraft;
 
     @FxUse(scope = FxScope.PROTOTYPE)
     private FxProvider<AuthEditorView> authEditors;
@@ -601,37 +606,18 @@ public class RequestTreeView {
             return;
         }
         activateOwner(node);
-        var project = session.project();
-        if (project == null) {
+        OpenProject target = session.activeProperty().get();
+        if (target == null) {
             return;
         }
-        String envId = session.environmentIdProperty().get();
-        VariableResolver resolver = VariableResolver.forItem(project, envId, request.id());
-        String baseUrl = resolver.value("baseUrl").map(resolver::resolve).orElse("");
         ExchangeResult lastResult = runService.lastResult(request.id())
                 .map(RequestRunService.Result::outcome)
                 .filter(SendOutcome.Done.class::isInstance)
                 .map(outcome -> ((SendOutcome.Done) outcome).result())
                 .orElse(null);
         MockRule.Source source = lastResult != null ? MockRule.Source.CAPTURED : MockRule.Source.MANUAL;
-        MockRule rule = MockRules.fromRequest(request, lastResult, baseUrl, source);
-        Runnable commit = () -> {
-            session.updateProject(current -> {
-                List<MockRule> next = new ArrayList<>(current.mocks());
-                next.add(rule);
-                return current.withMocks(next);
-            });
-            status.show("Created mock rule: " + rule.name());
-        };
-        String body = rule.responses().isEmpty() ? "" : rule.responses().get(0).body();
-        Optional<String> warning = MockRules.looksLikeSecret(body);
-        if (warning.isPresent()) {
-            AlertDialog.builder().level(AlertDialog.Level.WARNING).title("Possible secret in mock body")
-                    .message(warning.get()).addOwner(owner()).addButton("Save anyway", commit)
-                    .addButton("Cancel", null).build().showAsync();
-        } else {
-            commit.run();
-        }
+        MockSaveHelper.saveFromRequest(target, request, lastResult, source, "Created mock rule: ",
+                mocksDraft, navigation, status, owner());
     }
 
     private void deleteItem(TreeItem<ProjectItem> node) {

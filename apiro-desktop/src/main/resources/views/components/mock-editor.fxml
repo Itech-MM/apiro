@@ -26,6 +26,8 @@
                 <Label text="Priority" styleClass="settings-field-label" />
                 <TextField fx:id="priorityField" prefWidth="72" promptText="0" />
             </HBox>
+            <Label fx:id="shadowWarningLabel" wrapText="true" styleClass="mock-secret-warning"
+                   visible="false" managed="false" />
             <VBox spacing="4">
                 <Label text="Rule name" styleClass="settings-field-label" />
                 <TextField fx:id="nameField" promptText="e.g. Get pet by id" />

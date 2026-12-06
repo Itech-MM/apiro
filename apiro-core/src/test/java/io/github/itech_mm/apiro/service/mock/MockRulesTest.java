@@ -4,15 +4,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.MockMatch;
 import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import java.util.List;
+import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 
 class MockRulesTest {
@@ -60,5 +65,86 @@ class MockRulesTest {
                 List.of(MockResponse.of(200, "{\n  \"ok\": false\n}")), "", false);
         assertTrue(MockRules.sameRules(List.of(crlf), List.of(lf)));
         assertFalse(MockRules.sameRules(List.of(crlf), List.of(changed)));
+    }
+
+    @Test
+    void buildsConditionalCaseRuleFromRequestAndResponse() {
+        RequestItem request = new RequestItem(null, "Login", HttpMethod.POST, "${baseUrl}/users/${id}",
+                List.of(KeyValue.of("mode", "${mode}"), new KeyValue("ignored", "1", false)),
+                List.of(), null,
+                RequestBody.of(BodyType.JSON, "{\"password\":\"${pw}\",\"nested\":{\"role\":\"admin\"}}"),
+                null);
+        ResponseData response = new ResponseData(401, "Unauthorized", 5, 4, 2, 1,
+                List.of(KeyValue.of("Content-Type", "application/json")), List.of(), "{\"error\":\"bad\"}");
+        UnaryOperator<String> resolver = text -> text
+                .replace("${baseUrl}", "http://localhost:8080/api")
+                .replace("${id}", "42")
+                .replace("${mode}", "strict")
+                .replace("${pw}", "wrong");
+        MockRule caseRule = MockRules.fromRequestCase(request, new ExchangeResult(response, null, List.of()),
+                "http://localhost:8080/api", resolver, MockRule.Source.CAPTURED);
+        assertEquals("Login (401)", caseRule.name());
+        assertEquals("/users/42", caseRule.match().path());
+        assertEquals(List.of(KeyValue.of("mode", "strict")), caseRule.match().query());
+        assertEquals(List.of(
+                new Assertion(Assertion.Source.JSON_PATH, "$.password", Assertion.Operator.EQUALS, "wrong"),
+                new Assertion(Assertion.Source.JSON_PATH, "$.nested.role", Assertion.Operator.EQUALS, "admin")),
+                caseRule.match().body());
+        assertEquals(401, caseRule.responses().get(0).status());
+    }
+
+    @Test
+    void findsExistingSameTargetPreferringUnconditionalRuleAndSupportsUpdates() {
+        MockRule conditional = MockRule.of("Bad login",
+                new MockMatch(HttpMethod.POST, "/login", List.of(), List.of(),
+                        List.of(new Assertion(Assertion.Source.JSON_PATH, "$.password", Assertion.Operator.EQUALS, "bad"))),
+                MockResponse.of(401, ""));
+        MockRule baseline = new MockRule("base", "Login", true, 0, MockRule.Source.MANIFEST, "ep1",
+                MockMatch.of(HttpMethod.POST, "/login/"), List.of(MockResponse.of(200, "{\"ok\":true}")), "h", false);
+        MockRule other = MockRule.of("Get login", MockMatch.of(HttpMethod.GET, "/login"), MockResponse.of(200, ""));
+
+        MockRule found = MockRules.findSameTarget(List.of(conditional, baseline, other),
+                MockMatch.of(HttpMethod.POST, "/login")).orElseThrow();
+        assertEquals("base", found.id());
+
+        MockRule appended = MockRules.withAppendedResponse(found, MockResponse.of(429, ""));
+        assertEquals(2, appended.responses().size());
+        assertTrue(appended.edited());
+
+        MockRule replaced = MockRules.withReplacedResponse(found, MockResponse.of(500, "{}"));
+        assertEquals(1, replaced.responses().size());
+        assertEquals(500, replaced.responses().get(0).status());
+        assertTrue(replaced.edited());
+
+        List<MockRule> updatedList = MockRules.replaceRule(List.of(conditional, baseline), replaced);
+        assertEquals(replaced, updatedList.get(1));
+    }
+
+    @Test
+    void detectsShadowedRulesWithoutFlaggingHigherSpecificityCases() {
+        MockRule baseline = new MockRule("base", "Login OK", true, 0, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.POST, "/login"), List.of(MockResponse.of(200, "{}")), "", false);
+        MockRule failureCase = new MockRule("fail", "Login 401", true, 0, MockRule.Source.CAPTURED, "",
+                new MockMatch(HttpMethod.POST, "/login", List.of(), List.of(),
+                        List.of(new Assertion(Assertion.Source.JSON_PATH, "$.password", Assertion.Operator.EQUALS, "wrong"))),
+                List.of(MockResponse.of(401, "{}")), "", false);
+        assertTrue(MockRules.shadowedBy(List.of(baseline, failureCase)).isEmpty());
+
+        MockRule higherPriorityBaseline = baseline.withPriority(-1);
+        Map<String, MockRule> blockedByPriority = MockRules.shadowedBy(List.of(higherPriorityBaseline, failureCase));
+        assertEquals("base", blockedByPriority.get("fail").id());
+
+        MockRule duplicateCatchAll = new MockRule("dup", "Login Copy", true, 0, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.POST, "/login"), List.of(MockResponse.of(500, "{}")), "", false);
+        assertEquals("base", MockRules.shadowedBy(List.of(baseline, duplicateCatchAll)).get("dup").id());
+
+        MockRule disabledBroad = baseline.withEnabled(false);
+        assertTrue(MockRules.shadowedBy(List.of(disabledBroad, duplicateCatchAll)).isEmpty());
+
+        MockRule wildcard = new MockRule("wild", "Pets catch-all", true, 0, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.GET, "/pets/**"), List.of(MockResponse.of(200, "{}")), "", false);
+        MockRule lowerFeatured = new MockRule("feat", "Featured", true, 5, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.GET, "/pets/featured"), List.of(MockResponse.of(200, "{}")), "", false);
+        assertEquals("wild", MockRules.shadowedBy(List.of(wildcard, lowerFeatured)).get("feat").id());
     }
 }

@@ -142,4 +142,51 @@ class MockEngineTest {
         MockEngine empty = new MockEngine(null, "", null, null);
         assertEquals(404, status(empty, "http://host/a?"));
     }
+
+    @Test
+    void moreSpecificRuleWinsAtEqualPriority() {
+        MockRule catchAll = new MockRule("catch", "Catch all", true, 0, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.GET, "/pets/**"), List.of(MockResponse.of(200, "{\"all\":true}")), "", false);
+        MockRule wildcard = new MockRule("wild", "Wildcard", true, 0, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.GET, "/pets/{id}"), List.of(MockResponse.of(200, "{\"wild\":true}")), "", false);
+        MockRule literal = new MockRule("lit", "Literal", true, 0, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.GET, "/pets/featured"), List.of(MockResponse.of(200, "{\"featured\":true}")), "", false);
+        MockEngine pathEngine = engine(catchAll, wildcard, literal);
+        assertEquals(200, status(pathEngine, "http://host/api/v1/pets/featured"));
+        assertEquals("Literal", ((SendOutcome.Done) pathEngine.respond(get("http://host/api/v1/pets/featured"), new CancelToken())).result().mockRuleName());
+        assertEquals("Wildcard", ((SendOutcome.Done) pathEngine.respond(get("http://host/api/v1/pets/42"), new CancelToken())).result().mockRuleName());
+
+        MockRule fallback = MockRule.of("Login OK", MockMatch.of(HttpMethod.POST, "/login"), MockResponse.of(200, "{}"));
+        MockRule badPassword = MockRule.of("Login 401",
+                new MockMatch(HttpMethod.POST, "/login", List.of(), List.of(),
+                        List.of(new Assertion(Assertion.Source.JSON_PATH, "$.password", Assertion.Operator.EQUALS, "wrong"))),
+                MockResponse.of(401, "{\"error\":\"invalid\"}"));
+        MockEngine authEngine = engine(fallback, badPassword);
+        PreparedRequest wrongPost = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/login", List.of(),
+                new RequestBody(io.github.itech_mm.apiro.model.BodyType.JSON, "{\"password\":\"wrong\"}", null, null, null, null, null),
+                null, List.of());
+        PreparedRequest rightPost = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/login", List.of(),
+                new RequestBody(io.github.itech_mm.apiro.model.BodyType.JSON, "{\"password\":\"secret\"}", null, null, null, null, null),
+                null, List.of());
+        assertEquals(401, status(authEngine.respond(wrongPost, new CancelToken())));
+        assertEquals(200, status(authEngine.respond(rightPost, new CancelToken())));
+
+        MockRule anyMethod = MockRule.of("Any", MockMatch.of(null, "/status"), MockResponse.of(503, ""));
+        MockRule exactGet = MockRule.of("Exact GET", MockMatch.of(HttpMethod.GET, "/status"), MockResponse.of(200, ""));
+        assertEquals(200, status(engine(anyMethod, exactGet), "http://host/api/v1/status"));
+    }
+
+    @Test
+    void lowerExplicitPriorityStillOverridesSpecificity() {
+        MockRule broadUrgent = new MockRule("broad", "Maintenance", true, -1, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.POST, "/login"), List.of(MockResponse.of(503, "")), "", false);
+        MockRule conditional = new MockRule("cond", "Bad pass", true, 0, MockRule.Source.MANUAL, "",
+                new MockMatch(HttpMethod.POST, "/login", List.of(), List.of(),
+                        List.of(new Assertion(Assertion.Source.JSON_PATH, "$.password", Assertion.Operator.EQUALS, "wrong"))),
+                List.of(MockResponse.of(401, "")), "", false);
+        PreparedRequest wrongPost = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/login", List.of(),
+                new RequestBody(io.github.itech_mm.apiro.model.BodyType.JSON, "{\"password\":\"wrong\"}", null, null, null, null, null),
+                null, List.of());
+        assertEquals(503, status(engine(conditional, broadUrgent).respond(wrongPost, new CancelToken())));
+    }
 }

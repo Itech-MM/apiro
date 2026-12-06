@@ -439,6 +439,16 @@
     -fx-background-radius: 4;
     -fx-padding: 1 5 1 5;
 }
+.mock-shadow-pill {
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-warning;
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-warning;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 1 5 1 5;
+}
 .mock-source-badge {
     -fx-font-size: 10px;
     -fx-font-weight: bold;

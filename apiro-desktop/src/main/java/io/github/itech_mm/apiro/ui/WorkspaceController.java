@@ -64,7 +64,6 @@ import io.github.itech_mm.apiro.service.http.RequestPreparer;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
-import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.service.mock.MockTransport;
 import io.github.itech_mm.apiro.service.prerequisite.Prerequisites;
 import io.github.itech_mm.apiro.service.project.Inheritance;
@@ -86,10 +85,12 @@ import io.github.itech_mm.apiro.ui.component.BusyOverlay;
 import io.github.itech_mm.apiro.ui.component.CollapsibleSectionView;
 import io.github.itech_mm.apiro.ui.component.KeyValueRow;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
+import io.github.itech_mm.apiro.ui.component.MockSaveHelper;
 import io.github.itech_mm.apiro.ui.component.RequestTreeView;
 import io.github.itech_mm.apiro.ui.component.ResponsePanelView;
 import io.github.itech_mm.apiro.ui.component.WelcomePane;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
+import io.github.itech_mm.apiro.ui.page.mocks.MocksDraft;
 import io.github.itech_mm.apiro.ui.scenario.ScenarioPane;
 import io.github.itech_mm.apiro.ui.scenario.ScenarioWorkspace;
 import javafx.animation.PauseTransition;
@@ -252,6 +253,12 @@ public class WorkspaceController implements Routable {
 	
 	@Use
 	private AppStatus status;
+
+	@Use
+	private MocksDraft mocksDraft;
+
+	@Use
+	private Navigation navigation;
 
 	private List<String> savedOrder = new ArrayList<>();
 	private String savedSelected = "";
@@ -561,29 +568,8 @@ public class WorkspaceController implements Routable {
 		if (active == null || result == null) {
 			return;
 		}
-		OpenProject target = active.owner;
-		Project project = target.project();
-		String envId = target.environmentIdProperty().get();
-		VariableResolver resolver = VariableResolver.forItem(project, envId, active.id);
-		String baseUrl = resolver.value("baseUrl").map(resolver::resolve).orElse("");
-		MockRule rule = MockRules.fromRequest(active.draft, result, baseUrl, MockRule.Source.CAPTURED);
-		Runnable commit = () -> {
-			target.updateProject(current -> {
-				List<MockRule> next = new ArrayList<>(current.mocks());
-				next.add(rule);
-				return current.withMocks(next);
-			});
-			status.show("Saved mock rule: " + rule.name());
-		};
-		String body = rule.responses().isEmpty() ? "" : rule.responses().get(0).body();
-		Optional<String> warning = MockRules.looksLikeSecret(body);
-		if (warning.isPresent()) {
-			AlertDialog.builder().level(AlertDialog.Level.WARNING).title("Possible secret in mock body")
-					.message(warning.get()).addOwner(owner()).addButton("Save anyway", commit)
-					.addButton("Cancel", null).build().showAsync();
-		} else {
-			commit.run();
-		}
+		MockSaveHelper.saveFromRequest(active.owner, active.draft, result, MockRule.Source.CAPTURED,
+				"Saved mock rule: ", mocksDraft, navigation, status, owner());
 	}
 
 	private void setupSections() {

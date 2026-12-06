@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.ui.component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -91,6 +92,9 @@ public class MockRuleEditorView {
     private TextField priorityField;
 
     @FXML
+    private Label shadowWarningLabel;
+
+    @FXML
     private TextField nameField;
 
     @FXML
@@ -163,6 +167,7 @@ public class MockRuleEditorView {
     private int responseIndex;
     private String filterText = "";
     private boolean loading;
+    private Map<String, MockRule> shadowedRules = Map.of();
     private Runnable onChange = () -> {
     };
 
@@ -220,7 +225,7 @@ public class MockRuleEditorView {
             if (!loading && current != null) {
                 current.enabled = selected;
                 markEdited();
-                list.refresh();
+                refreshShadows();
                 onChange.run();
             }
         });
@@ -239,7 +244,7 @@ public class MockRuleEditorView {
                     current.priority = parsed;
                 }
                 markEdited();
-                list.refresh();
+                refreshShadows();
                 onChange.run();
             }
         });
@@ -247,7 +252,7 @@ public class MockRuleEditorView {
             if (!loading && current != null && choice != null) {
                 current.method = choice.method();
                 markEdited();
-                list.refresh();
+                refreshShadows();
                 onChange.run();
             }
         });
@@ -255,20 +260,27 @@ public class MockRuleEditorView {
             if (!loading && current != null) {
                 current.path = text == null ? "" : text;
                 markEdited();
-                list.refresh();
+                refreshShadows();
                 onChange.run();
             }
         });
 
-        ListChangeListener<KeyValueRow> tableListener = change -> {
+        ListChangeListener<KeyValueRow> matchTableListener = change -> {
+            if (!loading && current != null) {
+                markEdited();
+                refreshShadows();
+                onChange.run();
+            }
+        };
+        ListChangeListener<KeyValueRow> responseTableListener = change -> {
             if (!loading && current != null) {
                 markEdited();
                 onChange.run();
             }
         };
-        matchQueryTable.getRows().addListener(tableListener);
-        matchHeadersTable.getRows().addListener(tableListener);
-        responseHeadersTable.getRows().addListener(tableListener);
+        matchQueryTable.getRows().addListener(matchTableListener);
+        matchHeadersTable.getRows().addListener(matchTableListener);
+        responseHeadersTable.getRows().addListener(responseTableListener);
 
         statusField.textProperty().addListener((obs, old, text) -> onResponseEdited());
         delayField.textProperty().addListener((obs, old, text) -> onResponseEdited());
@@ -453,6 +465,7 @@ public class MockRuleEditorView {
         addBodyConditionRow(new Assertion(Assertion.Source.JSON_PATH, "$.id", Assertion.Operator.EQUALS, ""));
         storeBodyConditions();
         markEdited();
+        refreshShadows();
         onChange.run();
     }
 
@@ -533,6 +546,7 @@ public class MockRuleEditorView {
                 select(match);
             }
         }
+        refreshShadows();
         updateOrderButtons();
     }
 
@@ -584,6 +598,7 @@ public class MockRuleEditorView {
             loading = false;
         }
         selectedId.set(next == null ? "" : next.id);
+        refreshShadows();
         updateOrderButtons();
     }
 
@@ -752,6 +767,38 @@ public class MockRuleEditorView {
         secretWarningLabel.setManaged(warning.isPresent());
     }
 
+    private void refreshShadows() {
+        if (current != null && !loading) {
+            current.query = matchQueryTable.getItems();
+            current.headers = matchHeadersTable.getItems();
+            storeBodyConditions();
+        }
+        shadowedRules = MockRules.shadowedBy(allEntries.stream().map(Entry::toRule).toList());
+        updateShadowWarning();
+        list.refresh();
+    }
+
+    private void updateShadowWarning() {
+        if (current == null) {
+            shadowWarningLabel.setText("");
+            shadowWarningLabel.setVisible(false);
+            shadowWarningLabel.setManaged(false);
+            return;
+        }
+        MockRule blocker = shadowedRules.get(current.id);
+        if (blocker == null) {
+            shadowWarningLabel.setText("");
+            shadowWarningLabel.setVisible(false);
+            shadowWarningLabel.setManaged(false);
+            return;
+        }
+        String blockerName = blocker.name().isBlank() ? blocker.match().path() : blocker.name();
+        shadowWarningLabel.setText("Shadowed by \"" + blockerName
+                + "\": add Query/Header/Body conditions or set a lower priority number so this rule can match.");
+        shadowWarningLabel.setVisible(true);
+        shadowWarningLabel.setManaged(true);
+    }
+
     private MethodChoice methodChoice(HttpMethod method) {
         return methodCombo.getItems().stream()
                 .filter(choice -> choice.method() == method)
@@ -900,6 +947,7 @@ public class MockRuleEditorView {
             if (!loading && current != null) {
                 storeBodyConditions();
                 markEdited();
+                refreshShadows();
                 onChange.run();
             }
         }
@@ -916,10 +964,11 @@ public class MockRuleEditorView {
         }
     }
 
-    private static final class RuleCell extends ListCell<Entry> {
+    private final class RuleCell extends ListCell<Entry> {
 
         private final Label methodLabel = new Label();
         private final Label nameLabel = new Label();
+        private final Label shadowLabel = new Label("SHADOWED");
         private final Label statusLabel = new Label();
         private final Label metaLabel = new Label();
         private final VBox card;
@@ -930,9 +979,13 @@ public class MockRuleEditorView {
             nameLabel.getStyleClass().add("mock-rule-name");
             nameLabel.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(nameLabel, Priority.ALWAYS);
+            shadowLabel.getStyleClass().add("mock-shadow-pill");
+            shadowLabel.setMinWidth(Region.USE_PREF_SIZE);
+            shadowLabel.setVisible(false);
+            shadowLabel.setManaged(false);
             statusLabel.getStyleClass().add("mock-status-pill");
             statusLabel.setMinWidth(Region.USE_PREF_SIZE);
-            HBox top = new HBox(6, methodLabel, nameLabel, statusLabel);
+            HBox top = new HBox(6, methodLabel, nameLabel, shadowLabel, statusLabel);
             top.setAlignment(Pos.CENTER_LEFT);
             metaLabel.getStyleClass().add("mock-rule-meta");
             metaLabel.setMaxWidth(Double.MAX_VALUE);
@@ -960,6 +1013,9 @@ public class MockRuleEditorView {
             }
             String title = item.name.isBlank() ? (item.path.isBlank() ? "(unnamed rule)" : item.path) : item.name;
             nameLabel.setText(title);
+            boolean shadowed = shadowedRules.containsKey(item.id);
+            shadowLabel.setVisible(shadowed);
+            shadowLabel.setManaged(shadowed);
             statusLabel.setText(item.enabled ? responseSummary(item.responses) : "OFF");
             String pathText = item.path.isBlank() ? "/" : item.path;
             metaLabel.setText(pathText + "  •  #" + item.priority + "  •  " + item.source.name().toLowerCase(Locale.ROOT));
