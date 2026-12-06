@@ -60,6 +60,8 @@
                     <StackPane fx:id="matchQueryHost" />
                     <Label text="Header conditions (optional)" styleClass="settings-field-label" />
                     <StackPane fx:id="matchHeadersHost" />
+                    <Label text="Headers that must be absent (optional)" styleClass="settings-field-label" />
+                    <TextField fx:id="absentHeadersField" promptText="Authorization, X-Api-Key" styleClass="kv-field" />
                     <HBox spacing="8" alignment="CENTER_LEFT">
                         <Label text="Body conditions (optional)" styleClass="settings-field-label" />
                         <Region HBox.hgrow="ALWAYS" />

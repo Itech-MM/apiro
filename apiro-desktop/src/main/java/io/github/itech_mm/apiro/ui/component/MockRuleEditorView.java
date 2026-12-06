@@ -149,6 +149,9 @@ public class MockRuleEditorView {
     private StackPane matchHeadersHost;
 
     @FXML
+    private TextField absentHeadersField;
+
+    @FXML
     private VBox matchBodyBox;
 
     @FXML
@@ -333,6 +336,14 @@ public class MockRuleEditorView {
         matchQueryTable.getRows().addListener(matchTableListener);
         matchHeadersTable.getRows().addListener(matchTableListener);
         responseHeadersTable.getRows().addListener(responseTableListener);
+        absentHeadersField.textProperty().addListener((obs, old, text) -> {
+            if (!loading && current != null) {
+                current.absentHeaders = parseHeaderNames(text);
+                markEdited();
+                refreshShadows();
+                onChange.run();
+            }
+        });
 
         statusField.textProperty().addListener((obs, old, text) -> onResponseEdited());
         delayField.textProperty().addListener((obs, old, text) -> onResponseEdited());
@@ -686,6 +697,7 @@ public class MockRuleEditorView {
         if (current != null && !loading) {
             current.query = matchQueryTable.getItems();
             current.headers = matchHeadersTable.getItems();
+            current.absentHeaders = parseHeaderNames(absentHeadersField.getText());
             storeBodyConditions();
         }
         shadowedRules = MockRules.shadowedBy(allEntries.stream().map(Entry::toRule).toList());
@@ -916,6 +928,7 @@ public class MockRuleEditorView {
                 pathField.setText("");
                 matchQueryTable.setItems(List.of());
                 matchHeadersTable.setItems(List.of());
+                absentHeadersField.setText("");
                 setBodyConditions(List.of());
                 loadCurrentResponse();
             } else {
@@ -927,6 +940,7 @@ public class MockRuleEditorView {
                 pathField.setText(next.path);
                 matchQueryTable.setItems(next.query);
                 matchHeadersTable.setItems(next.headers);
+                absentHeadersField.setText(String.join(", ", next.absentHeaders));
                 setBodyConditions(next.bodyConditions);
                 loadCurrentResponse();
                 scroll.setVvalue(0);
@@ -1018,6 +1032,7 @@ public class MockRuleEditorView {
         current.path = pathField.getText() == null ? "" : pathField.getText();
         current.query = matchQueryTable.getItems();
         current.headers = matchHeadersTable.getItems();
+        current.absentHeaders = parseHeaderNames(absentHeadersField.getText());
         storeBodyConditions();
         storeResponse();
     }
@@ -1064,6 +1079,19 @@ public class MockRuleEditorView {
         BodyConditionRow row = new BodyConditionRow(assertion);
         bodyConditionRows.add(row);
         matchBodyBox.getChildren().add(row.box);
+    }
+
+    private static List<String> parseHeaderNames(String text) {
+        List<String> names = new ArrayList<>();
+        if (text != null) {
+            for (String part : text.split(",")) {
+                String name = part.trim();
+                if (!name.isEmpty()) {
+                    names.add(name);
+                }
+            }
+        }
+        return names;
     }
 
     private void markEdited() {
@@ -1124,6 +1152,7 @@ public class MockRuleEditorView {
         if (current != null && !loading) {
             current.query = matchQueryTable.getItems();
             current.headers = matchHeadersTable.getItems();
+            current.absentHeaders = parseHeaderNames(absentHeadersField.getText());
             storeBodyConditions();
         }
         shadowedRules = MockRules.shadowedBy(allEntries.stream().map(Entry::toRule).toList());
@@ -1459,12 +1488,14 @@ public class MockRuleEditorView {
         private String path;
         private List<KeyValue> query;
         private List<KeyValue> headers;
+        private List<String> absentHeaders;
         private List<Assertion> bodyConditions;
         private List<MockResponse> responses;
 
         private Entry(String id, String name, boolean enabled, int priority, MockRule.Source source,
                       String endpointId, String generatedHash, boolean edited, HttpMethod method, String path,
-                      List<KeyValue> query, List<KeyValue> headers, List<Assertion> bodyConditions,
+                      List<KeyValue> query, List<KeyValue> headers, List<String> absentHeaders,
+                      List<Assertion> bodyConditions,
                       List<MockResponse> responses) {
             this.id = id;
             this.originalName = name;
@@ -1479,6 +1510,7 @@ public class MockRuleEditorView {
             this.path = path;
             this.query = new ArrayList<>(query);
             this.headers = new ArrayList<>(headers);
+            this.absentHeaders = new ArrayList<>(absentHeaders);
             this.bodyConditions = new ArrayList<>(bodyConditions);
             this.responses = new ArrayList<>(responses);
         }
@@ -1487,13 +1519,13 @@ public class MockRuleEditorView {
             MockMatch match = rule.match();
             return new Entry(rule.id(), rule.name(), rule.enabled(), rule.priority(), rule.source(),
                     rule.endpointId(), rule.generatedHash(), rule.edited(), match.method(), match.path(),
-                    match.query(), match.headers(), match.body(), rule.responses());
+                    match.query(), match.headers(), match.absentHeaders(), match.body(), rule.responses());
         }
 
         private MockRule toRule() {
             String rawName = Objects.requireNonNullElse(name, "");
             String savedName = rawName.equals(originalName) ? rawName : rawName.trim();
-            MockMatch match = new MockMatch(method, path, query, headers, bodyConditions);
+            MockMatch match = new MockMatch(method, path, query, headers, bodyConditions, absentHeaders);
             return new MockRule(id, savedName, enabled, priority, source, endpointId, match,
                     responses, generatedHash, edited);
         }

@@ -425,11 +425,16 @@ public final class MockRules {
 		}
 		return Objects.equals(enabledConditions(earlier.query()), enabledConditions(later.query()))
 				&& Objects.equals(enabledConditions(earlier.headers()), enabledConditions(later.headers()))
+				&& Objects.equals(lowerNames(earlier.absentHeaders()), lowerNames(later.absentHeaders()))
 				&& Objects.equals(earlier.body(), later.body());
 	}
 
 	private static List<KeyValue> enabledConditions(List<KeyValue> items) {
 		return items.stream().filter(kv -> kv.enabled() && !kv.key().isBlank()).toList();
+	}
+
+	private static List<String> lowerNames(List<String> names) {
+		return names.stream().map(name -> name.toLowerCase(Locale.ROOT)).sorted().toList();
 	}
 
 	private static boolean pathSubsumes(String general, String specific) {

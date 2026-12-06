@@ -115,6 +115,7 @@ public final class MockEngine {
         return pathMatches(match.path(), relativePath(request.url()))
                 && present(match.query(), query(request.url()), false)
                 && present(match.headers(), request.headers(), true)
+                && absent(match.absentHeaders(), request.headers())
                 && bodyMatches(match, request);
     }
 
@@ -126,6 +127,11 @@ public final class MockEngine {
                                 : entry.key().equals(condition.key()))
                                 && (condition.value().isEmpty()
                                 || entry.value().equals(resolver.apply(condition.value())))));
+    }
+
+    private boolean absent(List<String> names, List<KeyValue> actual) {
+        return names.stream().noneMatch(name -> actual.stream().anyMatch(entry ->
+                entry.key().equalsIgnoreCase(name) && !entry.value().isBlank()));
     }
 
     private boolean bodyMatches(MockMatch match, PreparedRequest request) {
@@ -279,7 +285,7 @@ public final class MockEngine {
         }
         int query = (int) match.query().stream().filter(q -> q.enabled() && !q.key().isBlank()).count();
         int headers = (int) match.headers().stream().filter(h -> h.enabled() && !h.key().isBlank()).count();
-        return query + headers + match.body().size();
+        return query + headers + match.absentHeaders().size() + match.body().size();
     }
 
     static String trimSlash(String path) {
