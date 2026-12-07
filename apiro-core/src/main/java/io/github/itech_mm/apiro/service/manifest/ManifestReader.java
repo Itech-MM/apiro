@@ -1,14 +1,25 @@
 package io.github.itech_mm.apiro.service.manifest;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import io.github.itech_mm.apiro.spec.Manifest;
 import io.github.itech_mm.apiro.spec.ManifestValidator;
+import io.github.itech_mm.apiro.spec.Schema;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public final class ManifestReader {
 
@@ -19,6 +30,14 @@ public final class ManifestReader {
     }
 
     public static Manifest read(String json) {
+        return readDocument(json).manifest();
+    }
+
+    public static Manifest read(Path file) throws IOException {
+        return readDocument(file).manifest();
+    }
+
+    public static ManifestDocument readDocument(String json) {
         if (json == null || json.isBlank()) {
             throw new ManifestException("The manifest is empty");
         }
@@ -31,20 +50,166 @@ public final class ManifestReader {
         if (manifest == null) {
             throw new ManifestException("The manifest is empty");
         }
-        List<String> problems;
+        List<String> problems = new ArrayList<>();
         try {
-            problems = ManifestValidator.validate(manifest);
+            problems.addAll(ManifestValidator.validate(manifest));
         } catch (RuntimeException error) {
+            throw new ManifestException("The manifest is malformed: " + error.getMessage(), error);
+        }
+        ManifestExtras extras;
+        try {
+            extras = parseExtras(json, manifest, problems);
+        } catch (JsonParseException | RuntimeException error) {
             throw new ManifestException("The manifest is malformed: " + error.getMessage(), error);
         }
         if (!problems.isEmpty()) {
             throw new ManifestException(describe(problems));
         }
-        return manifest;
+        return new ManifestDocument(manifest, extras);
     }
 
-    public static Manifest read(Path file) throws IOException {
-        return read(Files.readString(file, StandardCharsets.UTF_8));
+    public static ManifestDocument readDocument(Path file) throws IOException {
+        return readDocument(Files.readString(file, StandardCharsets.UTF_8));
+    }
+
+    private static ManifestExtras parseExtras(String json, Manifest manifest, List<String> problems) {
+        JsonElement parsed = JsonParser.parseString(json);
+        if (!parsed.isJsonObject()) {
+            return ManifestExtras.EMPTY;
+        }
+        JsonObject root = parsed.getAsJsonObject();
+        Map<String, Schema> schemas = manifest.getSchemas() == null ? Map.of() : manifest.getSchemas();
+
+        List<List<DeclaredResponse>> endpointResponses = new ArrayList<>();
+        JsonElement endpointsEl = root.get("endpoints");
+        if (endpointsEl != null && endpointsEl.isJsonArray()) {
+            JsonArray endpoints = endpointsEl.getAsJsonArray();
+            for (int i = 0; i < endpoints.size(); i++) {
+                JsonElement epEl = endpoints.get(i);
+                if (!epEl.isJsonObject()) {
+                    endpointResponses.add(List.of());
+                    continue;
+                }
+                JsonElement respEl = epEl.getAsJsonObject().get("responses");
+                if (respEl == null || respEl.isJsonNull()) {
+                    endpointResponses.add(List.of());
+                    continue;
+                }
+                if (!respEl.isJsonArray()) {
+                    problems.add("endpoints[" + i + "].responses must be an array");
+                    endpointResponses.add(List.of());
+                    continue;
+                }
+                List<DeclaredResponse> list = new ArrayList<>();
+                JsonArray arr = respEl.getAsJsonArray();
+                for (int j = 0; j < arr.size(); j++) {
+                    JsonElement item = arr.get(j);
+                    if (!item.isJsonObject()) {
+                        problems.add("endpoints[" + i + "].responses[" + j + "] must be an object");
+                        continue;
+                    }
+                    JsonObject obj = item.getAsJsonObject();
+                    String where = "endpoints[" + i + "].responses[" + j + "]";
+                    Integer status = optionalStatus(obj.get("status"), where, problems);
+                    String contentType = optionalString(obj.get("contentType"));
+                    Schema schema = parseSchema(obj.get("schema"), where + ".schema", schemas, problems);
+                    list.add(new DeclaredResponse(status, contentType, schema));
+                }
+                endpointResponses.add(list);
+            }
+        }
+
+        List<DeclaredError> errors = new ArrayList<>();
+        JsonElement errorsEl = root.get("errors");
+        if (errorsEl != null && !errorsEl.isJsonNull()) {
+            if (!errorsEl.isJsonArray()) {
+                problems.add("errors must be an array");
+            } else {
+                JsonArray arr = errorsEl.getAsJsonArray();
+                for (int i = 0; i < arr.size(); i++) {
+                    JsonElement item = arr.get(i);
+                    if (!item.isJsonObject()) {
+                        problems.add("errors[" + i + "] must be an object");
+                        continue;
+                    }
+                    JsonObject obj = item.getAsJsonObject();
+                    String where = "errors[" + i + "]";
+                    Integer status = optionalStatus(obj.get("status"), where, problems);
+                    String contentType = optionalString(obj.get("contentType"));
+                    Schema schema = parseSchema(obj.get("schema"), where + ".schema", schemas, problems);
+                    String exception = optionalString(obj.get("exception"));
+                    String handler = optionalString(obj.get("handler"));
+                    errors.add(new DeclaredError(status, contentType, schema, exception, handler));
+                }
+            }
+        }
+        return new ManifestExtras(endpointResponses, errors);
+    }
+
+    private static Integer optionalStatus(JsonElement el, String where, List<String> problems) {
+        if (el == null || el.isJsonNull()) {
+            return null;
+        }
+        if (!el.isJsonPrimitive()) {
+            problems.add(where + ".status must be an integer between 100 and 599");
+            return null;
+        }
+        JsonPrimitive primitive = el.getAsJsonPrimitive();
+        if (!primitive.isNumber()) {
+            problems.add(where + ".status must be an integer between 100 and 599");
+            return null;
+        }
+        int value;
+        try {
+            double raw = primitive.getAsDouble();
+            value = primitive.getAsInt();
+            if (raw != value) {
+                problems.add(where + ".status must be an integer between 100 and 599");
+                return null;
+            }
+        } catch (NumberFormatException error) {
+            problems.add(where + ".status must be an integer between 100 and 599");
+            return null;
+        }
+        if (value < 100 || value > 599) {
+            problems.add(where + ".status must be between 100 and 599 (got " + value + ")");
+            return null;
+        }
+        return value;
+    }
+
+    private static String optionalString(JsonElement el) {
+        return el != null && el.isJsonPrimitive() ? el.getAsString() : "";
+    }
+
+    private static Schema parseSchema(JsonElement el, String where, Map<String, Schema> schemas,
+                                      List<String> problems) {
+        if (el == null || el.isJsonNull()) {
+            return null;
+        }
+        Schema schema = GSON.fromJson(el, Schema.class);
+        if (schema != null) {
+            validateSchemaRefs(schema, where, schemas, problems,
+                    Collections.newSetFromMap(new IdentityHashMap<>()));
+        }
+        return schema;
+    }
+
+    private static void validateSchemaRefs(Schema schema, String where, Map<String, Schema> schemas,
+                                           List<String> problems, Set<Schema> visited) {
+        if (schema == null || !visited.add(schema)) {
+            return;
+        }
+        if (schema.getRef() != null && !schemas.containsKey(schema.getRef())) {
+            problems.add(where + " references unknown schema '" + schema.getRef() + "'");
+        }
+        if (schema.getItems() != null) {
+            validateSchemaRefs(schema.getItems(), where + ".items", schemas, problems, visited);
+        }
+        if (schema.getProperties() != null) {
+            schema.getProperties().forEach((name, prop) ->
+                    validateSchemaRefs(prop, where + "." + name, schemas, problems, visited));
+        }
     }
 
     private static String describe(List<String> problems) {

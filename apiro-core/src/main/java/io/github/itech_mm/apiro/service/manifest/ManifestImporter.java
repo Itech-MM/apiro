@@ -8,6 +8,8 @@ import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.ImportedSnapshot;
 import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.MockProfile;
+import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.PartKind;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
@@ -46,24 +48,52 @@ public final class ManifestImporter {
     private static final Pattern VARIABLE_NAME = Pattern.compile("[A-Za-z0-9_.\\-]+");
     private static final String DEFAULT_GROUP = "Endpoints";
 
-    public record Result(List<Folder> folders, List<String> warnings, int requestCount, Set<String> anyMethodIds) {
+    public record Result(List<Folder> folders, List<String> warnings, int requestCount, Set<String> anyMethodIds,
+                         List<MockRule> mocks) {
+
+        public Result(List<Folder> folders, List<String> warnings, int requestCount, Set<String> anyMethodIds) {
+            this(folders, warnings, requestCount, anyMethodIds, List.of());
+        }
 
         public Result {
             folders = List.copyOf(folders);
             warnings = List.copyOf(warnings);
             anyMethodIds = Set.copyOf(anyMethodIds);
+            mocks = mocks == null ? List.of() : List.copyOf(mocks);
         }
+    }
+
+    record DetailedResult(Result result, Map<String, List<MockRule>> mocksByRequestId) {
+    }
+
+    private record IndexedEndpoint(int index, Endpoint endpoint) {
     }
 
     private ManifestImporter() {
     }
 
     public static Result importManifest(Manifest manifest) {
+        return importManifest(new ManifestDocument(manifest, ManifestExtras.EMPTY), MockProfile.defaults());
+    }
+
+    public static Result importManifest(ManifestDocument document) {
+        return importManifest(document, MockProfile.defaults());
+    }
+
+    public static Result importManifest(ManifestDocument document, MockProfile profile) {
+        return importDetailed(document, profile).result();
+    }
+
+    static DetailedResult importDetailed(ManifestDocument document, MockProfile profile) {
+        Manifest manifest = document.manifest();
+        ManifestExtras extras = document.extras();
         List<String> warnings = new ArrayList<>();
-        Map<String, List<Endpoint>> groups = new LinkedHashMap<>();
+        Map<String, List<IndexedEndpoint>> groups = new LinkedHashMap<>();
         String fallbackGroup = fallbackGroup(manifest.getApplication());
         Set<String> anyMethodIds = new HashSet<>();
-        for (Endpoint endpoint : manifest.getEndpoints()) {
+        List<Endpoint> endpoints = manifest.getEndpoints();
+        for (int i = 0; i < endpoints.size(); i++) {
+            Endpoint endpoint = endpoints.get(i);
             String problem = unusable(endpoint);
             if (problem != null) {
                 warnings.add("Skipped " + label(endpoint) + ": " + problem);
@@ -76,17 +106,37 @@ public final class ManifestImporter {
                 }
             }
             String group = isBlank(endpoint.getGroup()) ? fallbackGroup : endpoint.getGroup();
-            groups.computeIfAbsent(group, key -> new ArrayList<>()).add(endpoint);
+            groups.computeIfAbsent(group, key -> new ArrayList<>()).add(new IndexedEndpoint(i, endpoint));
         }
         String prefix = prefix(manifest.getApplication());
         List<Folder> folders = new ArrayList<>();
+        List<MockRule> mocks = new ArrayList<>();
+        Map<String, List<MockRule>> mocksByRequestId = new LinkedHashMap<>();
         int count = 0;
-        for (Map.Entry<String, List<Endpoint>> group : groups.entrySet()) {
-            Folder folder = folder(group.getKey(), group.getValue(), prefix, manifest.getSchemas(), warnings);
+        boolean anyGeneratedMocks = false;
+        for (Map.Entry<String, List<IndexedEndpoint>> group : groups.entrySet()) {
+            List<MockRule> folderMocks = new ArrayList<>();
+            Folder folder = folder(group.getKey(), group.getValue(), prefix, manifest.getSchemas(), extras, profile,
+                    warnings, folderMocks, mocksByRequestId);
             folders.add(folder);
+            mocks.addAll(folderMocks);
+            if (!folderMocks.isEmpty()) {
+                anyGeneratedMocks = true;
+            }
             count += group.getValue().size();
         }
-        return new Result(folders, warnings, count, anyMethodIds);
+        if (anyGeneratedMocks) {
+            for (int i = 0; i < extras.errors().size(); i++) {
+                DeclaredError err = extras.errors().get(i);
+                if (err.status() == null) {
+                    String errLabel = err.exception().isBlank() ? "error-" + (i + 1) : err.exception();
+                    warnings.add("Global error handler " + errLabel
+                            + " has unknown status; generated cases default to 500 (set it in Mocks)");
+                }
+            }
+        }
+        return new DetailedResult(new Result(folders, warnings, count, anyMethodIds, mocks),
+                Map.copyOf(mocksByRequestId));
     }
 
     public static boolean hasBaseUrl(Project project) {
@@ -109,26 +159,43 @@ public final class ManifestImporter {
         for (Folder folder : result.folders()) {
             updated = ProjectTree.withAdded(updated, "", folder);
         }
+        if (!result.mocks().isEmpty()) {
+            List<MockRule> nextMocks = new ArrayList<>(updated.mocks());
+            nextMocks.addAll(result.mocks());
+            updated = updated.withMocks(nextMocks);
+        }
         return updated;
     }
 
-    private static Folder folder(String name, List<Endpoint> endpoints, String prefix, Map<String, Schema> schemas,
-            List<String> warnings) {
+    private static Folder folder(String name, List<IndexedEndpoint> endpoints, String prefix,
+                                 Map<String, Schema> schemas, ManifestExtras extras, MockProfile profile,
+                                 List<String> warnings, List<MockRule> mocks,
+                                 Map<String, List<MockRule>> mocksByRequestId) {
         Map<String, Variable> variables = new LinkedHashMap<>();
         Set<String> usedNames = new HashSet<>();
-        AuthType folderAuth = folderAuth(name, endpoints, warnings);
+        List<Endpoint> rawEndpoints = endpoints.stream().map(IndexedEndpoint::endpoint).toList();
+        AuthType folderAuth = folderAuth(name, rawEndpoints, warnings);
         List<ProjectItem> items = new ArrayList<>();
         int skippedCookies = 0;
-        for (Endpoint endpoint : endpoints) {
+        for (IndexedEndpoint indexed : endpoints) {
+            Endpoint endpoint = indexed.endpoint();
             skippedCookies += (int) endpoint.getParameters().stream()
                     .filter(p -> ParameterLocation.COOKIE.equals(p.getIn())).count();
             String url = "${" + BASE_URL_VARIABLE + "}" + prefix + url(endpoint.getPath(), variables, warnings, endpoint);
-            items.add(new RequestItem(null, uniqueName(endpoint, usedNames),
+            RequestItem request = new RequestItem(null, uniqueName(endpoint, usedNames),
                     method(endpoint),
                     url, pairs(endpoint, ParameterLocation.QUERY), pairs(endpoint, ParameterLocation.HEADER),
                     requestAuth(endpoint, folderAuth), body(endpoint, schemas), null,
                     isBlank(endpoint.getId()) ? null : endpoint.getId(),
-                    isBlank(endpoint.getId()) ? null : snapshot(endpoint, url, schemas)));
+                    isBlank(endpoint.getId()) ? null : snapshot(endpoint, url, schemas));
+            items.add(request);
+            List<DeclaredResponse> responses = extras.responsesAt(indexed.index());
+            List<MockRule> generated = ManifestMockGenerator.generateForEndpoint(endpoint, responses, extras.errors(),
+                    prefix, schemas, profile, warnings);
+            if (!generated.isEmpty()) {
+                mocks.addAll(generated);
+                mocksByRequestId.put(request.id(), generated);
+            }
         }
         if (skippedCookies > 0) {
             warnings.add(name + ": " + skippedCookies + " cookie parameter(s) were not imported");

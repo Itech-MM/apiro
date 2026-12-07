@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.service.manifest;
 
 import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.Variable;
 import java.util.LinkedHashSet;
@@ -32,10 +33,16 @@ public record ManifestDiff(List<Updated> updated, List<Added> added, List<Remove
     }
 
     public record Added(String endpointId, String folderName, RequestItem request, List<Variable> variables,
-                        AuthConfig folderAuth) {
+                        AuthConfig folderAuth, List<MockRule> mocks) {
+
+        public Added(String endpointId, String folderName, RequestItem request, List<Variable> variables,
+                     AuthConfig folderAuth) {
+            this(endpointId, folderName, request, variables, folderAuth, List.of());
+        }
 
         public Added {
             variables = List.copyOf(variables);
+            mocks = mocks == null ? List.of() : List.copyOf(mocks);
         }
 
         public String key() {

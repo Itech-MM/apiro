@@ -6,9 +6,9 @@ import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.manifest.ManifestDiff;
+import io.github.itech_mm.apiro.service.manifest.ManifestDocument;
 import io.github.itech_mm.apiro.service.manifest.ManifestImporter;
 import io.github.itech_mm.apiro.service.manifest.ManifestReimport;
-import io.github.itech_mm.apiro.spec.Manifest;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -85,8 +85,8 @@ public final class UpdateCommand implements Command {
         }
         ProjectStore.Opened opened = ProjectFiles.openFile(entry.file());
         ManifestSource source = ManifestSource.of(from == null ? entry.source() : from);
-        Manifest manifest = source.load(arguments.value(TOKEN));
-        ManifestDiff diff = ManifestReimport.diff(opened.project(), manifest);
+        ManifestDocument document = source.loadDocument(arguments.value(TOKEN));
+        ManifestDiff diff = ManifestReimport.diff(opened.project(), document);
 
         Set<String> accepted = new LinkedHashSet<>(diff.applicableKeys());
         List<ManifestDiff.Updated> changed = new ArrayList<>();

@@ -2,6 +2,7 @@ package io.github.itech_mm.apiro.ui.settings;
 
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.service.manifest.ManifestDiff;
+import io.github.itech_mm.apiro.service.manifest.ManifestDocument;
 import io.github.itech_mm.apiro.service.manifest.ManifestException;
 import io.github.itech_mm.apiro.service.manifest.ManifestFetcher;
 import io.github.itech_mm.apiro.service.manifest.ManifestImporter;
@@ -219,8 +220,10 @@ public final class ManifestSourcePage {
         Task<Loaded> task = new Task<>() {
             @Override
             protected Loaded call() throws Exception {
-                Manifest manifest = app ? ManifestFetcher.fetch(address, token) : ManifestReader.read(Path.of(file));
-                return new Loaded(manifest, ManifestReimport.diff(snapshot, manifest, scope));
+                ManifestDocument document = app
+                        ? ManifestFetcher.fetchDocument(address, token)
+                        : ManifestReader.readDocument(Path.of(file));
+                return new Loaded(document.manifest(), ManifestReimport.diff(snapshot, document, scope));
             }
         };
         busy(true);

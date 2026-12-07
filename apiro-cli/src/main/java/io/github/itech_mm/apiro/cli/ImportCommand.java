@@ -5,9 +5,9 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.LocalState;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.manifest.ManifestDiff;
+import io.github.itech_mm.apiro.service.manifest.ManifestDocument;
 import io.github.itech_mm.apiro.service.manifest.ManifestImporter;
 import io.github.itech_mm.apiro.service.manifest.ManifestReimport;
-import io.github.itech_mm.apiro.spec.Manifest;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -80,9 +80,9 @@ public final class ImportCommand implements Command {
                     + name + " \"" + target + "\"', or delete it and import again.");
         }
         ManifestSource source = ManifestSource.of(from);
-        Manifest manifest = source.load(arguments.value(TOKEN));
+        ManifestDocument document = source.loadDocument(arguments.value(TOKEN));
         Project empty = Project.create(name);
-        ManifestDiff diff = ManifestReimport.diff(empty, manifest);
+        ManifestDiff diff = ManifestReimport.diff(empty, document);
         String baseUrl = arguments.value(BASE_URL);
         AuthVariables.Result linked = AuthVariables.fill(ManifestImporter.withBaseUrl(
                 ManifestReimport.applyAll(empty, diff),
@@ -96,6 +96,9 @@ public final class ImportCommand implements Command {
                 + project.items().size() + ")");
         out.println("  File:     " + target);
         out.println("  Source:   " + source.location());
+        if (!project.mocks().isEmpty()) {
+            out.println("  Mocks:    " + project.mocks().size() + " rules");
+        }
         ImportReport.baseUrl(project).ifPresent(value -> out.println("  Base URL: " + value));
         ImportReport.warnIfNoBaseUrl(project, name, err);
         out.println("Run 'apiro list " + name + "' to see the requests and their ids.");

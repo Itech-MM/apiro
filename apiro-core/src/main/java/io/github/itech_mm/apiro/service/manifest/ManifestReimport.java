@@ -6,6 +6,8 @@ import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.ImportedSnapshot;
 import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.MockProfile;
+import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestBody;
@@ -60,7 +62,11 @@ public final class ManifestReimport {
 
     /** Compares the whole project: every linked request is a candidate for matching and for "removed". */
     public static ManifestDiff diff(Project project, Manifest manifest) {
-        return diff(project, manifest, null);
+        return diff(project, new ManifestDocument(manifest, ManifestExtras.EMPTY), null);
+    }
+
+    public static ManifestDiff diff(Project project, ManifestDocument document) {
+        return diff(project, document, null);
     }
 
     /**
@@ -70,7 +76,12 @@ public final class ManifestReimport {
      * means the whole project.
      */
     public static ManifestDiff diff(Project project, Manifest manifest, Set<String> scope) {
-        ManifestImporter.Result imported = ManifestImporter.importManifest(manifest);
+        return diff(project, new ManifestDocument(manifest, ManifestExtras.EMPTY), scope);
+    }
+
+    public static ManifestDiff diff(Project project, ManifestDocument document, Set<String> scope) {
+        ManifestImporter.DetailedResult detailed = ManifestImporter.importDetailed(document, MockProfile.defaults());
+        ManifestImporter.Result imported = detailed.result();
         List<String> warnings = new ArrayList<>(imported.warnings());
         List<Fresh> fresh = new ArrayList<>();
         for (Folder folder : imported.folders()) {
@@ -105,8 +116,10 @@ public final class ManifestReimport {
         for (int i = 0; i < fresh.size(); i++) {
             if (!pairs.containsValue(i)) {
                 Fresh entry = fresh.get(i);
+                List<MockRule> endpointMocks = detailed.mocksByRequestId()
+                        .getOrDefault(entry.request().id(), List.of());
                 added.add(new Added(entry.request().manifestEndpointId(), entry.folder().name(), entry.request(),
-                        placeholders(entry), entry.folder().auth()));
+                        placeholders(entry), entry.folder().auth(), endpointMocks));
             }
         }
         List<Removed> removed = new ArrayList<>();
@@ -129,6 +142,7 @@ public final class ManifestReimport {
                         entry.variables());
             }
         }
+        List<MockRule> addedMocks = new ArrayList<>();
         for (Added entry : diff.added()) {
             if (!accepted.contains(entry.key())) {
                 continue;
@@ -142,6 +156,12 @@ public final class ManifestReimport {
                 result = ProjectTree.withAdded(result, target.get(), entry.request());
                 result = withVariables(result, target.get(), entry.variables());
             }
+            addedMocks.addAll(entry.mocks());
+        }
+        if (!addedMocks.isEmpty()) {
+            List<MockRule> mocks = new ArrayList<>(result.mocks());
+            mocks.addAll(addedMocks);
+            result = result.withMocks(mocks);
         }
         return result;
     }

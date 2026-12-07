@@ -27,8 +27,11 @@ public final class SchemaSample {
     }
 
     public static String json(Schema schema, Map<String, Schema> named) {
+        if (schema == null) {
+            return PRETTY.toJson(JsonNull.INSTANCE);
+        }
         JsonElement sample = new SchemaSample(named).build(schema, 0);
-        return PRETTY.toJson(sample == null ? JsonNull.INSTANCE : sample);
+        return PRETTY.toJson(sample == null ? new JsonObject() : sample);
     }
 
     public static Schema resolve(Schema schema, Map<String, Schema> named) {
@@ -45,7 +48,7 @@ public final class SchemaSample {
         }
         if (schema.getRef() != null) {
             String name = schema.getRef();
-            Schema target = named.get(name);
+            Schema target = named == null ? null : named.get(name);
             if (target == null || !active.add(name)) {
                 return null;
             }
@@ -64,7 +67,7 @@ public final class SchemaSample {
             case SchemaType.BOOLEAN -> new JsonPrimitive(false);
             case SchemaType.STRING -> new JsonPrimitive(text(schema));
             case SchemaType.FILE -> new JsonPrimitive("");
-            default -> JsonNull.INSTANCE;
+            default -> new JsonObject();
         };
     }
 

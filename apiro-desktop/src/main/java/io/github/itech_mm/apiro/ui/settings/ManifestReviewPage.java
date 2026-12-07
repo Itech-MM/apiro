@@ -73,8 +73,16 @@ public final class ManifestReviewPage {
         if (!diff.added().isEmpty()) {
             rows.getChildren().add(section("New requests (" + diff.added().size() + ")"));
             for (Added entry : diff.added()) {
-                rows.getChildren().add(row(entry.key(), entry.folderName() + " / " + entry.request().name(), false,
-                        entry.request().method().name() + " " + entry.request().url()));
+                String route = entry.request().method().name() + " " + entry.request().url();
+                if (entry.mocks().isEmpty()) {
+                    rows.getChildren().add(row(entry.key(), entry.folderName() + " / " + entry.request().name(), false,
+                            route));
+                } else {
+                    rows.getChildren().add(row(entry.key(), entry.folderName() + " / " + entry.request().name(), false,
+                            route,
+                            "Generates " + entry.mocks().size() + " mock case"
+                                    + (entry.mocks().size() == 1 ? "" : "s")));
+                }
             }
         }
         if (!diff.updated().isEmpty()) {

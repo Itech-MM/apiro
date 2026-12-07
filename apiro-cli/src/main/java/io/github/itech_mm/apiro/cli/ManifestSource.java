@@ -1,5 +1,6 @@
 package io.github.itech_mm.apiro.cli;
 
+import io.github.itech_mm.apiro.service.manifest.ManifestDocument;
 import io.github.itech_mm.apiro.service.manifest.ManifestFetcher;
 import io.github.itech_mm.apiro.service.manifest.ManifestReader;
 import io.github.itech_mm.apiro.spec.Manifest;
@@ -30,14 +31,18 @@ record ManifestSource(String location, boolean remote) {
     }
 
     Manifest load(String token) throws IOException {
+        return loadDocument(token).manifest();
+    }
+
+    ManifestDocument loadDocument(String token) throws IOException {
         if (remote) {
-            return ManifestFetcher.fetch(location, token);
+            return ManifestFetcher.fetchDocument(location, token);
         }
         if (token != null) {
             throw new CliException("--token is only used with an http or https address");
         }
         try {
-            return ManifestReader.read(Path.of(location));
+            return ManifestReader.readDocument(Path.of(location));
         } catch (IOException error) {
             throw new IOException("Cannot read " + location + ": " + error.getMessage(), error);
         }

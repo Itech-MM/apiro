@@ -27,6 +27,10 @@ public final class ManifestFetcher {
     }
 
     public static Manifest fetch(String address, String token) {
+        return fetchDocument(address, token).manifest();
+    }
+
+    public static ManifestDocument fetchDocument(String address, String token) {
         URI start = uri(address);
         String secret = token == null ? "" : token.trim();
         HttpClient client = HttpClient.newBuilder().connectTimeout(TIMEOUT)
@@ -46,8 +50,8 @@ public final class ManifestFetcher {
                 if (bytes.length > MAX_BYTES) {
                     throw new ManifestException("The manifest is larger than the 20 MB limit");
                 }
-                Manifest manifest = ManifestReader.read(new String(bytes, StandardCharsets.UTF_8));
-                return withContextPath(manifest, current);
+                ManifestDocument document = ManifestReader.readDocument(new String(bytes, StandardCharsets.UTF_8));
+                return new ManifestDocument(withContextPath(document.manifest(), current), document.extras());
             } catch (IOException error) {
                 throw unreachable(current, error);
             }
