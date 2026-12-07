@@ -54,6 +54,13 @@ public class CurrentRequestRows {
         } : handler;
     }
 
+    public void clearOpener(Runnable handler) {
+        if (opener == handler) {
+            opener = () -> {
+            };
+        }
+    }
+
     public void open() {
         opener.run();
     }
@@ -63,6 +70,13 @@ public class CurrentRequestRows {
         } : handler;
     }
 
+    public void clearAfterResponseOpener(Runnable handler) {
+        if (afterResponseOpener == handler) {
+            afterResponseOpener = () -> {
+            };
+        }
+    }
+
     public void openAfterResponse() {
         afterResponseOpener.run();
     }
@@ -70,6 +84,13 @@ public class CurrentRequestRows {
     public void setCapturedClearedHandler(Runnable handler) {
         capturedClearedHandler = handler == null ? () -> {
         } : handler;
+    }
+
+    public void clearCapturedClearedHandler(Runnable handler) {
+        if (capturedClearedHandler == handler) {
+            capturedClearedHandler = () -> {
+            };
+        }
     }
 
     public void capturedCleared() {

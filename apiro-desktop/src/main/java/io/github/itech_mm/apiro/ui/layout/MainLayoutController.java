@@ -224,6 +224,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private final Runnable openProjectCommand = this::onOpenProject;
 	private final Runnable saveCommand = this::onSave;
 	private final Runnable searchCommand = this::onSearch;
+	private final Runnable beforeSendOpener = this::openBeforeSend;
+	private final Runnable afterResponseOpener = this::openAfterResponse;
 
 	private boolean syncingEnvironment;
 	private QuickSettingsPanel quickPanel;
@@ -293,8 +295,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 			if (quickSplit != null) {
 				appSettings.setQuickPanelWidth(quickWidth);
 			}
-			currentRows.setOpener(null);
-			currentRows.setAfterResponseOpener(null);
+			currentRows.clearOpener(beforeSendOpener);
+			currentRows.clearAfterResponseOpener(afterResponseOpener);
 			quickPanel.dispose();
 		}
 		detachTrackedEditor(false);
@@ -413,14 +415,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 		quickSettingsButton.setTooltip(new Tooltip("Quick settings (Ctrl+J)"));
 		quickSettingsItem.setAccelerator(KeyCombination.keyCombination("Shortcut+J"));
 		quickPanel = new QuickSettingsPanel(session, currentRows, () -> appSettings.setQuickPanelVisible(false));
-		currentRows.setOpener(() -> {
-			quickPanel.showBeforeSend();
-			appSettings.setQuickPanelVisible(true);
-		});
-		currentRows.setAfterResponseOpener(() -> {
-			quickPanel.showAfterResponse();
-			appSettings.setQuickPanelVisible(true);
-		});
+		currentRows.setOpener(beforeSendOpener);
+		currentRows.setAfterResponseOpener(afterResponseOpener);
 		quickWidth = appSettings.quickPanelWidth();
 		subscriptions.on(quickPanel.getRoot().layoutBoundsProperty(), (obs, oldValue, newValue) -> {
 			if (quickSplit != null && !placingQuickDivider && newValue.getWidth() > 0) {
@@ -481,6 +477,20 @@ public class MainLayoutController extends LayoutController implements Routable {
 			split.setDividerPositions(1 - panel / width);
 		} finally {
 			placingQuickDivider = false;
+		}
+	}
+
+	private void openBeforeSend() {
+		if (quickPanel != null) {
+			quickPanel.showBeforeSend();
+			appSettings.setQuickPanelVisible(true);
+		}
+	}
+
+	private void openAfterResponse() {
+		if (quickPanel != null) {
+			quickPanel.showAfterResponse();
+			appSettings.setQuickPanelVisible(true);
 		}
 	}
 

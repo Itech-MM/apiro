@@ -294,6 +294,8 @@ public class WorkspaceController implements Routable {
 
 	private final Runnable draftFlush = this::flushDrafts;
 
+	private final Runnable capturedClearedHandler = this::refreshScope;
+
 	private final ChangeListener<Number> dividerListener = (obs, oldValue, newValue) -> viewState
 			.setSideDivider(newValue.doubleValue());
 
@@ -361,7 +363,7 @@ public class WorkspaceController implements Routable {
 	private void init() {
 		workspaceRoot.getChildren().add(pageBusy);
 		viewState.flushDrafts();
-		currentRows.setCapturedClearedHandler(this::refreshScope);
+		currentRows.setCapturedClearedHandler(capturedClearedHandler);
 		setupSidePanel();
 		setupMethodCombo();
 		setupUrlGroup();
@@ -483,9 +485,9 @@ public class WorkspaceController implements Routable {
 		}
 		draftTimer.stop();
 		disposed = true;
+		currentRows.clearCapturedClearedHandler(capturedClearedHandler);
 		if (initialized) {
 			currentRows.clear();
-			currentRows.setCapturedClearedHandler(null);
 			viewState.unregisterDraftFlush(draftFlush);
 			runCommand.unregister(sendHandler);
 			openRequests.unregister(dirtySupplier, reloadConsumer);
