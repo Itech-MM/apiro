@@ -59,7 +59,7 @@ public final class ManifestReader {
         ManifestExtras extras;
         try {
             extras = parseExtras(json, manifest, problems);
-        } catch (JsonParseException | RuntimeException error) {
+        } catch (RuntimeException error) {
             throw new ManifestException("The manifest is malformed: " + error.getMessage(), error);
         }
         if (!problems.isEmpty()) {
