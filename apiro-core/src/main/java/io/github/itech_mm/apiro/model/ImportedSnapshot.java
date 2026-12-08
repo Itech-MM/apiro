@@ -3,7 +3,7 @@ package io.github.itech_mm.apiro.model;
 import java.util.List;
 
 public record ImportedSnapshot(String method, String path, String url, Handler handler, List<Parameter> parameters,
-                               String bodyContentType, String bodySchemaHash) {
+                               String bodyContentType, String bodySchemaHash, String responseSchemaHash) {
 
     public static final String ANY = "ANY";
 
@@ -22,6 +22,11 @@ public record ImportedSnapshot(String method, String path, String url, Handler h
             name = name == null ? "" : name;
             in = in == null ? "" : in;
         }
+    }
+
+    public ImportedSnapshot(String method, String path, String url, Handler handler, List<Parameter> parameters,
+                            String bodyContentType, String bodySchemaHash) {
+        this(method, path, url, handler, parameters, bodyContentType, bodySchemaHash, null);
     }
 
     public ImportedSnapshot {

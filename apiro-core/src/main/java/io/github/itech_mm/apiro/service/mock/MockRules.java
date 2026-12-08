@@ -128,7 +128,7 @@ public final class MockRules {
 		boolean edited = existing.edited() || existing.source() == MockRule.Source.MANIFEST;
 		return new MockRule(existing.id(), existing.name(), existing.enabled(), existing.priority(),
 				existing.source(), existing.endpointId(), existing.match(), responses,
-				existing.generatedHash(), edited);
+				existing.generatedHash(), edited, existing.drift(), existing.latestManifest());
 	}
 
 	public static List<MockRule> replaceRule(List<MockRule> rules, MockRule updated) {
@@ -244,11 +244,28 @@ public final class MockRules {
 				|| !Objects.equals(first.endpointId(), second.endpointId())
 				|| !Objects.equals(first.match(), second.match())
 				|| !Objects.equals(first.generatedHash(), second.generatedHash())
-				|| first.edited() != second.edited()) {
+				|| first.edited() != second.edited()
+				|| first.drift() != second.drift()
+				|| !sameSnapshot(first.latestManifest(), second.latestManifest())) {
 			return false;
 		}
-		List<MockResponse> leftResponses = first.responses();
-		List<MockResponse> rightResponses = second.responses();
+		return sameResponses(first.responses(), second.responses());
+	}
+
+	private static boolean sameSnapshot(MockRule.ManifestSnapshot first, MockRule.ManifestSnapshot second) {
+		if (first == second) {
+			return true;
+		}
+		if (first == null || second == null) {
+			return false;
+		}
+		return Objects.equals(first.name(), second.name())
+				&& Objects.equals(first.match(), second.match())
+				&& Objects.equals(first.generatedHash(), second.generatedHash())
+				&& sameResponses(first.responses(), second.responses());
+	}
+
+	private static boolean sameResponses(List<MockResponse> leftResponses, List<MockResponse> rightResponses) {
 		if (leftResponses.size() != rightResponses.size()) {
 			return false;
 		}
@@ -272,6 +289,19 @@ public final class MockRules {
 				&& Objects.equals(first.failure(), second.failure())
 				&& Objects.equals(first.headers(), second.headers())
 				&& normalizeLineEndings(first.body()).equals(normalizeLineEndings(second.body()));
+	}
+
+	public static Optional<String> caseHeaderValue(MockRule rule) {
+		if (rule == null || rule.match() == null) {
+			return Optional.empty();
+		}
+		for (KeyValue header : rule.match().headers()) {
+			if (header.enabled() && "x-mock-case".equalsIgnoreCase(header.key().trim())
+					&& !header.value().isBlank()) {
+				return Optional.of(header.value().trim());
+			}
+		}
+		return Optional.empty();
 	}
 
 	private static List<KeyValue> resolvedQuery(RequestItem request, String resolvedUrl, UnaryOperator<String> resolve) {

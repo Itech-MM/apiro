@@ -104,6 +104,28 @@ public final class ManifestReviewPage {
             rows.getChildren().add(section("Notes (" + diff.warnings().size() + ")"));
             diff.warnings().forEach(note -> rows.getChildren().add(detail(note)));
         }
+        ManifestDiff.MockChanges mockChanges = diff.mockChanges();
+        if (mockChanges.hasChanges()) {
+            rows.getChildren().add(section("Mock rules"));
+            if (!mockChanges.added().isEmpty()) {
+                rows.getChildren().add(detail(mockChanges.added().size() + " new generated mock case"
+                        + (mockChanges.added().size() == 1 ? "" : "s") + " will be added"));
+            }
+            if (!mockChanges.regenerated().isEmpty()) {
+                rows.getChildren().add(detail(mockChanges.regenerated().size() + " unedited mock rule"
+                        + (mockChanges.regenerated().size() == 1 ? "" : "s") + " will be regenerated"));
+            }
+            if (!mockChanges.outOfDate().isEmpty()) {
+                rows.getChildren().add(detail(mockChanges.outOfDate().size() + " edited mock rule"
+                        + (mockChanges.outOfDate().size() == 1 ? "" : "s")
+                        + " will be flagged out of date (your edits are kept)"));
+            }
+            if (!mockChanges.endpointRemoved().isEmpty()) {
+                rows.getChildren().add(detail(mockChanges.endpointRemoved().size() + " generated mock rule"
+                        + (mockChanges.endpointRemoved().size() == 1 ? "" : "s")
+                        + " will be flagged endpoint removed (kept in project)"));
+            }
+        }
         if (rows.getChildren().isEmpty()) {
             rows.getChildren().add(detail("Everything is up to date."));
         }

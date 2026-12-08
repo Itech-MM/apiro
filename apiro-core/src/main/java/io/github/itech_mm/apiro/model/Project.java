@@ -8,7 +8,7 @@ public record Project(String format, int version, String id, String name, String
                       RequestSettings settings, AuthConfig auth, List<KeyValue> headers,
                       List<Variable> variables, List<Environment> environments,
                       List<ProjectItem> items, List<ComputedVariable> computed,
-                      List<Prerequisite> prerequisites, List<MockRule> mocks) {
+                      List<Prerequisite> prerequisites, List<MockRule> mocks, MockProfile mockProfile) {
 
     public static final String FORMAT = "apiro-project";
     public static final int BASE_VERSION = 1;
@@ -41,6 +41,15 @@ public record Project(String format, int version, String id, String name, String
         computed = computed == null ? List.of() : List.copyOf(computed);
         prerequisites = prerequisites == null ? List.of() : List.copyOf(prerequisites);
         mocks = mocks == null ? List.of() : List.copyOf(mocks);
+        mockProfile = mockProfile == null ? MockProfile.defaults() : mockProfile;
+    }
+
+    public Project(String format, int version, String id, String name, String description,
+                   RequestSettings settings, AuthConfig auth, List<KeyValue> headers,
+                   List<Variable> variables, List<Environment> environments, List<ProjectItem> items,
+                   List<ComputedVariable> computed, List<Prerequisite> prerequisites, List<MockRule> mocks) {
+        this(format, version, id, name, description, settings, auth, headers, variables, environments, items,
+                computed, prerequisites, mocks, null);
     }
 
     public Project(String format, int version, String id, String name, String description,
@@ -48,7 +57,7 @@ public record Project(String format, int version, String id, String name, String
                    List<Variable> variables, List<Environment> environments, List<ProjectItem> items,
                    List<ComputedVariable> computed, List<Prerequisite> prerequisites) {
         this(format, version, id, name, description, settings, auth, headers, variables, environments, items,
-                computed, prerequisites, null);
+                computed, prerequisites, null, null);
     }
 
     public Project(String format, int version, String id, String name, String description,
@@ -71,32 +80,37 @@ public record Project(String format, int version, String id, String name, String
 
     public Project withItems(List<ProjectItem> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, variables,
-                environments, next, computed, prerequisites, mocks);
+                environments, next, computed, prerequisites, mocks, mockProfile);
     }
 
     public Project withVariables(List<Variable> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, next,
-                environments, items, computed, prerequisites, mocks);
+                environments, items, computed, prerequisites, mocks, mockProfile);
     }
 
     public Project withEnvironments(List<Environment> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, variables,
-                next, items, computed, prerequisites, mocks);
+                next, items, computed, prerequisites, mocks, mockProfile);
     }
 
     public Project withComputed(List<ComputedVariable> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, variables,
-                environments, items, next, prerequisites, mocks);
+                environments, items, next, prerequisites, mocks, mockProfile);
     }
 
     public Project withPrerequisites(List<Prerequisite> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, variables,
-                environments, items, computed, next, mocks);
+                environments, items, computed, next, mocks, mockProfile);
     }
 
     public Project withMocks(List<MockRule> next) {
         return new Project(format, version, id, name, description, settings, auth, headers, variables,
-                environments, items, computed, prerequisites, next);
+                environments, items, computed, prerequisites, next, mockProfile);
+    }
+
+    public Project withMockProfile(MockProfile next) {
+        return new Project(format, version, id, name, description, settings, auth, headers, variables,
+                environments, items, computed, prerequisites, mocks, next);
     }
 
     public Optional<Environment> findEnvironment(String environmentId) {

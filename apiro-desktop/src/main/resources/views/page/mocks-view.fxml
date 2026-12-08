@@ -11,6 +11,7 @@
             <ComboBox fx:id="projectCombo" prefWidth="220" />
             <Region HBox.hgrow="ALWAYS" />
             <TextField fx:id="filterField" promptText="Filter rules" prefWidth="210" styleClass="mock-field" />
+            <Button fx:id="profileButton" text="Mock profile" styleClass="link-button" minWidth="-Infinity" onAction="#onMockProfile" />
             <Button fx:id="testMatchButton" text="Test match" styleClass="link-button" minWidth="-Infinity" onAction="#onTestMatch" />
             <Button fx:id="revertButton" text="Revert" styleClass="link-button" minWidth="-Infinity" onAction="#onRevert" />
             <Button fx:id="saveButton" text="Save" minWidth="-Infinity" onAction="#onSave" />

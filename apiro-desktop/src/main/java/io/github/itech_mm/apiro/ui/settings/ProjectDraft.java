@@ -100,6 +100,6 @@ public final class ProjectDraft implements SettingsDraft {
         String finalName = name == null || name.isBlank() ? current.name() : name.trim();
         return new Project(current.format(), current.version(), current.id(), finalName, description,
                 settings, auth, headers, variables, environments, current.items(), current.computed(),
-                current.prerequisites(), current.mocks());
+                current.prerequisites(), current.mocks(), current.mockProfile());
     }
 }

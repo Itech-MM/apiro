@@ -59,6 +59,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.Stage;
 
 @FxComponent("/views/components/mock-editor.fxml")
 public class MockRuleEditorView {
@@ -122,6 +123,12 @@ public class MockRuleEditorView {
     private Label sourceBadge;
 
     @FXML
+    private Label driftBadge;
+
+    @FXML
+    private Label caseHeaderBadge;
+
+    @FXML
     private TextField priorityField;
 
     @FXML
@@ -132,6 +139,21 @@ public class MockRuleEditorView {
 
     @FXML
     private Button fixShadowButton;
+
+    @FXML
+    private HBox driftWarningBox;
+
+    @FXML
+    private Label driftWarningLabel;
+
+    @FXML
+    private Button viewDiffButton;
+
+    @FXML
+    private Button regenerateButton;
+
+    @FXML
+    private Button keepManualButton;
 
     @FXML
     private TextField nameField;
@@ -322,7 +344,10 @@ public class MockRuleEditorView {
 
         ListChangeListener<KeyValueRow> matchTableListener = change -> {
             if (!loading && current != null) {
+                current.query = matchQueryTable.getItems();
+                current.headers = matchHeadersTable.getItems();
                 markEdited();
+                updateSourceBadge(current);
                 applyFilter(current.id);
                 onChange.run();
             }
@@ -623,6 +648,76 @@ public class MockRuleEditorView {
     }
 
     @FXML
+    private void onViewDiff() {
+        if (current == null || current.drift != MockRule.Drift.OUT_OF_DATE || current.latestManifest == null) {
+            return;
+        }
+        store();
+        Stage owner = root.getScene() != null && root.getScene().getWindow() instanceof Stage stage ? stage : null;
+        MockDiffDialog.show(owner, current.toRule(), this::onRegenerate);
+    }
+
+    @FXML
+    private void onRegenerate() {
+        if (current == null || current.latestManifest == null) {
+            return;
+        }
+        store();
+        MockRule regenerated = current.toRule().regenerated();
+        current.name = regenerated.name();
+        current.source = regenerated.source();
+        current.endpointId = regenerated.endpointId();
+        current.generatedHash = regenerated.generatedHash();
+        current.edited = false;
+        current.drift = MockRule.Drift.NONE;
+        current.latestManifest = null;
+        current.method = regenerated.match().method();
+        current.path = regenerated.match().path();
+        current.query = new ArrayList<>(regenerated.match().query());
+        current.headers = new ArrayList<>(regenerated.match().headers());
+        current.absentHeaders = new ArrayList<>(regenerated.match().absentHeaders());
+        current.bodyConditions = new ArrayList<>(regenerated.match().body());
+        current.responses = new ArrayList<>(regenerated.responses());
+
+        loading = true;
+        try {
+            nameField.setText(current.name);
+            methodCombo.setValue(methodChoice(current.method));
+            pathField.setText(current.path);
+            matchQueryTable.setItems(current.query);
+            matchHeadersTable.setItems(current.headers);
+            absentHeadersField.setText(String.join(", ", current.absentHeaders));
+            setBodyConditions(current.bodyConditions);
+            responseIndex = 0;
+            loadCurrentResponse();
+        } finally {
+            loading = false;
+        }
+        updateSourceBadge(current);
+        updateDriftWarning();
+        applyFilter(current.id);
+        onChange.run();
+    }
+
+    @FXML
+    private void onConvertToManual() {
+        if (current == null) {
+            return;
+        }
+        store();
+        current.source = MockRule.Source.MANUAL;
+        current.endpointId = "";
+        current.generatedHash = "";
+        current.edited = false;
+        current.drift = MockRule.Drift.NONE;
+        current.latestManifest = null;
+        updateSourceBadge(current);
+        updateDriftWarning();
+        refreshActiveCaseVisuals();
+        onChange.run();
+    }
+
+    @FXML
     private void onAddBodyCondition() {
         if (current == null) {
             return;
@@ -870,8 +965,19 @@ public class MockRuleEditorView {
         nameLabel.setText(title);
         statusLabel.setText(entry.enabled ? responseSummary(entry.responses) : "OFF");
         boolean shadowed = shadowedRules.containsKey(entry.id);
-        shadowDot.setVisible(shadowed);
-        shadowDot.setManaged(shadowed);
+        boolean drifted = entry.drift != MockRule.Drift.NONE;
+        boolean warn = shadowed || drifted;
+        shadowDot.setVisible(warn);
+        shadowDot.setManaged(warn);
+        if (drifted && shadowed) {
+            shadowDot.setTooltip(new Tooltip(driftText(entry.drift) + " and shadowed"));
+        } else if (drifted) {
+            shadowDot.setTooltip(new Tooltip(driftText(entry.drift)));
+        } else if (shadowed) {
+            shadowDot.setTooltip(new Tooltip("Shadowed by another rule"));
+        } else {
+            shadowDot.setTooltip(null);
+        }
 
         tab.getStyleClass().remove("mock-case-tab-disabled");
         if (!entry.enabled) {
@@ -904,10 +1010,21 @@ public class MockRuleEditorView {
             return true;
         }
         String method = entry.method == null ? "any" : entry.method.name().toLowerCase(Locale.ROOT);
+        String sourceLabel = entry.source == MockRule.Source.MANIFEST
+                ? "manifest generated"
+                : entry.source.name().toLowerCase(Locale.ROOT);
+        String driftLabel = switch (entry.drift) {
+            case NONE -> "";
+            case OUT_OF_DATE -> "out of date out_of_date drift";
+            case ENDPOINT_REMOVED -> "endpoint removed endpoint_removed";
+        };
+        String caseHeader = caseHeaderOf(entry).orElse("").toLowerCase(Locale.ROOT);
         return entry.name.toLowerCase(Locale.ROOT).contains(filterText)
                 || entry.path.toLowerCase(Locale.ROOT).contains(filterText)
                 || method.contains(filterText)
-                || entry.source.name().toLowerCase(Locale.ROOT).contains(filterText);
+                || sourceLabel.contains(filterText)
+                || driftLabel.contains(filterText)
+                || (!caseHeader.isEmpty() && ("forced".contains(filterText) || caseHeader.contains(filterText)));
     }
 
     private void selectCase(Entry next) {
@@ -919,9 +1036,7 @@ public class MockRuleEditorView {
             editor.setDisable(next == null);
             if (next == null) {
                 enabledCheck.setSelected(false);
-                sourceBadge.setText("");
-                sourceBadge.setVisible(false);
-                sourceBadge.setManaged(false);
+                updateSourceBadge(null);
                 priorityField.setText("");
                 nameField.setText("");
                 methodCombo.setValue(methodChoice(null));
@@ -950,6 +1065,7 @@ public class MockRuleEditorView {
         }
         selectedId.set(next == null ? "" : next.id);
         updateShadowWarning();
+        updateDriftWarning();
     }
 
     private void loadCurrentResponse() {
@@ -1103,18 +1219,69 @@ public class MockRuleEditorView {
 
     private void updateSourceBadge(Entry entry) {
         if (entry == null) {
+            sourceBadge.setText("");
             sourceBadge.setVisible(false);
             sourceBadge.setManaged(false);
+            driftBadge.setText("");
+            driftBadge.setVisible(false);
+            driftBadge.setManaged(false);
+            caseHeaderBadge.setText("");
+            caseHeaderBadge.setTooltip(null);
+            caseHeaderBadge.setVisible(false);
+            caseHeaderBadge.setManaged(false);
             return;
         }
         String text = switch (entry.source) {
             case MANUAL -> "Manual";
             case CAPTURED -> "Captured";
-            case MANIFEST -> entry.edited ? "Manifest (edited)" : "Manifest";
+            case MANIFEST -> entry.edited ? "Generated (edited)" : "Generated";
         };
         sourceBadge.setText(text);
         sourceBadge.setVisible(true);
         sourceBadge.setManaged(true);
+
+        driftBadge.getStyleClass().removeAll("mock-drift-pill", "mock-drift-removed-pill");
+        if (entry.drift == MockRule.Drift.OUT_OF_DATE) {
+            driftBadge.setText("Out of date");
+            driftBadge.getStyleClass().add("mock-drift-pill");
+            driftBadge.setVisible(true);
+            driftBadge.setManaged(true);
+        } else if (entry.drift == MockRule.Drift.ENDPOINT_REMOVED) {
+            driftBadge.setText("Endpoint removed");
+            driftBadge.getStyleClass().addAll("mock-drift-pill", "mock-drift-removed-pill");
+            driftBadge.setVisible(true);
+            driftBadge.setManaged(true);
+        } else {
+            driftBadge.setText("");
+            driftBadge.setVisible(false);
+            driftBadge.setManaged(false);
+        }
+
+        Optional<String> caseHeader = caseHeaderOf(entry);
+        if (caseHeader.isPresent()) {
+            caseHeaderBadge.setText("Forced by header: " + caseHeader.get());
+            caseHeaderBadge.setTooltip(new Tooltip("Matches when header X-Mock-Case is " + caseHeader.get()));
+            caseHeaderBadge.setVisible(true);
+            caseHeaderBadge.setManaged(true);
+        } else {
+            caseHeaderBadge.setText("");
+            caseHeaderBadge.setTooltip(null);
+            caseHeaderBadge.setVisible(false);
+            caseHeaderBadge.setManaged(false);
+        }
+    }
+
+    private static Optional<String> caseHeaderOf(Entry entry) {
+        if (entry == null || entry.headers == null) {
+            return Optional.empty();
+        }
+        for (KeyValue header : entry.headers) {
+            if (header.enabled() && "X-Mock-Case".equalsIgnoreCase(header.key().trim())
+                    && !header.value().isBlank()) {
+                return Optional.of(header.value().trim());
+            }
+        }
+        return Optional.empty();
     }
 
     private void updateOrderButtons() {
@@ -1179,6 +1346,48 @@ public class MockRuleEditorView {
                 + "\": add Query/Header/Body conditions or lower the priority number so this rule can match.");
         shadowWarningBox.setVisible(true);
         shadowWarningBox.setManaged(true);
+    }
+
+    private void updateDriftWarning() {
+        if (current == null || current.drift == MockRule.Drift.NONE) {
+            driftWarningLabel.setText("");
+            driftWarningBox.getStyleClass().remove("mock-drift-removed");
+            driftWarningBox.setVisible(false);
+            driftWarningBox.setManaged(false);
+            return;
+        }
+        driftWarningBox.getStyleClass().remove("mock-drift-removed");
+        if (current.drift == MockRule.Drift.OUT_OF_DATE) {
+            driftWarningLabel.setText(
+                    "Manifest changed after this rule was edited. Review the diff, regenerate to adopt the latest contract, or convert to manual.");
+            boolean hasSnapshot = current.latestManifest != null;
+            viewDiffButton.setVisible(hasSnapshot);
+            viewDiffButton.setManaged(hasSnapshot);
+            regenerateButton.setVisible(hasSnapshot);
+            regenerateButton.setManaged(hasSnapshot);
+            keepManualButton.setVisible(true);
+            keepManualButton.setManaged(true);
+        } else {
+            driftWarningBox.getStyleClass().add("mock-drift-removed");
+            driftWarningLabel.setText(
+                    "Endpoint no longer exists in the manifest. Kept in your project; convert to manual to detach or delete if unused.");
+            viewDiffButton.setVisible(false);
+            viewDiffButton.setManaged(false);
+            regenerateButton.setVisible(false);
+            regenerateButton.setManaged(false);
+            keepManualButton.setVisible(true);
+            keepManualButton.setManaged(true);
+        }
+        driftWarningBox.setVisible(true);
+        driftWarningBox.setManaged(true);
+    }
+
+    private static String driftText(MockRule.Drift drift) {
+        return switch (drift) {
+            case OUT_OF_DATE -> "Out of date with manifest";
+            case ENDPOINT_REMOVED -> "Endpoint removed from manifest";
+            case NONE -> "";
+        };
     }
 
     private static void applyMethodTag(Label label, HttpMethod method) {
@@ -1394,6 +1603,7 @@ public class MockRuleEditorView {
 
         private final Label methodLabel = new Label();
         private final Label pathLabel = new Label();
+        private final Label driftLabel = new Label();
         private final Label shadowLabel = new Label("SHADOWED");
         private final Label statusLabel = new Label();
         private final Label metaLabel = new Label();
@@ -1407,13 +1617,17 @@ public class MockRuleEditorView {
             pathLabel.setMinWidth(0);
             pathLabel.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(pathLabel, Priority.ALWAYS);
+            driftLabel.getStyleClass().add("mock-drift-pill");
+            driftLabel.setMinWidth(Region.USE_PREF_SIZE);
+            driftLabel.setVisible(false);
+            driftLabel.setManaged(false);
             shadowLabel.getStyleClass().add("mock-shadow-pill");
             shadowLabel.setMinWidth(Region.USE_PREF_SIZE);
             shadowLabel.setVisible(false);
             shadowLabel.setManaged(false);
             statusLabel.getStyleClass().add("mock-status-pill");
             statusLabel.setMinWidth(Region.USE_PREF_SIZE);
-            HBox top = new HBox(6, methodLabel, pathLabel, shadowLabel, statusLabel);
+            HBox top = new HBox(6, methodLabel, pathLabel, driftLabel, shadowLabel, statusLabel);
             top.setAlignment(Pos.CENTER_LEFT);
             top.setMinWidth(0);
             metaLabel.getStyleClass().add("mock-rule-meta");
@@ -1437,6 +1651,23 @@ public class MockRuleEditorView {
             pathLabel.setText(item.key().path());
 
             List<Entry> cases = item.cases();
+            boolean anyOutOfDate = cases.stream().anyMatch(entry -> entry.drift == MockRule.Drift.OUT_OF_DATE);
+            boolean anyRemoved = cases.stream().anyMatch(entry -> entry.drift == MockRule.Drift.ENDPOINT_REMOVED);
+            driftLabel.getStyleClass().remove("mock-drift-removed-pill");
+            if (anyOutOfDate) {
+                driftLabel.setText("OUT OF DATE");
+                driftLabel.setVisible(true);
+                driftLabel.setManaged(true);
+            } else if (anyRemoved) {
+                driftLabel.setText("REMOVED");
+                driftLabel.getStyleClass().add("mock-drift-removed-pill");
+                driftLabel.setVisible(true);
+                driftLabel.setManaged(true);
+            } else {
+                driftLabel.setVisible(false);
+                driftLabel.setManaged(false);
+            }
+
             boolean anyShadowed = cases.stream().anyMatch(entry -> shadowedRules.containsKey(entry.id));
             shadowLabel.setVisible(anyShadowed);
             shadowLabel.setManaged(anyShadowed);
@@ -1446,8 +1677,10 @@ public class MockRuleEditorView {
                 Entry only = cases.get(0);
                 statusLabel.setText(only.enabled ? responseSummary(only.responses) : "OFF");
                 String title = only.name.isBlank() ? "(unnamed rule)" : only.name;
-                metaLabel.setText(title + "  •  #" + only.priority + "  •  "
-                        + only.source.name().toLowerCase(Locale.ROOT));
+                String sourceText = only.source == MockRule.Source.MANIFEST
+                        ? (only.edited ? "generated (edited)" : "generated")
+                        : only.source.name().toLowerCase(Locale.ROOT);
+                metaLabel.setText(title + "  •  #" + only.priority + "  •  " + sourceText);
             } else {
                 statusLabel.setText(anyEnabled ? cases.size() + " cases" : "OFF");
                 long enabledCount = cases.stream().filter(entry -> entry.enabled).count();
@@ -1476,11 +1709,13 @@ public class MockRuleEditorView {
     private static final class Entry {
 
         private final String id;
-        private final MockRule.Source source;
-        private final String endpointId;
-        private final String generatedHash;
+        private MockRule.Source source;
+        private String endpointId;
+        private String generatedHash;
         private final String originalName;
         private boolean edited;
+        private MockRule.Drift drift;
+        private MockRule.ManifestSnapshot latestManifest;
         private String name;
         private boolean enabled;
         private int priority;
@@ -1493,7 +1728,9 @@ public class MockRuleEditorView {
         private List<MockResponse> responses;
 
         private Entry(String id, String name, boolean enabled, int priority, MockRule.Source source,
-                      String endpointId, String generatedHash, boolean edited, HttpMethod method, String path,
+                      String endpointId, String generatedHash, boolean edited,
+                      MockRule.Drift drift, MockRule.ManifestSnapshot latestManifest,
+                      HttpMethod method, String path,
                       List<KeyValue> query, List<KeyValue> headers, List<String> absentHeaders,
                       List<Assertion> bodyConditions,
                       List<MockResponse> responses) {
@@ -1506,6 +1743,8 @@ public class MockRuleEditorView {
             this.endpointId = endpointId;
             this.generatedHash = generatedHash;
             this.edited = edited;
+            this.drift = drift == null ? MockRule.Drift.NONE : drift;
+            this.latestManifest = latestManifest;
             this.method = method;
             this.path = path;
             this.query = new ArrayList<>(query);
@@ -1518,7 +1757,8 @@ public class MockRuleEditorView {
         private static Entry from(MockRule rule) {
             MockMatch match = rule.match();
             return new Entry(rule.id(), rule.name(), rule.enabled(), rule.priority(), rule.source(),
-                    rule.endpointId(), rule.generatedHash(), rule.edited(), match.method(), match.path(),
+                    rule.endpointId(), rule.generatedHash(), rule.edited(), rule.drift(), rule.latestManifest(),
+                    match.method(), match.path(),
                     match.query(), match.headers(), match.absentHeaders(), match.body(), rule.responses());
         }
 
@@ -1527,7 +1767,7 @@ public class MockRuleEditorView {
             String savedName = rawName.equals(originalName) ? rawName : rawName.trim();
             MockMatch match = new MockMatch(method, path, query, headers, bodyConditions, absentHeaders);
             return new MockRule(id, savedName, enabled, priority, source, endpointId, match,
-                    responses, generatedHash, edited);
+                    responses, generatedHash, edited, drift, latestManifest);
         }
     }
 }

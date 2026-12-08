@@ -58,7 +58,8 @@ public final class ProjectJson {
         }
         return new Project(project.format(), version, project.id(), project.name(), project.description(),
                 project.settings(), project.auth(), project.headers(), project.variables(),
-                project.environments(), project.items(), project.computed(), project.prerequisites(), project.mocks());
+                project.environments(), project.items(), project.computed(), project.prerequisites(), project.mocks(),
+                project.mockProfile());
     }
 
     private static int requiredVersion(List<ProjectItem> items, int found) {

@@ -7,9 +7,11 @@ import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.ProjectStore;
+import io.github.itech_mm.apiro.service.mock.MockRules;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -27,7 +29,7 @@ public final class MockCommand implements Command {
 
     record MockRuleLine(String id, String name, boolean enabled, int priority, String source, String method,
                         String path, List<MockResponseLine> responses, String endpointId, boolean edited,
-                        List<String> absentHeaders) {
+                        String drift, List<String> absentHeaders, String caseKey) {
     }
 
     @Override
@@ -154,20 +156,41 @@ public final class MockCommand implements Command {
             String state = line.enabled() ? "on " : "off";
             String label = line.name().isBlank() ? "" : "  (" + line.name() + ")";
             String absent = line.absentHeaders().isEmpty() ? "" : "  absent=" + String.join(",", line.absentHeaders());
-            out.println(String.format("  %s  [%s]  prio=%d  %-6s %s%s -> %s%s [%s]",
-                    line.id(), state, line.priority(), line.method(), line.path(), absent,
-                    describeResponses(line.responses()), label, line.source()));
+            String forced = line.caseKey().isEmpty() ? "" : "  case=" + line.caseKey();
+            out.println(String.format("  %s  [%s]  prio=%d  %-6s %s%s%s -> %s%s [%s]",
+                    line.id(), state, line.priority(), line.method(), line.path(), absent, forced,
+                    describeResponses(line.responses()), label, describeStatus(line)));
         }
     }
 
     private static MockRuleLine toLine(MockRule rule) {
         String method = rule.match().method() == null ? "ANY" : rule.match().method().name();
         String source = rule.source().name().toLowerCase(Locale.ROOT);
+        String drift = rule.drift().name().toLowerCase(Locale.ROOT);
+        String caseKey = MockRules.caseHeaderValue(rule).orElse("");
         List<MockResponseLine> responses = rule.responses().stream()
                 .map(MockCommand::toResponseLine)
                 .toList();
         return new MockRuleLine(rule.id(), rule.name(), rule.enabled(), rule.priority(), source,
-                method, rule.match().path(), responses, rule.endpointId(), rule.edited(), rule.match().absentHeaders());
+                method, rule.match().path(), responses, rule.endpointId(), rule.edited(), drift,
+                rule.match().absentHeaders(), caseKey);
+    }
+
+    private static String describeStatus(MockRuleLine line) {
+        if (!"manifest".equals(line.source())) {
+            return line.source();
+        }
+        List<String> tags = new ArrayList<>();
+        tags.add("generated");
+        if (line.edited()) {
+            tags.add("edited");
+        }
+        if ("out_of_date".equals(line.drift())) {
+            tags.add("out of date");
+        } else if ("endpoint_removed".equals(line.drift())) {
+            tags.add("endpoint removed");
+        }
+        return String.join(", ", tags);
     }
 
     private static MockResponseLine toResponseLine(MockResponse response) {

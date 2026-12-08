@@ -16,6 +16,30 @@ public record MockProfile(Template unauthenticated, Template forbidden, Template
 
     private static final Gson PRETTY = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
+    public enum Slot {
+        UNAUTHENTICATED("Unauthenticated (401)", 401),
+        FORBIDDEN("Forbidden (403)", 403),
+        NOT_FOUND("Not Found (404)", 404),
+        VALIDATION_FAILED("Validation Failed (422)", 422),
+        SERVER_ERROR("Server Error (500)", 500);
+
+        private final String label;
+        private final int defaultStatus;
+
+        Slot(String label, int defaultStatus) {
+            this.label = label;
+            this.defaultStatus = defaultStatus;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        public int defaultStatus() {
+            return defaultStatus;
+        }
+    }
+
     public record Template(int status, String body, String contentType, Map<String, String> patches) {
 
         public Template {
@@ -30,10 +54,15 @@ public record MockProfile(Template unauthenticated, Template forbidden, Template
         }
 
         public String renderedBody() {
-            if (patches.isEmpty()) {
-                return body;
+            return applyPatches(body, patches);
+        }
+
+        public static String applyPatches(String rawBody, Map<String, String> patches) {
+            String safeBody = rawBody == null ? "" : rawBody;
+            if (patches == null || patches.isEmpty()) {
+                return safeBody;
             }
-            String trimmed = body.trim();
+            String trimmed = safeBody.trim();
             JsonObject root;
             if (trimmed.isEmpty()) {
                 root = new JsonObject();
@@ -41,11 +70,11 @@ public record MockProfile(Template unauthenticated, Template forbidden, Template
                 try {
                     JsonElement parsed = JsonParser.parseString(trimmed);
                     if (!parsed.isJsonObject()) {
-                        return body;
+                        return safeBody;
                     }
                     root = parsed.getAsJsonObject();
                 } catch (JsonParseException error) {
-                    return body;
+                    return safeBody;
                 }
             }
             for (Map.Entry<String, String> entry : patches.entrySet()) {
@@ -72,6 +101,36 @@ public record MockProfile(Template unauthenticated, Template forbidden, Template
                 new Template(404, PRETTY.toJson(messageObject("Not Found")), "application/json", Map.of()),
                 new Template(422, PRETTY.toJson(messageObject("Validation Failed")), "application/json", Map.of()),
                 new Template(500, PRETTY.toJson(messageObject("Internal Server Error")), "application/json", Map.of()));
+    }
+
+    public Template template(Slot slot) {
+        return switch (slot) {
+            case UNAUTHENTICATED -> unauthenticated;
+            case FORBIDDEN -> forbidden;
+            case NOT_FOUND -> notFound;
+            case VALIDATION_FAILED -> validationFailed;
+            case SERVER_ERROR -> serverError;
+        };
+    }
+
+    public MockProfile withTemplate(Slot slot, Template next) {
+        return switch (slot) {
+            case UNAUTHENTICATED -> withUnauthenticated(next);
+            case FORBIDDEN -> withForbidden(next);
+            case NOT_FOUND -> withNotFound(next);
+            case VALIDATION_FAILED -> withValidationFailed(next);
+            case SERVER_ERROR -> withServerError(next);
+        };
+    }
+
+    public static boolean isDefaultBase(Slot slot, Template candidate) {
+        if (slot == null || candidate == null) {
+            return true;
+        }
+        Template def = defaults().template(slot);
+        return candidate.status() == def.status()
+                && candidate.contentType().equals(def.contentType())
+                && candidate.body().trim().equals(def.body().trim());
     }
 
     public MockProfile withUnauthenticated(Template next) {

@@ -120,7 +120,18 @@ public final class ManifestMockGenerator {
                     : baseName + " (" + label + ")";
             List<KeyValue> headers = extraMatchHeaders(restricted, credentialHeader, caseKey);
             MockMatch match = new MockMatch(mockMethod, mockPath, List.of(), headers, List.of(), List.of());
+
+            MockProfile.Slot slot = errorSlot(err);
             String body = err.schema() != null ? sampleBody(err.schema(), safeSchemas, warnings, ruleName) : "";
+            if (slot != null) {
+                MockProfile.Template slotTemplate = seeded.template(slot);
+                if (body.isEmpty() && !MockProfile.isDefaultBase(slot, slotTemplate)) {
+                    body = sanitizeBody(slotTemplate.renderedBody(), warnings, ruleName);
+                } else if (!body.isEmpty() && !slotTemplate.patches().isEmpty()) {
+                    body = sanitizeBody(MockProfile.Template.applyPatches(body, slotTemplate.patches()), warnings,
+                            ruleName);
+                }
+            }
             String contentType = !err.contentType().isEmpty()
                     ? err.contentType()
                     : (body.isEmpty() ? "" : "application/json");
@@ -137,19 +148,71 @@ public final class ManifestMockGenerator {
         if (errors == null || errors.isEmpty()) {
             return current;
         }
-        for (DeclaredError error : errors) {
-            if (isUnauthenticatedError(error, current.unauthenticated().status()) && error.schema() != null) {
-                int status = error.status() == null ? current.unauthenticated().status() : error.status();
-                String body = sampleBody(error.schema(), schemas, warnings, "Profile unauthenticated template");
-                String contentType = error.contentType().isEmpty()
-                        ? current.unauthenticated().contentType()
-                        : error.contentType();
-                current = current.withUnauthenticated(
-                        new MockProfile.Template(status, body, contentType, current.unauthenticated().patches()));
-                break;
+        for (MockProfile.Slot slot : MockProfile.Slot.values()) {
+            MockProfile.Template existing = current.template(slot);
+            if (!MockProfile.isDefaultBase(slot, existing)) {
+                continue;
+            }
+            for (DeclaredError error : errors) {
+                if (matchesSlot(error, slot, existing.status()) && error.schema() != null) {
+                    int status = error.status() == null ? existing.status() : error.status();
+                    String body = sampleBody(error.schema(), schemas, warnings, "Profile " + slot.name().toLowerCase(Locale.ROOT) + " template");
+                    String contentType = error.contentType().isEmpty()
+                            ? existing.contentType()
+                            : error.contentType();
+                    current = current.withTemplate(slot,
+                            new MockProfile.Template(status, body, contentType, existing.patches()));
+                    break;
+                }
             }
         }
         return current;
+    }
+
+    public static List<MockRule> applyProfileToRules(List<MockRule> rules, MockProfile profile) {
+        if (rules == null || rules.isEmpty() || profile == null) {
+            return rules == null ? List.of() : rules;
+        }
+        MockProfile.Template unauth = profile.unauthenticated();
+        String unauthBody = sanitizeBody(unauth.renderedBody(), null, "Profile unauthenticated template");
+        MockResponse nextUnauthResp = new MockResponse(unauth.status(), contentTypeHeaders(unauth.contentType()),
+                unauthBody, 0, null);
+
+        List<MockRule> updated = new ArrayList<>(rules.size());
+        boolean changed = false;
+        for (MockRule rule : rules) {
+            if (rule.source() == MockRule.Source.MANIFEST
+                    && !rule.edited()
+                    && !rule.match().absentHeaders().isEmpty()) {
+                List<MockResponse> nextResponses = List.of(nextUnauthResp);
+                String nextHash = generatedHash(rule.endpointId(), rule.match(), nextResponses);
+                String nextName = renameStatus(rule.name(), unauth.status());
+                MockRule next = new MockRule(rule.id(), nextName, rule.enabled(), rule.priority(),
+                        MockRule.Source.MANIFEST, rule.endpointId(), rule.match(), nextResponses, nextHash, false,
+                        MockRule.Drift.NONE, null);
+                if (!MockRules.sameRule(rule, next)) {
+                    changed = true;
+                    updated.add(next);
+                    continue;
+                }
+            }
+            updated.add(rule);
+        }
+        return changed ? List.copyOf(updated) : rules;
+    }
+
+    public static String responseSchemaHash(List<DeclaredResponse> responses, Map<String, Schema> schemas) {
+        if (responses == null || responses.isEmpty()) {
+            return null;
+        }
+        Map<String, Schema> safeSchemas = schemas == null ? Map.of() : schemas;
+        StringBuilder out = new StringBuilder();
+        for (DeclaredResponse resp : responses) {
+            field(out, resp.status());
+            field(out, resp.contentType());
+            field(out, SchemaFingerprint.of(resp.schema(), safeSchemas));
+        }
+        return hash(out.toString());
     }
 
     public static String generatedHash(String endpointId, MockMatch match, List<MockResponse> responses) {
@@ -229,16 +292,71 @@ public final class ManifestMockGenerator {
     }
 
     private static boolean isUnauthenticatedError(DeclaredError error, int unauthStatus) {
+        return matchesSlot(error, MockProfile.Slot.UNAUTHENTICATED, unauthStatus);
+    }
+
+    private static MockProfile.Slot errorSlot(DeclaredError error) {
         if (error == null) {
+            return null;
+        }
+        for (MockProfile.Slot slot : MockProfile.Slot.values()) {
+            if (matchesSlot(error, slot, slot.defaultStatus())) {
+                return slot;
+            }
+        }
+        return null;
+    }
+
+    private static boolean matchesSlot(DeclaredError error, MockProfile.Slot slot, int configuredStatus) {
+        if (error == null || slot == null) {
             return false;
         }
-        if (error.status() != null && error.status() == unauthStatus) {
-            return true;
-        }
+        Integer status = error.status();
         String lower = simpleName(error.exception()).toLowerCase(Locale.ROOT);
-        return lower.contains("unauthenticated")
-                || lower.contains("unauthorized")
-                || lower.contains("authentication");
+        return switch (slot) {
+            case UNAUTHENTICATED -> (status != null && status == configuredStatus)
+                    || lower.contains("unauthenticated")
+                    || lower.contains("unauthorized")
+                    || lower.contains("authentication");
+            case FORBIDDEN -> (status != null && status == configuredStatus)
+                    || lower.contains("forbidden")
+                    || lower.contains("accessdenied")
+                    || lower.contains("authorization");
+            case NOT_FOUND -> (status != null && status == configuredStatus)
+                    || lower.contains("notfound")
+                    || lower.contains("nosuchelement")
+                    || lower.contains("entitynotfound");
+            case VALIDATION_FAILED -> (status != null && status == configuredStatus)
+                    || lower.contains("validation")
+                    || lower.contains("methodargumentnotvalid")
+                    || lower.contains("constraintviolation")
+                    || lower.contains("bindexception");
+            case SERVER_ERROR -> (status != null && status == configuredStatus)
+                    || lower.equals("exception")
+                    || lower.equals("runtimeexception")
+                    || lower.equals("throwable")
+                    || lower.contains("internalservererror")
+                    || lower.contains("servererror");
+        };
+    }
+
+    static String caseRoleKey(MockRule rule) {
+        if (rule == null || rule.match() == null) {
+            return "MAIN";
+        }
+        if (!rule.match().absentHeaders().isEmpty()) {
+            return "UNAUTH";
+        }
+        return MockRules.caseHeaderValue(rule)
+                .map(value -> "CASE:" + value)
+                .orElse("MAIN");
+    }
+
+    private static String renameStatus(String ruleName, int nextStatus) {
+        if (ruleName == null || ruleName.isBlank()) {
+            return "(" + nextStatus + " Unauthenticated)";
+        }
+        return ruleName.replaceFirst("\\(\\d+\\s+Unauthenticated\\)", "(" + nextStatus + " Unauthenticated)");
     }
 
     private static List<KeyValue> extraMatchHeaders(boolean restricted, String credentialHeader, String caseKey) {

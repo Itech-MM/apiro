@@ -49,10 +49,15 @@ public final class ManifestImporter {
     private static final String DEFAULT_GROUP = "Endpoints";
 
     public record Result(List<Folder> folders, List<String> warnings, int requestCount, Set<String> anyMethodIds,
-                         List<MockRule> mocks) {
+                         List<MockRule> mocks, MockProfile profile) {
+
+        public Result(List<Folder> folders, List<String> warnings, int requestCount, Set<String> anyMethodIds,
+                      List<MockRule> mocks) {
+            this(folders, warnings, requestCount, anyMethodIds, mocks, MockProfile.defaults());
+        }
 
         public Result(List<Folder> folders, List<String> warnings, int requestCount, Set<String> anyMethodIds) {
-            this(folders, warnings, requestCount, anyMethodIds, List.of());
+            this(folders, warnings, requestCount, anyMethodIds, List.of(), MockProfile.defaults());
         }
 
         public Result {
@@ -60,6 +65,7 @@ public final class ManifestImporter {
             warnings = List.copyOf(warnings);
             anyMethodIds = Set.copyOf(anyMethodIds);
             mocks = mocks == null ? List.of() : List.copyOf(mocks);
+            profile = profile == null ? MockProfile.defaults() : profile;
         }
     }
 
@@ -109,6 +115,8 @@ public final class ManifestImporter {
             groups.computeIfAbsent(group, key -> new ArrayList<>()).add(new IndexedEndpoint(i, endpoint));
         }
         String prefix = prefix(manifest.getApplication());
+        MockProfile seededProfile = ManifestMockGenerator.seedProfile(profile, extras.errors(), manifest.getSchemas(),
+                warnings);
         List<Folder> folders = new ArrayList<>();
         List<MockRule> mocks = new ArrayList<>();
         Map<String, List<MockRule>> mocksByRequestId = new LinkedHashMap<>();
@@ -116,8 +124,8 @@ public final class ManifestImporter {
         boolean anyGeneratedMocks = false;
         for (Map.Entry<String, List<IndexedEndpoint>> group : groups.entrySet()) {
             List<MockRule> folderMocks = new ArrayList<>();
-            Folder folder = folder(group.getKey(), group.getValue(), prefix, manifest.getSchemas(), extras, profile,
-                    warnings, folderMocks, mocksByRequestId);
+            Folder folder = folder(group.getKey(), group.getValue(), prefix, manifest.getSchemas(), extras,
+                    seededProfile, warnings, folderMocks, mocksByRequestId);
             folders.add(folder);
             mocks.addAll(folderMocks);
             if (!folderMocks.isEmpty()) {
@@ -135,7 +143,7 @@ public final class ManifestImporter {
                 }
             }
         }
-        return new DetailedResult(new Result(folders, warnings, count, anyMethodIds, mocks),
+        return new DetailedResult(new Result(folders, warnings, count, anyMethodIds, mocks, seededProfile),
                 Map.copyOf(mocksByRequestId));
     }
 
@@ -164,6 +172,9 @@ public final class ManifestImporter {
             nextMocks.addAll(result.mocks());
             updated = updated.withMocks(nextMocks);
         }
+        if (!result.profile().equals(updated.mockProfile())) {
+            updated = updated.withMockProfile(result.profile());
+        }
         return updated;
     }
 
@@ -182,14 +193,15 @@ public final class ManifestImporter {
             skippedCookies += (int) endpoint.getParameters().stream()
                     .filter(p -> ParameterLocation.COOKIE.equals(p.getIn())).count();
             String url = "${" + BASE_URL_VARIABLE + "}" + prefix + url(endpoint.getPath(), variables, warnings, endpoint);
+            List<DeclaredResponse> responses = extras.responsesAt(indexed.index());
+            String responseSchemaHash = ManifestMockGenerator.responseSchemaHash(responses, schemas);
             RequestItem request = new RequestItem(null, uniqueName(endpoint, usedNames),
                     method(endpoint),
                     url, pairs(endpoint, ParameterLocation.QUERY), pairs(endpoint, ParameterLocation.HEADER),
                     requestAuth(endpoint, folderAuth), body(endpoint, schemas), null,
                     isBlank(endpoint.getId()) ? null : endpoint.getId(),
-                    isBlank(endpoint.getId()) ? null : snapshot(endpoint, url, schemas));
+                    isBlank(endpoint.getId()) ? null : snapshot(endpoint, url, schemas, responseSchemaHash));
             items.add(request);
-            List<DeclaredResponse> responses = extras.responsesAt(indexed.index());
             List<MockRule> generated = ManifestMockGenerator.generateForEndpoint(endpoint, responses, extras.errors(),
                     prefix, schemas, profile, warnings);
             if (!generated.isEmpty()) {
@@ -204,7 +216,8 @@ public final class ManifestImporter {
         return new Folder(null, name, auth, null, new ArrayList<>(variables.values()), null, items);
     }
 
-    private static ImportedSnapshot snapshot(Endpoint endpoint, String url, Map<String, Schema> schemas) {
+    private static ImportedSnapshot snapshot(Endpoint endpoint, String url, Map<String, Schema> schemas,
+                                             String responseSchemaHash) {
         List<ImportedSnapshot.Parameter> parameters = new ArrayList<>();
         for (Parameter parameter : endpoint.getParameters()) {
             parameters.add(new ImportedSnapshot.Parameter(parameter.getName(), parameter.getIn(),
@@ -217,7 +230,7 @@ public final class ManifestImporter {
         String bodySchemaHash = endpoint.getBody() == null ? null
                 : SchemaFingerprint.of(endpoint.getBody().getSchema(), schemas);
         return new ImportedSnapshot(endpoint.getMethod().toUpperCase(Locale.ROOT), endpoint.getPath(), url, handler,
-                parameters, bodyContentType, bodySchemaHash);
+                parameters, bodyContentType, bodySchemaHash, responseSchemaHash);
     }
 
     private static String unusable(Endpoint endpoint) {

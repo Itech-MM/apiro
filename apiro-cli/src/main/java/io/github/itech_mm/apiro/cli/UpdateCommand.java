@@ -129,9 +129,30 @@ public final class UpdateCommand implements Command {
             out.println("No longer in code, kept:");
             diff.removed().forEach(gone -> out.println("  " + gone.requestId() + "  " + gone.requestName()));
         }
+        printMockChanges(diff.mockChanges(), out);
         ImportReport.authVariables(project, entry.name(), linked.names(), out);
         ImportReport.warnIfNoBaseUrl(project, entry.name(), err);
         return 0;
+    }
+
+    private static void printMockChanges(ManifestDiff.MockChanges mocks, PrintStream out) {
+        if (mocks == null || !mocks.hasChanges()) {
+            return;
+        }
+        List<String> parts = new ArrayList<>();
+        if (!mocks.added().isEmpty()) {
+            parts.add(mocks.added().size() + " added");
+        }
+        if (!mocks.regenerated().isEmpty()) {
+            parts.add(mocks.regenerated().size() + " regenerated");
+        }
+        if (!mocks.outOfDate().isEmpty()) {
+            parts.add(mocks.outOfDate().size() + " out of date (edited, kept)");
+        }
+        if (!mocks.endpointRemoved().isEmpty()) {
+            parts.add(mocks.endpointRemoved().size() + " endpoint removed (kept)");
+        }
+        out.println("Mocks: " + String.join(", ", parts));
     }
 
     private static void printAdded(List<ManifestDiff.Added> added, PrintStream out) {

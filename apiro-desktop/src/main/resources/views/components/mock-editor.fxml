@@ -34,6 +34,8 @@
                 <HBox spacing="10" alignment="CENTER_LEFT">
                     <CheckBox fx:id="enabledCheck" text="Enabled" />
                     <Label fx:id="sourceBadge" styleClass="mock-source-badge" />
+                    <Label fx:id="driftBadge" styleClass="mock-source-badge" visible="false" managed="false" />
+                    <Label fx:id="caseHeaderBadge" styleClass="mock-case-badge" visible="false" managed="false" />
                     <Region HBox.hgrow="ALWAYS" />
                     <Label text="Priority" styleClass="settings-field-label" />
                     <TextField fx:id="priorityField" prefWidth="72" promptText="0" styleClass="kv-field" />
@@ -45,6 +47,18 @@
                            styleClass="mock-warning-text" />
                     <Button fx:id="fixShadowButton" text="Fix priority" styleClass="link-button"
                             minWidth="-Infinity" onAction="#onFixShadow" />
+                </HBox>
+                <HBox fx:id="driftWarningBox" spacing="10" alignment="CENTER_LEFT"
+                      styleClass="mock-drift-warning" visible="false" managed="false">
+                    <Label fx:id="driftWarningLabel" wrapText="true" minHeight="-Infinity"
+                           HBox.hgrow="ALWAYS" maxWidth="1.7976931348623157E308"
+                           styleClass="mock-warning-text" />
+                    <Button fx:id="viewDiffButton" text="View diff" styleClass="link-button"
+                            minWidth="-Infinity" onAction="#onViewDiff" />
+                    <Button fx:id="regenerateButton" text="Regenerate" styleClass="link-button"
+                            minWidth="-Infinity" onAction="#onRegenerate" />
+                    <Button fx:id="keepManualButton" text="Convert to manual" styleClass="link-button"
+                            minWidth="-Infinity" onAction="#onConvertToManual" />
                 </HBox>
                 <VBox spacing="4">
                     <Label text="Rule name" styleClass="settings-field-label" />

@@ -18,6 +18,7 @@ import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.manifest.ManifestMockGenerator;
 import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import io.github.itech_mm.apiro.session.OpenProject;
@@ -58,6 +59,9 @@ public class MocksController implements Routable {
 
     @FXML
     private TextField filterField;
+
+    @FXML
+    private Button profileButton;
 
     @FXML
     private Button testMatchButton;
@@ -128,6 +132,7 @@ public class MocksController implements Routable {
         saveButton.setDisable(true);
         revertButton.setDisable(true);
         testMatchButton.setDisable(true);
+        profileButton.setDisable(true);
         subscriptions.on(projectCombo.valueProperty(), (obs, oldValue, newValue) -> onProjectPicked(newValue));
         subscriptions.on(filterField.textProperty(), (obs, oldValue, newValue) -> {
             if (editor != null) {
@@ -243,6 +248,49 @@ public class MocksController implements Routable {
     private void onRevert() {
         pending.clear(loadedProjectId);
         load();
+    }
+
+    @FXML
+    private void onMockProfile() {
+        if (target == null) {
+            return;
+        }
+        Optional<MockProfileDialog.Result> updated = MockProfileDialog.show(owner(), target.project().mockProfile());
+        if (updated.isEmpty()) {
+            return;
+        }
+        MockProfileDialog.Result choice = updated.get();
+        boolean editorWasClean = editor == null || MockRules.sameRules(editor.getRules(), baseline);
+        target.updateProject(project -> {
+            Project next = project.withMockProfile(choice.profile());
+            if (choice.applyToUnedited()) {
+                List<MockRule> updatedRules = ManifestMockGenerator.applyProfileToRules(project.mocks(),
+                        choice.profile());
+                next = next.withMocks(updatedRules);
+            }
+            return next;
+        });
+        if (choice.applyToUnedited() && editor != null) {
+            List<MockRule> currentEditorRules = editor.getRules();
+            List<MockRule> updatedEditorRules = ManifestMockGenerator.applyProfileToRules(currentEditorRules,
+                    choice.profile());
+            if (!MockRules.sameRules(currentEditorRules, updatedEditorRules)) {
+                editor.setRules(updatedEditorRules);
+            }
+            if (editorWasClean) {
+                baseline = target.project().mocks();
+            }
+        }
+        try {
+            target.save();
+            status.show(choice.applyToUnedited()
+                    ? "Mock profile saved and applied to unedited generated rules"
+                    : "Mock profile saved");
+        } catch (IOException error) {
+            String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+            status.show("Mock profile updated, file not saved: " + detail);
+        }
+        refreshActions();
     }
 
     @FXML
@@ -366,6 +414,9 @@ public class MocksController implements Routable {
         content.setManaged(open);
         emptyState.setVisible(!open);
         emptyState.setManaged(!open);
+        if (profileButton != null) {
+            profileButton.setDisable(!open);
+        }
         syncCombo();
         refreshEnvBanner();
     }
@@ -469,6 +520,9 @@ public class MocksController implements Routable {
     }
 
     private void refreshActions() {
+        if (profileButton != null) {
+            profileButton.setDisable(target == null);
+        }
         if (editor == null || target == null) {
             if (testMatchButton != null) {
                 testMatchButton.setDisable(true);
