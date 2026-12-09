@@ -3,6 +3,9 @@ package io.github.itech_mm.apiro.ui.page.mocks;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 
 import io.github.itech_framework.core.annotations.dependency.Use;
@@ -19,7 +22,9 @@ import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.service.manifest.ManifestMockGenerator;
+import io.github.itech_mm.apiro.service.mock.MockHttpServer;
 import io.github.itech_mm.apiro.service.mock.MockRules;
+import io.github.itech_mm.apiro.service.mock.MockServerLog;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
@@ -32,11 +37,18 @@ import io.github.itech_mm.apiro.ui.component.MockRuleEditorView;
 import javafx.animation.PauseTransition;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
+import javafx.scene.control.Tooltip;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -82,6 +94,26 @@ public class MocksController implements Routable {
     private Button envActionButton;
 
     @FXML
+    private HBox serverBar;
+    @FXML
+    private TextField serverPortField;
+    @FXML
+    private CheckBox serverCorsCheck;
+    @FXML
+    private Button serverToggleButton;
+    @FXML
+    private Hyperlink serverUrlLink;
+    @FXML
+    private Label serverProjectLabel;
+    @FXML
+    private Button serverHitsButton;
+    @FXML
+    private Button serverClearLogsButton;
+    @FXML
+    private VBox serverLogDrawer;
+    @FXML
+    private ListView<MockServerLog> serverLogList;
+    @FXML
     private StackPane editorHost;
 
     @Use
@@ -95,6 +127,8 @@ public class MocksController implements Routable {
 
     @Use
     private MocksDraft pending;
+    @Use
+    private MockServerService serverService;
 
     @FxUse(scope = FxScope.PROTOTYPE)
     private FxProvider<MockRuleEditorView> editors;
@@ -112,6 +146,8 @@ public class MocksController implements Routable {
     private boolean syncingProjects;
     private boolean navigated;
     private boolean disposed;
+    private boolean logsVisible;
+    private static final DateTimeFormatter HIT_TIME = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault());
 
     @OnInit
     private void init() {
@@ -141,6 +177,7 @@ public class MocksController implements Routable {
         });
         subscriptions.on(session.projects(), change -> onProjectsChanged());
         subscriptions.on(pending.targetVersionProperty(), (obs, oldValue, newValue) -> applyRequestedTarget());
+        setupServerBar();
         prepareTarget(fallback());
         if (target != null) {
             busy.show("Loading mocks...");
@@ -241,6 +278,7 @@ public class MocksController implements Routable {
             String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
             status.show("Mock rules applied, file not saved: " + detail);
         }
+        serverService.updateIfRunning(target.project(), target.environmentIdProperty().get());
         refreshActions();
     }
 
@@ -290,6 +328,7 @@ public class MocksController implements Routable {
             String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
             status.show("Mock profile updated, file not saved: " + detail);
         }
+        serverService.updateIfRunning(target.project(), target.environmentIdProperty().get());
         refreshActions();
     }
 
@@ -338,6 +377,7 @@ public class MocksController implements Routable {
             status.show("Created and activated Mock environment (save failed)");
         }
         refreshEnvBanner();
+        refreshServerBar();
     }
 
     private static List<Variable> copyMockVariables(Project project, String activeId) {
@@ -425,7 +465,10 @@ public class MocksController implements Routable {
         targetSubscriptions.close();
         if (next != null) {
             targetSubscriptions.on(next.projectProperty(), (obs, oldProject, newProject) -> onProjectUpdated(newProject));
-            targetSubscriptions.on(next.environmentIdProperty(), (obs, oldId, newId) -> refreshEnvBanner());
+            targetSubscriptions.on(next.environmentIdProperty(), (obs, oldId, newId) -> {
+                refreshEnvBanner();
+                serverService.updateIfRunning(next.project(), newId);
+            });
         }
     }
 
@@ -470,6 +513,7 @@ public class MocksController implements Routable {
                 editor.setRules(next);
             }
         }
+        serverService.updateIfRunning(newProject, target == null ? "" : target.environmentIdProperty().get());
         refreshActions();
         refreshEnvBanner();
     }
@@ -588,6 +632,164 @@ public class MocksController implements Routable {
             }
         }
         return Optional.empty();
+    }
+
+    private void setupServerBar() {
+        serverPortField.setText(String.valueOf(serverService.preferredPort()));
+        serverCorsCheck.setSelected(serverService.preferredCors());
+        serverUrlLink.setTooltip(new Tooltip("Click to copy local mock server URL"));
+        serverLogList.setItems(serverService.recentLogs());
+        serverLogList.setPlaceholder(new Label("No HTTP requests received yet."));
+        serverLogList.setCellFactory(view -> new ListCell<>() {
+            @Override
+            protected void updateItem(MockServerLog item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    return;
+                }
+                String stamp = HIT_TIME.format(Instant.ofEpochMilli(item.timestampMillis()));
+                String detail;
+                if (!item.failure().isBlank()) {
+                    detail = "failed (" + item.failure() + ")";
+                } else if (item.matched()) {
+                    detail = item.status() + "  matched: " + item.ruleName() + " (" + item.millis() + " ms)";
+                } else if (!item.ruleName().isBlank()) {
+                    detail = item.status() + "  " + item.ruleName() + " (" + item.millis() + " ms)";
+                } else {
+                    detail = item.status() + "  no rule matched (" + item.millis() + " ms)";
+                }
+                setText("[" + stamp + "]  " + item.method() + " " + item.path() + "  ->  " + detail);
+            }
+        });
+        serverLogList.setOnMouseClicked(event -> {
+            MockServerLog selected = serverLogList.getSelectionModel().getSelectedItem();
+            if (selected != null && selected.matched() && !selected.ruleName().isBlank()) {
+                jumpToRuleByName(selected.ruleName());
+            }
+        });
+        subscriptions.on(serverService.runningProperty(), (obs, oldVal, newVal) -> refreshServerBar());
+        subscriptions.on(serverService.baseUrlProperty(), (obs, oldVal, newVal) -> refreshServerBar());
+        subscriptions.on(serverService.hitCountProperty(), (obs, oldVal, newVal) -> refreshServerHits());
+        subscriptions.on(serverService.projectNameProperty(), (obs, oldVal, newVal) -> refreshServerBar());
+        refreshServerBar();
+        refreshServerHits();
+    }
+
+    @FXML
+    private void onServerToggle() {
+        if (serverService.isRunning()) {
+            serverService.stop();
+            status.show("Mock server stopped");
+            return;
+        }
+        if (target == null) {
+            return;
+        }
+        int port;
+        try {
+            port = Integer.parseInt(serverPortField.getText() == null ? "" : serverPortField.getText().trim());
+            if (port < 1 || port > 65535) {
+                throw new NumberFormatException();
+            }
+        } catch (NumberFormatException error) {
+            AlertDialog.builder().level(AlertDialog.Level.ERROR).title("Invalid port")
+                    .message("Enter a TCP port between 1 and 65535 (default " + MockHttpServer.DEFAULT_PORT + ").")
+                    .addOwner(owner()).addButton("OK", null).build().showAsync();
+            return;
+        }
+        List<MockRule> rules = editor == null ? target.project().mocks() : editor.getRules();
+        try {
+            serverService.start(target.project(), target.environmentIdProperty().get(), rules,
+                    port, serverCorsCheck.isSelected());
+            status.show("Mock server listening on " + serverService.baseUrlProperty().get());
+        } catch (IOException error) {
+            String detail = error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+            AlertDialog.builder().level(AlertDialog.Level.ERROR).title("Could not start mock server")
+                    .message("Failed to bind " + MockHttpServer.DEFAULT_HOST + ":" + port + ": " + detail)
+                    .addOwner(owner()).addButton("OK", null).build().showAsync();
+        }
+    }
+
+    @FXML
+    private void onCopyServerUrl() {
+        String url = serverService.baseUrlProperty().get();
+        if (url == null || url.isBlank()) {
+            return;
+        }
+        ClipboardContent content = new ClipboardContent();
+        content.putString(url);
+        Clipboard.getSystemClipboard().setContent(content);
+        status.show("Copied " + url + " to clipboard");
+    }
+
+    @FXML
+    private void onToggleServerLogs() {
+        logsVisible = !logsVisible;
+        serverLogDrawer.setVisible(logsVisible);
+        serverLogDrawer.setManaged(logsVisible);
+        refreshServerHits();
+    }
+
+    @FXML
+    private void onClearServerLogs() {
+        serverService.clearLogs();
+    }
+
+    private void jumpToRuleByName(String ruleName) {
+        if (editor == null) {
+            return;
+        }
+        for (MockRule rule : editor.getRules()) {
+            String label = rule.name().isBlank() ? rule.match().path() : rule.name();
+            if (ruleName.equals(label)) {
+                if (filterField.getText() != null && !filterField.getText().isBlank()) {
+                    filterField.setText("");
+                }
+                editor.selectRule(rule.id());
+                return;
+            }
+        }
+    }
+
+    private void refreshServerBar() {
+        if (serverToggleButton == null) {
+            return;
+        }
+        boolean active = serverService.isRunning();
+        boolean hasProject = target != null;
+        serverToggleButton.setText(active ? "Stop Server" : "Start Server");
+        serverToggleButton.setDisable(!active && !hasProject);
+        serverPortField.setDisable(active);
+        serverCorsCheck.setDisable(active);
+        serverBar.getStyleClass().remove("mock-server-bar-active");
+        if (active) {
+            serverBar.getStyleClass().add("mock-server-bar-active");
+        }
+        String url = serverService.baseUrlProperty().get();
+        boolean showUrl = active && url != null && !url.isBlank();
+        serverUrlLink.setText(showUrl ? url : "");
+        serverUrlLink.setVisible(showUrl);
+        serverUrlLink.setManaged(showUrl);
+        boolean otherProject = active && target != null && !target.project().id().equals(serverService.runningProjectId());
+        String servingName = serverService.projectNameProperty().get();
+        serverProjectLabel.setText(otherProject && servingName != null && !servingName.isBlank()
+                ? "(serving " + servingName + ")"
+                : "");
+        serverProjectLabel.setVisible(otherProject);
+        serverProjectLabel.setManaged(otherProject);
+    }
+
+    private void refreshServerHits() {
+        if (serverHitsButton == null) {
+            return;
+        }
+        long hits = serverService.hitCountProperty().get();
+        String countText = hits + (hits == 1L ? " hit" : " hits");
+        serverHitsButton.setText(logsVisible ? countText + " (hide)" : countText + " (logs)");
+        boolean showClear = logsVisible && hits > 0L;
+        serverClearLogsButton.setVisible(showClear);
+        serverClearLogsButton.setManaged(showClear);
     }
 
     private Stage owner() {

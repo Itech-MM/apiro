@@ -5,6 +5,7 @@ import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.ScenarioItem;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -12,6 +13,9 @@ import java.util.stream.Collectors;
 final class ProjectLookup {
 
     record Found(RequestItem request, String path) {
+    }
+
+    record FoundScenario(ScenarioItem scenario, String path) {
     }
 
     private ProjectLookup() {
@@ -102,6 +106,51 @@ final class ProjectLookup {
                 String path = prefix + folder.name();
                 result.add(new FolderPath(folder, path));
                 collectFolders(folder.items(), path + " / ", result);
+            }
+        }
+    }
+
+    static List<FoundScenario> scenarios(Project project) {
+        List<FoundScenario> result = new ArrayList<>();
+        collectScenarios(project.items(), "", result);
+        return result;
+    }
+
+    static FoundScenario scenario(Project project, String reference) {
+        List<FoundScenario> all = scenarios(project);
+        for (FoundScenario candidate : all) {
+            if (candidate.scenario().id().equals(reference)) {
+                return candidate;
+            }
+        }
+        List<FoundScenario> matches = all.stream()
+                .filter(candidate -> candidate.path().equals(reference) || candidate.scenario().name().equals(reference))
+                .toList();
+        if (matches.isEmpty()) {
+            matches = all.stream()
+                    .filter(candidate -> candidate.path().equalsIgnoreCase(reference)
+                            || candidate.scenario().name().equalsIgnoreCase(reference))
+                    .toList();
+        }
+        if (matches.size() == 1) {
+            return matches.get(0);
+        }
+        if (matches.size() > 1) {
+            String choices = matches.stream()
+                    .map(candidate -> "  " + candidate.scenario().id() + "  " + candidate.path())
+                    .collect(Collectors.joining(System.lineSeparator()));
+            throw new CliException("More than one scenario is named '" + reference + "'. Use one of these ids:"
+                    + System.lineSeparator() + choices);
+        }
+        throw new CliException("No scenario '" + reference + "'. Run 'apiro scenario list <project>' to see scenarios.");
+    }
+
+    private static void collectScenarios(List<ProjectItem> items, String prefix, List<FoundScenario> result) {
+        for (ProjectItem item : items) {
+            if (item instanceof ScenarioItem scenario) {
+                result.add(new FoundScenario(scenario, prefix + scenario.name()));
+            } else if (item instanceof Folder folder) {
+                collectScenarios(folder.items(), prefix + folder.name() + " / ", result);
             }
         }
     }

@@ -76,10 +76,17 @@ public final class ScenarioRunner {
 
     public ScenarioResult run(Project project, String environmentId, ScenarioItem scenario,
                               List<Variable> datasetRow, CancelToken token, ScenarioListener listener) {
+        return run(project, environmentId, scenario, List.of(), datasetRow, token, listener);
+    }
+
+    public ScenarioResult run(Project project, String environmentId, ScenarioItem scenario,
+                              List<Variable> variableOverrides, List<Variable> datasetRow,
+                              CancelToken token, ScenarioListener listener) {
         Objects.requireNonNull(project);
         Objects.requireNonNull(scenario);
         Objects.requireNonNull(token);
         Objects.requireNonNull(listener);
+        List<Variable> runtimeVars = mergeRuntime(variableOverrides, scenario.variables());
         List<Variable> rowVars = datasetRow == null ? List.of() : List.copyOf(datasetRow);
         long started = System.nanoTime();
         ScenarioGraph.Plan plan = ScenarioGraph.plan(scenario);
@@ -115,10 +122,10 @@ public final class ScenarioRunner {
             if (current.auth() != null) {
                 inherited = current.auth();
             }
-            StepResult raw = execute(project, environmentId, scenario, current, inherited, extracted, rowVars, token)
+            StepResult raw = execute(project, environmentId, runtimeVars, current, inherited, extracted, rowVars, token)
                     .withPass(pass);
-            Route route = selectRoute(project, environmentId, scenario, current, raw, plan, extracted, rowVars,
-                    edgeTraversals);
+            Route route = selectRoute(project, environmentId, scenario, runtimeVars, current, raw, plan, extracted,
+                    rowVars, edgeTraversals);
             StepResult result = route.decision() == null ? raw : raw.withBranch(route.decision());
             results.add(result);
             listener.onStepFinished(result);
@@ -192,12 +199,18 @@ public final class ScenarioRunner {
 
     public DatasetResult runDataset(Project project, String environmentId, ScenarioItem scenario,
                                     CsvData.Table table, CancelToken token, DatasetListener listener) {
+        return runDataset(project, environmentId, scenario, List.of(), table, scenario.dataset(), token, listener);
+    }
+
+    public DatasetResult runDataset(Project project, String environmentId, ScenarioItem scenario,
+                                    List<Variable> variableOverrides, CsvData.Table table,
+                                    DatasetConfig overrideConfig, CancelToken token, DatasetListener listener) {
         Objects.requireNonNull(project);
         Objects.requireNonNull(scenario);
         Objects.requireNonNull(token);
         Objects.requireNonNull(listener);
         long started = System.nanoTime();
-        DatasetConfig config = scenario.dataset();
+        DatasetConfig config = overrideConfig != null ? overrideConfig : scenario.dataset();
         CsvData.Table selected = config == null ? table : CsvData.slice(table, config.startRow(), config.endRow());
         if (selected == null || selected.isEmpty()) {
             DatasetResult empty = new DatasetResult(scenario.id(), ScenarioResult.State.INVALID,
@@ -223,7 +236,7 @@ public final class ScenarioRunner {
             listener.onIterationStarted(rowNumber, total, rowData);
             ScenarioListener rowListener = listener.iterationListener(rowNumber, total, rowData);
             List<Variable> rowVars = CsvData.rowVariables(i, total, rowData);
-            ScenarioResult result = run(project, environmentId, scenario, rowVars, token,
+            ScenarioResult result = run(project, environmentId, scenario, variableOverrides, rowVars, token,
                     rowListener == null ? ScenarioListener.NONE : rowListener);
             DatasetResult.IterationResult iteration = new DatasetResult.IterationResult(rowNumber, rowData, result);
             iterations.add(iteration);
@@ -261,10 +274,10 @@ public final class ScenarioRunner {
         return datasetResult;
     }
 
-    private static Route selectRoute(Project project, String environmentId, ScenarioItem scenario, Step current,
-                                     StepResult stepResult, ScenarioGraph.Plan plan,
-                                     Map<String, String> extracted, List<Variable> datasetRow,
-                                     Map<String, Integer> edgeTraversals) {
+    private static Route selectRoute(Project project, String environmentId, ScenarioItem scenario,
+                                     List<Variable> runtimeVars, Step current, StepResult stepResult,
+                                     ScenarioGraph.Plan plan, Map<String, String> extracted,
+                                     List<Variable> datasetRow, Map<String, Integer> edgeTraversals) {
         if (stepResult.state() == StepResult.State.CANCELLED) {
             return new Route(null, null, false, 0);
         }
@@ -273,7 +286,7 @@ public final class ScenarioRunner {
             return new Route(null, null, false, 0);
         }
         VariableResolver resolver = VariableResolver.forItem(project, environmentId, current.requestId(),
-                scenario.variables(), literalLayer(extracted, datasetRow));
+                runtimeVars, literalLayer(extracted, datasetRow));
         int exhaustedMax = 0;
         if (stepResult.state() == StepResult.State.FAILED) {
             for (Edge edge : outgoing) {
@@ -360,7 +373,7 @@ public final class ScenarioRunner {
                 edge.displayLabel(), reason);
     }
 
-    private StepResult execute(Project project, String environmentId, ScenarioItem scenario, Step step,
+    private StepResult execute(Project project, String environmentId, List<Variable> runtimeVars, Step step,
                                AuthConfig auth, Map<String, String> extracted, List<Variable> datasetRow,
                                CancelToken token) {
         if (!pause(step.delayMillis(), token)) {
@@ -373,7 +386,7 @@ public final class ScenarioRunner {
         PreparedRequest prepared;
         try {
             prepared = RequestPreparer.prepareStep(project, environmentId, step, auth,
-                    scenario.variables(), literalLayer(extracted, datasetRow), defaultSettings);
+                    runtimeVars, literalLayer(extracted, datasetRow), defaultSettings);
         } catch (RuntimeException error) {
             return failed(step, messageOf(error), started);
         }
@@ -392,11 +405,11 @@ public final class ScenarioRunner {
         if (outcome instanceof SendOutcome.Failed failure) {
             return failed(step, failure.message(), started);
         }
-        return evaluate(project, environmentId, scenario, step, extracted, datasetRow,
+        return evaluate(project, environmentId, runtimeVars, step, extracted, datasetRow,
                 ((SendOutcome.Done) outcome).result(), started);
     }
 
-    private static StepResult evaluate(Project project, String environmentId, ScenarioItem scenario, Step step,
+    private static StepResult evaluate(Project project, String environmentId, List<Variable> runtimeVars, Step step,
                                        Map<String, String> extracted, List<Variable> datasetRow,
                                        ExchangeResult exchange, long started) {
         ResponseContext context = ResponseContext.of(exchange.response());
@@ -405,7 +418,7 @@ public final class ScenarioRunner {
             extracted.put(variable.key(), variable.value());
         }
         VariableResolver resolver = VariableResolver.forItem(project, environmentId, step.requestId(),
-                scenario.variables(), literalLayer(extracted, datasetRow));
+                runtimeVars, literalLayer(extracted, datasetRow));
         List<Assertions.Result> assertions = Assertions.checkAll(step.assertions(), context, resolver::resolve);
         List<String> problems = new ArrayList<>();
         for (Extractors.Result extraction : extractions) {
@@ -421,6 +434,17 @@ public final class ScenarioRunner {
         StepResult.State state = problems.isEmpty() ? StepResult.State.PASSED : StepResult.State.FAILED;
         return new StepResult(step, state, String.join("; ", problems), elapsed(started), exchange, extractions,
                 assertions);
+    }
+
+    private static List<Variable> mergeRuntime(List<Variable> overrides, List<Variable> scenarioVars) {
+        List<Variable> merged = new ArrayList<>();
+        if (overrides != null && !overrides.isEmpty()) {
+            merged.addAll(overrides);
+        }
+        if (scenarioVars != null && !scenarioVars.isEmpty()) {
+            merged.addAll(scenarioVars);
+        }
+        return merged;
     }
 
     private static List<Variable> literalLayer(Map<String, String> extracted, List<Variable> datasetRow) {

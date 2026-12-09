@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.service.scenario;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
+import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RunRecord;
 import io.github.itech_mm.apiro.model.RunStep;
 import io.github.itech_mm.apiro.model.ScenarioItem;
@@ -11,9 +12,11 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -43,6 +46,65 @@ public final class RunRecords {
         log.append(RunLog.summary(result)).append('\n');
         return new RunRecord(String.valueOf(startedAt), startedAt, scenario.name(), environmentName,
                 result.state().name(), result.message(), result.millis(), steps, log.toString(), mocked);
+    }
+
+    public static Map<String, String> stepLabels(Project project, ScenarioItem scenario) {
+        Map<String, String> labels = new HashMap<>();
+        if (scenario == null) {
+            return labels;
+        }
+        for (Step step : scenario.steps()) {
+            String label = step.name();
+            if (label.isBlank() && project != null) {
+                label = project.findItem(step.requestId())
+                        .filter(RequestItem.class::isInstance)
+                        .map(RequestItem.class::cast)
+                        .map(RequestItem::name)
+                        .orElse("");
+            }
+            labels.put(step.id(), label.isBlank() ? RunLog.label(step) : label);
+        }
+        return labels;
+    }
+
+    public static RunRecord ofDataset(ScenarioItem scenario, String environmentName, long startedAt,
+                                      DatasetResult result, Map<String, String> labels, boolean mocked) {
+        return ofDataset(scenario, environmentName, startedAt, result,
+                step -> labels != null && labels.containsKey(step.id())
+                        ? labels.get(step.id())
+                        : RunLog.label(step),
+                mocked);
+    }
+
+    public static RunRecord ofDataset(ScenarioItem scenario, String environmentName, long startedAt,
+                                      DatasetResult result, Function<Step, String> labels, boolean mocked) {
+        List<RunStep> steps = new ArrayList<>();
+        StringBuilder log = new StringBuilder();
+        int total = result.iterations().size();
+        for (DatasetResult.IterationResult iter : result.iterations()) {
+            log.append("=== Row ").append(iter.rowNumber()).append('/').append(total).append(" ===\n");
+            ScenarioResult rowResult = iter.result();
+            if (rowResult == null) {
+                continue;
+            }
+            if (rowResult.steps().isEmpty() && rowResult.state() != ScenarioResult.State.PASSED
+                    && rowResult.state() != ScenarioResult.State.CANCELLED) {
+                steps.add(new RunStep("", "[Row " + iter.rowNumber() + "]", "FAILED", 0, rowResult.millis(),
+                        rowResult.message(), rowResult.message()));
+            } else {
+                for (StepResult step : rowResult.steps()) {
+                    String baseLabel = labels.apply(step.step());
+                    String rowLabel = "[Row " + iter.rowNumber() + "] " + baseLabel;
+                    steps.add(new RunStep(step.step().id(), rowLabel, step.state().name(), step.status(),
+                            step.millis(), step.message(), StepSummary.describe(step)));
+                    RunLog.stepLines(step, baseLabel).forEach(line -> log.append(line).append('\n'));
+                }
+            }
+            log.append(RunLog.summary(rowResult)).append("\n\n");
+        }
+        log.append(RunLog.datasetSummary(result)).append('\n');
+        return new RunRecord(String.valueOf(startedAt), startedAt, scenario.name(), environmentName,
+                result.state().name(), RunLog.datasetSummary(result), result.millis(), steps, log.toString(), mocked);
     }
 
     public static List<RunRecord> add(List<RunRecord> existing, RunRecord next, int limit) {

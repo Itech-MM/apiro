@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-
 <StackPane fx:id="root" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
            fx:controller="io.github.itech_mm.apiro.ui.page.mocks.MocksController" styleClass="page">
     <VBox fx:id="content" spacing="12" styleClass="settings-content">
@@ -20,6 +18,22 @@
             <Label fx:id="envBannerLabel" wrapText="true" minHeight="-Infinity" HBox.hgrow="ALWAYS" />
             <Button fx:id="envActionButton" styleClass="link-button" minWidth="-Infinity" onAction="#onEnvAction" />
         </HBox>
+        <VBox spacing="6">
+            <HBox fx:id="serverBar" alignment="CENTER_LEFT" spacing="8" styleClass="mock-server-bar">
+                <Label text="HTTP Server:" styleClass="mock-server-label" minWidth="-Infinity" />
+                <TextField fx:id="serverPortField" promptText="9000" prefWidth="72" styleClass="mock-field mock-server-port" />
+                <CheckBox fx:id="serverCorsCheck" text="CORS" minWidth="-Infinity" />
+                <Button fx:id="serverToggleButton" text="Start Server" minWidth="-Infinity" onAction="#onServerToggle" />
+                <Hyperlink fx:id="serverUrlLink" styleClass="mock-server-url" minWidth="-Infinity" visible="false" managed="false" onAction="#onCopyServerUrl" />
+                <Label fx:id="serverProjectLabel" styleClass="mock-rule-meta" visible="false" managed="false" />
+                <Region HBox.hgrow="ALWAYS" />
+                <Button fx:id="serverHitsButton" text="0 hits" styleClass="link-button" minWidth="-Infinity" onAction="#onToggleServerLogs" />
+                <Button fx:id="serverClearLogsButton" text="Clear" styleClass="link-button" minWidth="-Infinity" visible="false" managed="false" onAction="#onClearServerLogs" />
+            </HBox>
+            <VBox fx:id="serverLogDrawer" spacing="4" styleClass="mock-server-log-box" visible="false" managed="false">
+                <ListView fx:id="serverLogList" prefHeight="132" styleClass="mock-endpoint-list mock-server-log" />
+            </VBox>
+        </VBox>
         <StackPane fx:id="editorHost" VBox.vgrow="ALWAYS" />
     </VBox>
     <VBox fx:id="emptyState" alignment="CENTER" spacing="8" maxWidth="480" visible="false" managed="false">
