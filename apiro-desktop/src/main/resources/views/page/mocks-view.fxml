@@ -3,22 +3,21 @@
 <?import javafx.scene.layout.*?>
 <StackPane fx:id="root" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
            fx:controller="io.github.itech_mm.apiro.ui.page.mocks.MocksController" styleClass="page">
-    <VBox fx:id="content" spacing="12" styleClass="settings-content">
-        <HBox alignment="CENTER_LEFT" spacing="8">
-            <Label text="Mocks" styleClass="settings-page-title" minWidth="-Infinity" />
-            <ComboBox fx:id="projectCombo" prefWidth="220" />
-            <Region HBox.hgrow="ALWAYS" />
-            <TextField fx:id="filterField" promptText="Filter rules" prefWidth="210" styleClass="mock-field" />
-            <Button fx:id="profileButton" text="Mock profile" styleClass="link-button" minWidth="-Infinity" onAction="#onMockProfile" />
-            <Button fx:id="testMatchButton" text="Test match" styleClass="link-button" minWidth="-Infinity" onAction="#onTestMatch" />
-            <Button fx:id="revertButton" text="Revert" styleClass="link-button" minWidth="-Infinity" onAction="#onRevert" />
-            <Button fx:id="saveButton" text="Save" minWidth="-Infinity" onAction="#onSave" />
-        </HBox>
-        <HBox fx:id="envBanner" alignment="CENTER_LEFT" spacing="10" styleClass="mock-banner">
-            <Label fx:id="envBannerLabel" wrapText="true" minHeight="-Infinity" HBox.hgrow="ALWAYS" />
-            <Button fx:id="envActionButton" styleClass="link-button" minWidth="-Infinity" onAction="#onEnvAction" />
-        </HBox>
-        <VBox spacing="6">
+    <StackPane fx:id="workspaceHost">
+        <VBox fx:id="content" spacing="12" styleClass="settings-content">
+            <HBox alignment="CENTER_LEFT" spacing="8">
+                <Label text="Mocks" styleClass="settings-page-title" minWidth="-Infinity" />
+                <ComboBox fx:id="projectCombo" prefWidth="220" />
+                <Region HBox.hgrow="ALWAYS" />
+                <Button fx:id="profileButton" text="Mock profile" styleClass="link-button" minWidth="-Infinity" onAction="#onMockProfile" />
+                <Button fx:id="testMatchButton" text="Test match" styleClass="link-button" minWidth="-Infinity" onAction="#onTestMatch" />
+                <Button fx:id="revertButton" text="Revert" styleClass="link-button" minWidth="-Infinity" onAction="#onRevert" />
+                <Button fx:id="saveButton" text="Save" minWidth="-Infinity" onAction="#onSave" />
+            </HBox>
+            <HBox fx:id="envBanner" alignment="CENTER_LEFT" spacing="10" styleClass="mock-banner">
+                <Label fx:id="envBannerLabel" wrapText="true" minHeight="-Infinity" HBox.hgrow="ALWAYS" />
+                <Button fx:id="envActionButton" styleClass="link-button" minWidth="-Infinity" onAction="#onEnvAction" />
+            </HBox>
             <HBox fx:id="serverBar" alignment="CENTER_LEFT" spacing="8" styleClass="mock-server-bar">
                 <Label text="HTTP Server:" styleClass="mock-server-label" minWidth="-Infinity" />
                 <TextField fx:id="serverPortField" promptText="9000" prefWidth="72" styleClass="mock-field mock-server-port" />
@@ -27,15 +26,11 @@
                 <Hyperlink fx:id="serverUrlLink" styleClass="mock-server-url" minWidth="-Infinity" visible="false" managed="false" onAction="#onCopyServerUrl" />
                 <Label fx:id="serverProjectLabel" styleClass="mock-rule-meta" visible="false" managed="false" />
                 <Region HBox.hgrow="ALWAYS" />
-                <Button fx:id="serverHitsButton" text="0 hits" styleClass="link-button" minWidth="-Infinity" onAction="#onToggleServerLogs" />
-                <Button fx:id="serverClearLogsButton" text="Clear" styleClass="link-button" minWidth="-Infinity" visible="false" managed="false" onAction="#onClearServerLogs" />
+                <Button fx:id="serverHitsButton" text="Hide logs · 0 hits" styleClass="link-button" minWidth="-Infinity" onAction="#onToggleServerLogs" />
             </HBox>
-            <VBox fx:id="serverLogDrawer" spacing="4" styleClass="mock-server-log-box" visible="false" managed="false">
-                <ListView fx:id="serverLogList" prefHeight="132" styleClass="mock-endpoint-list mock-server-log" />
-            </VBox>
+            <StackPane fx:id="editorHost" VBox.vgrow="ALWAYS" />
         </VBox>
-        <StackPane fx:id="editorHost" VBox.vgrow="ALWAYS" />
-    </VBox>
+    </StackPane>
     <VBox fx:id="emptyState" alignment="CENTER" spacing="8" maxWidth="480" visible="false" managed="false">
         <Label text="Mocks" styleClass="welcome-title" />
         <Label text="Open a project to manage its mock rules and mock environments." styleClass="welcome-subtitle" />

@@ -8,6 +8,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
@@ -27,8 +29,18 @@ final class SettingsModal extends AbstractFxDialog {
 	private SettingsModal(Stage owner) {
 		super(owner, 0);
 		configureAnimation(0.99, 0);
+		if (owner != null && owner.getScene() != null
+				&& owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
+			rootPane.getStyleClass().add("dark-mode");
+		}
 		container.getStyleClass().add("alert-container");
 		buttons.setAlignment(Pos.CENTER_RIGHT);
+		rootPane.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+			if (event.getCode() == KeyCode.ESCAPE) {
+				close();
+				event.consume();
+			}
+		});
 		rootPane.getChildren().add(container);
 	}
 

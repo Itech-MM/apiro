@@ -7,6 +7,17 @@
 <HBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="root" spacing="16">
     <VBox spacing="8" prefWidth="290" minWidth="260">
+        <HBox spacing="6" alignment="CENTER_LEFT" styleClass="plugin-search-bar">
+            <Region styleClass="icon, icon-muted, icon-search" />
+            <TextField fx:id="searchField" promptText="Search rules..." styleClass="plugin-search-field"
+                       HBox.hgrow="ALWAYS" minWidth="0" />
+            <Button fx:id="clearSearchButton" styleClass="icon-button, icon-button-sm, plugin-search-clear"
+                    focusTraversable="false" visible="false" managed="false" onAction="#onClearSearch">
+                <graphic>
+                    <Region styleClass="icon, icon-sm, icon-close" />
+                </graphic>
+            </Button>
+        </HBox>
         <ListView fx:id="list" styleClass="settings-env-list, mock-endpoint-list" VBox.vgrow="ALWAYS" />
         <HBox spacing="4" alignment="CENTER_LEFT">
             <Button text="Add" styleClass="link-button" onAction="#onAdd" />

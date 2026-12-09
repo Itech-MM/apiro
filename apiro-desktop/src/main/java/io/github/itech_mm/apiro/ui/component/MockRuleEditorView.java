@@ -53,6 +53,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.KeyCode;
 import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -73,6 +74,12 @@ public class MockRuleEditorView {
     @FXML
     @Root
     private HBox root;
+
+    @FXML
+    private TextField searchField;
+
+    @FXML
+    private Button clearSearchButton;
 
     @FXML
     private ListView<EndpointGroup> list;
@@ -232,6 +239,7 @@ public class MockRuleEditorView {
     private EndpointGroup currentGroup;
     private Entry current;
     private int responseIndex;
+    private final Label listPlaceholder = new Label("No mock rules yet");
     private String filterText = "";
     private boolean loading;
     private boolean updatingList;
@@ -277,6 +285,9 @@ public class MockRuleEditorView {
         bodyEditor.setDiagnosticsProvider(DIAGNOSTICS);
         VariableStyler.install(bodyEditor);
 
+        listPlaceholder.getStyleClass().add("settings-page-hint");
+        listPlaceholder.setWrapText(true);
+        list.setPlaceholder(listPlaceholder);
         list.setItems(visibleGroups);
         list.setCellFactory(view -> new EndpointCell());
         list.getSelectionModel().selectedItemProperty().addListener((obs, old, next) -> {
@@ -290,6 +301,23 @@ public class MockRuleEditorView {
         newCaseButton.disableProperty().bind(list.getSelectionModel().selectedItemProperty().isNull());
         duplicateButton.disableProperty().bind(selectedId.isEmpty());
         deleteButton.disableProperty().bind(selectedId.isEmpty());
+
+        searchField.textProperty().addListener((obs, old, text) -> {
+            String raw = text == null ? "" : text;
+            boolean hasText = !raw.isEmpty();
+            clearSearchButton.setVisible(hasText);
+            clearSearchButton.setManaged(hasText);
+            filterText = raw.trim().toLowerCase(Locale.ROOT);
+            updateListPlaceholder(raw.trim());
+            applyFilter(selectedId.get());
+        });
+        searchField.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ESCAPE && searchField.getText() != null && !searchField.getText().isEmpty()) {
+                onClearSearch();
+                event.consume();
+            }
+        });
+        updateListPlaceholder("");
 
         wireListeners();
         editor.setDisable(true);
@@ -421,8 +449,38 @@ public class MockRuleEditorView {
     }
 
     public void setFilter(String filter) {
-        filterText = filter == null ? "" : filter.trim().toLowerCase(Locale.ROOT);
+        String raw = filter == null ? "" : filter;
+        if (searchField != null && !Objects.equals(searchField.getText(), raw)) {
+            searchField.setText(raw);
+            return;
+        }
+        filterText = raw.trim().toLowerCase(Locale.ROOT);
+        updateListPlaceholder(raw.trim());
         applyFilter(selectedId.get());
+    }
+
+    public void clearFilter() {
+        if (searchField != null && searchField.getText() != null && !searchField.getText().isEmpty()) {
+            searchField.clear();
+            return;
+        }
+        if (!filterText.isEmpty()) {
+            setFilter("");
+        }
+    }
+
+    @FXML
+    private void onClearSearch() {
+        searchField.clear();
+        searchField.requestFocus();
+    }
+
+    private void updateListPlaceholder(String rawQuery) {
+        if (rawQuery == null || rawQuery.isBlank()) {
+            listPlaceholder.setText("No mock rules yet");
+        } else {
+            listPlaceholder.setText("No rules match \"" + rawQuery + "\"");
+        }
     }
 
     public void selectRule(String id) {
@@ -464,6 +522,7 @@ public class MockRuleEditorView {
 
     @FXML
     private void onAdd() {
+        clearFilter();
         MockRule created = MockRule.of("New mock rule", MockMatch.of(HttpMethod.GET, "/"),
                 MockResponse.of(200, "{}"));
         Entry entry = Entry.from(created);
@@ -1019,12 +1078,23 @@ public class MockRuleEditorView {
             case ENDPOINT_REMOVED -> "endpoint removed endpoint_removed";
         };
         String caseHeader = caseHeaderOf(entry).orElse("").toLowerCase(Locale.ROOT);
-        return entry.name.toLowerCase(Locale.ROOT).contains(filterText)
+        if (entry.name.toLowerCase(Locale.ROOT).contains(filterText)
                 || entry.path.toLowerCase(Locale.ROOT).contains(filterText)
                 || method.contains(filterText)
                 || sourceLabel.contains(filterText)
                 || driftLabel.contains(filterText)
-                || (!caseHeader.isEmpty() && ("forced".contains(filterText) || caseHeader.contains(filterText)));
+                || (!caseHeader.isEmpty() && ("forced".contains(filterText) || caseHeader.contains(filterText)))) {
+            return true;
+        }
+        for (MockResponse response : entry.responses) {
+            if (Integer.toString(response.status()).contains(filterText)) {
+                return true;
+            }
+            if (response.failure() != null && response.failure().name().toLowerCase(Locale.ROOT).contains(filterText)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void selectCase(Entry next) {

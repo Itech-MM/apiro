@@ -21,6 +21,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -47,10 +48,12 @@ public final class DoctorDialog {
         String envId = openProject.environmentIdProperty().get();
         List<FixField> fixFields = new ArrayList<>();
 
-        Label heading = new Label("Project Doctor");
-        heading.getStyleClass().add("alert-title");
+        Label headerSubtitle = new Label();
+        headerSubtitle.getStyleClass().add("settings-header-subtitle");
+        HBox header = buildHeader(headerSubtitle);
+
         Label subtitle = new Label();
-        subtitle.getStyleClass().add("alert-message");
+        subtitle.getStyleClass().add("settings-page-hint");
         subtitle.setWrapText(true);
 
         Label summaryBadge = new Label();
@@ -61,8 +64,9 @@ public final class DoctorDialog {
 
         ScrollPane scroll = new ScrollPane(issuesBox);
         scroll.setFitToWidth(true);
-        scroll.setPrefViewportHeight(360);
-        scroll.getStyleClass().add("editor-scroll");
+        scroll.setPrefViewportHeight(340);
+        scroll.getStyleClass().add("settings-scroll");
+        VBox.setVgrow(scroll, Priority.ALWAYS);
 
         Button recheckButton = new Button("Re-check");
         recheckButton.getStyleClass().add("settings-browse-button");
@@ -73,6 +77,7 @@ public final class DoctorDialog {
             Project project = openProject.project();
             Report report = ProjectDoctor.diagnose(project, openProject.localState(), envId);
             String envLabel = report.environmentName().isBlank() ? "project defaults" : report.environmentName();
+            headerSubtitle.setText(report.projectName() + " · " + envLabel);
             subtitle.setText("Health scan for \"" + report.projectName() + "\" (" + envLabel + ").");
             if (report.issues().isEmpty()) {
                 summaryBadge.setText("Healthy: 0 errors, 0 warnings");
@@ -106,6 +111,7 @@ public final class DoctorDialog {
                 if (!issue.variableName().isBlank()) {
                     boolean secret = issue.category() == Category.AUTH_SECRET;
                     TextField field = secret ? new PasswordField() : new TextField();
+                    field.getStyleClass().add("mock-field");
                     field.setPromptText(secret
                             ? "Enter secret value (saved locally in .apiro state)"
                             : (Category.BASE_URL == issue.category() ? "http://localhost:8080" : "Enter value for " + issue.variableName()));
@@ -137,23 +143,72 @@ public final class DoctorDialog {
         recheckButton.setOnAction(event -> render.run());
         render.run();
 
-        HBox headerTop = new HBox(10, heading, summaryBadge, new Region(), recheckButton);
-        HBox.setHgrow(headerTop.getChildren().get(2), Priority.ALWAYS);
-        headerTop.setAlignment(Pos.CENTER_LEFT);
+        Region summarySpacer = new Region();
+        HBox.setHgrow(summarySpacer, Priority.ALWAYS);
+        HBox summaryRow = new HBox(10, summaryBadge, summarySpacer, recheckButton);
+        summaryRow.setAlignment(Pos.CENTER_LEFT);
 
-        VBox content = new VBox(12, headerTop, subtitle, scroll);
-        content.setPrefWidth(620);
+        VBox body = new VBox(12, summaryRow, subtitle, scroll);
+        body.getStyleClass().add("settings-content");
+        VBox.setVgrow(body, Priority.ALWAYS);
+
+        VBox shell = new VBox(header, body);
+        shell.getStyleClass().add("settings-shell");
+        shell.setPrefWidth(660);
+        shell.setMaxWidth(720);
+        shell.setPrefHeight(520);
 
         SettingsModal.create(
                 owner instanceof Stage stage ? stage : null,
                 List.of(DoctorDialog.class.getResource(APP_STYLESHEET).toExternalForm(),
                         DoctorDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm(),
                         DoctorDialog.class.getResource(STYLESHEET).toExternalForm()),
-                content,
+                shell,
                 "Apply Fixes",
                 () -> applyFixes(openProject, envId, fixFields, status, render),
                 "Close")
                 .show();
+    }
+
+    private static HBox buildHeader(Label subtitleLabel) {
+        Region icon = new Region();
+        icon.getStyleClass().addAll("icon", "icon-tune");
+        Label title = new Label("Project Doctor");
+        title.getStyleClass().add("settings-header-title");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        Button close = new Button();
+        close.getStyleClass().addAll("icon-button", "icon-button-sm");
+        Region closeIcon = new Region();
+        closeIcon.getStyleClass().addAll("icon", "icon-sm", "icon-close");
+        close.setGraphic(closeIcon);
+        close.setTooltip(new Tooltip("Close (Esc)"));
+        close.setFocusTraversable(false);
+        close.setOnAction(event -> {
+            SettingsModal modal = SettingsModal.current();
+            if (modal != null) {
+                modal.close();
+            }
+        });
+        HBox header = new HBox(8, icon, title, subtitleLabel, spacer, close);
+        header.getStyleClass().add("settings-header");
+        header.setAlignment(Pos.CENTER_LEFT);
+        double[] dragOffset = new double[2];
+        header.setOnMousePressed(event -> {
+            Window window = header.getScene() == null ? null : header.getScene().getWindow();
+            if (window != null) {
+                dragOffset[0] = event.getScreenX() - window.getX();
+                dragOffset[1] = event.getScreenY() - window.getY();
+            }
+        });
+        header.setOnMouseDragged(event -> {
+            Window window = header.getScene() == null ? null : header.getScene().getWindow();
+            if (window != null) {
+                window.setX(event.getScreenX() - dragOffset[0]);
+                window.setY(event.getScreenY() - dragOffset[1]);
+            }
+        });
+        return header;
     }
 
     private static void applyFixes(OpenProject openProject, String envId, List<FixField> fixFields,

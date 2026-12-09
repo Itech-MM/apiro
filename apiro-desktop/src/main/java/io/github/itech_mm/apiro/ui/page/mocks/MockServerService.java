@@ -22,8 +22,14 @@ import javafx.collections.ObservableList;
 
 @Service
 public class MockServerService {
+    public static final double MIN_LOG_PANEL_WIDTH = 240;
+    public static final double MAX_LOG_PANEL_WIDTH = 640;
+    public static final double DEFAULT_LOG_PANEL_WIDTH = 340;
+
     private static final String PORT_KEY = "apiro.mockServer.port";
     private static final String CORS_KEY = "apiro.mockServer.cors";
+    private static final String LOG_PANEL_WIDTH_KEY = "apiro.mockServer.logPanelWidth";
+    private static final String LOG_PANEL_OPEN_KEY = "apiro.mockServer.logPanelOpen";
     private static final int MAX_VISIBLE_LOGS = 200;
 
     private final ReadOnlyBooleanWrapper running = new ReadOnlyBooleanWrapper(false);
@@ -34,6 +40,8 @@ public class MockServerService {
 
     private int preferredPort = MockHttpServer.DEFAULT_PORT;
     private boolean preferredCors;
+    private double logPanelWidth = DEFAULT_LOG_PANEL_WIDTH;
+    private boolean logPanelOpen = true;
     private String runningProjectId = "";
     private MockHttpServer server;
 
@@ -41,6 +49,8 @@ public class MockServerService {
     private void init() {
         preferredPort = loadPort();
         preferredCors = loadCors();
+        logPanelWidth = loadLogPanelWidth();
+        logPanelOpen = loadLogPanelOpen();
     }
 
     public int preferredPort() {
@@ -49,6 +59,25 @@ public class MockServerService {
 
     public boolean preferredCors() {
         return preferredCors;
+    }
+
+    public double logPanelWidth() {
+        return logPanelWidth;
+    }
+
+    public void setLogPanelWidth(double width) {
+        double clamped = clampLogPanelWidth(width);
+        logPanelWidth = clamped;
+        savePreference(LOG_PANEL_WIDTH_KEY, Double.toString(clamped));
+    }
+
+    public boolean isLogPanelOpen() {
+        return logPanelOpen;
+    }
+
+    public void setLogPanelOpen(boolean open) {
+        logPanelOpen = open;
+        savePreference(LOG_PANEL_OPEN_KEY, Boolean.toString(open));
     }
 
     public ReadOnlyBooleanProperty runningProperty() {
@@ -202,6 +231,38 @@ public class MockServerService {
             return Boolean.parseBoolean(String.valueOf(raw).replace("\"", "").trim());
         } catch (RuntimeException error) {
             return false;
+        }
+    }
+
+    private static double loadLogPanelWidth() {
+        try {
+            Object raw = DataStorageUtil.load(LOG_PANEL_WIDTH_KEY);
+            if (raw == null) {
+                return DEFAULT_LOG_PANEL_WIDTH;
+            }
+            double parsed = Double.parseDouble(String.valueOf(raw).replace("\"", "").trim());
+            return Double.isFinite(parsed) ? clampLogPanelWidth(parsed) : DEFAULT_LOG_PANEL_WIDTH;
+        } catch (RuntimeException error) {
+            return DEFAULT_LOG_PANEL_WIDTH;
+        }
+    }
+
+    private static double clampLogPanelWidth(double width) {
+        if (!Double.isFinite(width)) {
+            return DEFAULT_LOG_PANEL_WIDTH;
+        }
+        return Math.max(MIN_LOG_PANEL_WIDTH, Math.min(MAX_LOG_PANEL_WIDTH, width));
+    }
+
+    private static boolean loadLogPanelOpen() {
+        try {
+            Object raw = DataStorageUtil.load(LOG_PANEL_OPEN_KEY);
+            if (raw == null) {
+                return true;
+            }
+            return Boolean.parseBoolean(String.valueOf(raw).replace("\"", "").trim());
+        } catch (RuntimeException error) {
+            return true;
         }
     }
 
