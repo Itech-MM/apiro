@@ -13,11 +13,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class OpenApiManifestConverter {
 
     private static final List<String> METHODS = List.of("get", "post", "put", "patch", "delete", "head", "options");
     private static final int MAX_DEPTH = 6;
+    private static final Pattern BRACE_PARAM = Pattern.compile("\\{([^/{}]+)}");
 
     private OpenApiManifestConverter() {
     }
@@ -106,9 +109,10 @@ public final class OpenApiManifestConverter {
         while (!usedIds.add(id)) {
             id = baseId + "#" + suffix++;
         }
+        String endpointPath = path.startsWith("/") ? path : "/" + path;
         endpoint.addProperty("id", id);
         endpoint.addProperty("method", method);
-        endpoint.addProperty("path", path.startsWith("/") ? path : "/" + path);
+        endpoint.addProperty("path", endpointPath);
 
         List<String> tags = stringArrayProp(op, "tags");
         if (!tags.isEmpty()) {
@@ -120,6 +124,7 @@ public final class OpenApiManifestConverter {
 
         List<JsonObject> mergedParams = mergeParameters(pathParams, resolveParameters(root, arrayProp(op, "parameters")));
         JsonArray paramsOut = new JsonArray();
+        Set<String> seenPathParams = new LinkedHashSet<>();
         JsonObject swaggerBodyParam = null;
         for (JsonObject param : mergedParams) {
             String in = stringProp(param, "in").toLowerCase(Locale.ROOT);
@@ -134,6 +139,9 @@ public final class OpenApiManifestConverter {
             if (!Set.of("path", "query", "header", "cookie", "form", "part").contains(in) || paramName.isEmpty()) {
                 continue;
             }
+            if ("path".equals(in)) {
+                seenPathParams.add(paramName);
+            }
             JsonObject pOut = new JsonObject();
             pOut.addProperty("name", paramName);
             pOut.addProperty("in", in);
@@ -145,8 +153,22 @@ public final class OpenApiManifestConverter {
                 pOut.add("schema", convertSchema(root, pSchema, knownSchemaNames, 0, new HashSet<>()));
             } else if (swagger2) {
                 pOut.add("schema", convertSchema(root, param, knownSchemaNames, 0, new HashSet<>()));
+            } else {
+                pOut.add("schema", stringSchema());
             }
             paramsOut.add(pOut);
+        }
+        Matcher pathMatcher = BRACE_PARAM.matcher(endpointPath);
+        while (pathMatcher.find()) {
+            String missingParam = pathMatcher.group(1);
+            if (seenPathParams.add(missingParam)) {
+                JsonObject pOut = new JsonObject();
+                pOut.addProperty("name", missingParam);
+                pOut.addProperty("in", "path");
+                pOut.addProperty("required", true);
+                pOut.add("schema", stringSchema());
+                paramsOut.add(pOut);
+            }
         }
         endpoint.add("parameters", paramsOut);
 
@@ -640,6 +662,12 @@ public final class OpenApiManifestConverter {
         } catch (NumberFormatException error) {
             return null;
         }
+    }
+
+    private static JsonObject stringSchema() {
+        JsonObject s = new JsonObject();
+        s.addProperty("type", "string");
+        return s;
     }
 
     private static JsonObject anySchema() {

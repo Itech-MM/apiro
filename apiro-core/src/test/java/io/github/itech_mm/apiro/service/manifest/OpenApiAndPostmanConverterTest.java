@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.service.manifest;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -190,7 +191,8 @@ class OpenApiAndPostmanConverterTest {
         assertEquals("Admin", folder.name());
         RequestItem req = (RequestItem) folder.items().get(0);
         assertEquals("${baseUrl}/users/${userId}", req.url());
-        assertEquals(AuthType.BEARER, req.auth().type());
+        assertEquals(AuthType.BEARER, folder.auth().type());
+        assertNull(req.auth());
         assertEquals("${fields}", req.query().get(0).value());
         assertEquals("${tenantId}", req.headers().get(0).value());
 

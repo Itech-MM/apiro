@@ -21,7 +21,6 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -34,7 +33,7 @@ class ShowCurlAndDoctorCommandTest {
     void showCurlMasksSecretsByDefaultAndRevealsWhenRequested() throws Exception {
         Environment dev = Environment.of("dev", List.of(
                 Variable.of("baseUrl", "https://api.example.com"),
-                Variable.secret("apiToken")));
+                new Variable("apiToken", "super-secret-xyz", true, true)));
         RequestItem postOrder = new RequestItem(
                 "r-order",
                 "Create Order",
@@ -48,9 +47,8 @@ class ShowCurlAndDoctorCommandTest {
         Project project = Project.create("shop")
                 .withEnvironments(List.of(dev))
                 .withItems(List.of(postOrder));
-        LocalState state = new LocalState(dev.id(), Map.of(dev.id(), Map.of("apiToken", "super-secret-xyz")), null, null, null);
         Path projectFile = tempDir.resolve("shop.apiro.json");
-        ProjectStore.save(project, state, projectFile);
+        ProjectStore.save(project, LocalState.empty(), projectFile);
 
         ShowCommand show = new ShowCommand();
         ByteArrayOutputStream maskedOut = new ByteArrayOutputStream();
