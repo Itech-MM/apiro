@@ -36,6 +36,8 @@
 		            onAction="#onBeforeSend" />
 		    <Button fx:id="afterResponseButton" text="After response" styleClass="link-button" minWidth="-Infinity"
 		            onAction="#onAfterResponse" />
+		    <Button fx:id="copyCurlButton" text="Copy cURL" styleClass="link-button" minWidth="-Infinity"
+		            onAction="#onCopyCurl" />
 		</HBox>
         <ProgressBar fx:id="sendProgress" styleClass="send-progress" progress="-1" maxWidth="Infinity" visible="false" />
         <SplitPane fx:id="editorSplit" styleClass="editor-split" orientation="VERTICAL" dividerPositions="0.55" VBox.vgrow="ALWAYS">

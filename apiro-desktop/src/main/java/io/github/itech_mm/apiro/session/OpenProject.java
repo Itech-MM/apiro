@@ -86,6 +86,10 @@ public final class OpenProject {
         return project.get();
     }
 
+    public LocalState localState() {
+        return state;
+    }
+
     public String id() {
         return project.get().id();
     }

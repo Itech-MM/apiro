@@ -41,9 +41,45 @@ public final class ManifestReader {
         if (json == null || json.isBlank()) {
             throw new ManifestException("The manifest is empty");
         }
+        JsonElement parsed;
+        try {
+            parsed = JsonParser.parseString(json);
+        } catch (JsonParseException error) {
+            String trimmed = json.stripLeading();
+            if (trimmed.startsWith("openapi:") || trimmed.startsWith("swagger:")) {
+                throw new ManifestException(
+                        "OpenAPI YAML is not supported yet; export as OpenAPI JSON or Postman v2.1 JSON", error);
+            }
+            throw new ManifestException("The manifest is not valid JSON: " + error.getMessage(), error);
+        }
+        if (parsed == null || parsed.isJsonNull()) {
+            throw new ManifestException("The manifest is empty");
+        }
+        if (!parsed.isJsonObject()) {
+            throw new ManifestException("The manifest is malformed");
+        }
+        JsonObject root = parsed.getAsJsonObject();
+        if (OpenApiManifestConverter.supports(root)) {
+            return OpenApiManifestConverter.convertDocument(root);
+        }
+        if (PostmanImporter.supports(root)) {
+            return PostmanImporter.convertDocument(root);
+        }
+        return readApiroDocument(json, root);
+    }
+
+    public static ManifestDocument readDocument(Path file) throws IOException {
+        return readDocument(Files.readString(file, StandardCharsets.UTF_8));
+    }
+
+    static ManifestDocument readApiroDocument(JsonObject root) {
+        return readApiroDocument(GSON.toJson(root), root);
+    }
+
+    private static ManifestDocument readApiroDocument(String json, JsonObject root) {
         Manifest manifest;
         try {
-            manifest = GSON.fromJson(json, Manifest.class);
+            manifest = GSON.fromJson(root, Manifest.class);
         } catch (JsonParseException error) {
             throw new ManifestException("The manifest is not valid JSON: " + error.getMessage(), error);
         }
@@ -58,7 +94,7 @@ public final class ManifestReader {
         }
         ManifestExtras extras;
         try {
-            extras = parseExtras(json, manifest, problems);
+            extras = parseExtras(root, manifest, problems);
         } catch (RuntimeException error) {
             throw new ManifestException("The manifest is malformed: " + error.getMessage(), error);
         }
@@ -68,16 +104,10 @@ public final class ManifestReader {
         return new ManifestDocument(manifest, extras);
     }
 
-    public static ManifestDocument readDocument(Path file) throws IOException {
-        return readDocument(Files.readString(file, StandardCharsets.UTF_8));
-    }
-
-    private static ManifestExtras parseExtras(String json, Manifest manifest, List<String> problems) {
-        JsonElement parsed = JsonParser.parseString(json);
-        if (!parsed.isJsonObject()) {
+    private static ManifestExtras parseExtras(JsonObject root, Manifest manifest, List<String> problems) {
+        if (root == null) {
             return ManifestExtras.EMPTY;
         }
-        JsonObject root = parsed.getAsJsonObject();
         Map<String, Schema> schemas = manifest.getSchemas() == null ? Map.of() : manifest.getSchemas();
 
         List<List<DeclaredResponse>> endpointResponses = new ArrayList<>();

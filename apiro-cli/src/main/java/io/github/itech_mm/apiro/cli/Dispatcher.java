@@ -44,12 +44,15 @@ public class Dispatcher {
     @Use
     private RemoveCommand removeCommand;
 
+    @Use
+    private DoctorCommand doctorCommand;
+
     private List<Command> commands = List.of();
 
     @OnInit
     private void collectCommands() {
         commands = List.of(listCommand, showCommand, sendCommand, scenarioCommand, mockCommand, importCommand, updateCommand,
-                envCommand, varCommand, projectsCommand, addCommand, removeCommand);
+                envCommand, varCommand, projectsCommand, addCommand, removeCommand, doctorCommand);
     }
 
     int dispatch(List<String> raw, PrintStream out, PrintStream err) {

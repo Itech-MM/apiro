@@ -200,7 +200,7 @@ public final class ManifestImporter {
                     url, pairs(endpoint, ParameterLocation.QUERY), pairs(endpoint, ParameterLocation.HEADER),
                     requestAuth(endpoint, folderAuth), body(endpoint, schemas), null,
                     isBlank(endpoint.getId()) ? null : endpoint.getId(),
-                    isBlank(endpoint.getId()) ? null : snapshot(endpoint, url, schemas, responseSchemaHash));
+                    isBlank(endpoint.getId()) ? null : snapshot(endpoint, url, schemas, responseSchemaHash, responses));
             items.add(request);
             List<MockRule> generated = ManifestMockGenerator.generateForEndpoint(endpoint, responses, extras.errors(),
                     prefix, schemas, profile, warnings);
@@ -217,7 +217,7 @@ public final class ManifestImporter {
     }
 
     private static ImportedSnapshot snapshot(Endpoint endpoint, String url, Map<String, Schema> schemas,
-                                             String responseSchemaHash) {
+                                             String responseSchemaHash, List<DeclaredResponse> responses) {
         List<ImportedSnapshot.Parameter> parameters = new ArrayList<>();
         for (Parameter parameter : endpoint.getParameters()) {
             parameters.add(new ImportedSnapshot.Parameter(parameter.getName(), parameter.getIn(),
@@ -229,8 +229,64 @@ public final class ManifestImporter {
         String bodyContentType = endpoint.getBody() == null ? null : endpoint.getBody().getContentType();
         String bodySchemaHash = endpoint.getBody() == null ? null
                 : SchemaFingerprint.of(endpoint.getBody().getSchema(), schemas);
+        Map<String, ImportedSnapshot.ResponseSchema> responseSchemas = responseContracts(responses, schemas);
         return new ImportedSnapshot(endpoint.getMethod().toUpperCase(Locale.ROOT), endpoint.getPath(), url, handler,
-                parameters, bodyContentType, bodySchemaHash, responseSchemaHash);
+                parameters, bodyContentType, bodySchemaHash, responseSchemaHash, responseSchemas);
+    }
+
+    private static Map<String, ImportedSnapshot.ResponseSchema> responseContracts(List<DeclaredResponse> responses,
+                                                                                Map<String, Schema> schemas) {
+        if (responses == null || responses.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, ImportedSnapshot.ResponseSchema> contracts = new LinkedHashMap<>();
+        for (DeclaredResponse response : responses) {
+            if (response.status() == null) {
+                continue;
+            }
+            String key = String.valueOf(response.status());
+            if (!contracts.containsKey(key)) {
+                ImportedSnapshot.ResponseSchema converted = toResponseSchema(response.schema(), schemas,
+                        new HashSet<>(), 0);
+                contracts.put(key, converted != null
+                        ? converted
+                        : new ImportedSnapshot.ResponseSchema(SchemaType.ANY, true, List.of(), Map.of(), null));
+            }
+        }
+        return contracts;
+    }
+
+    private static ImportedSnapshot.ResponseSchema toResponseSchema(Schema schema, Map<String, Schema> schemas,
+                                                                    Set<String> active, int depth) {
+        if (schema == null || depth > 5) {
+            return null;
+        }
+        if (schema.getRef() != null) {
+            String ref = schema.getRef();
+            Schema target = schemas == null ? null : schemas.get(ref);
+            if (target == null || !active.add(ref)) {
+                return null;
+            }
+            try {
+                return toResponseSchema(target, schemas, active, depth + 1);
+            } finally {
+                active.remove(ref);
+            }
+        }
+        String type = schema.getType() == null || schema.getType().isBlank() ? SchemaType.ANY : schema.getType();
+        boolean nullable = Boolean.TRUE.equals(schema.getNullable());
+        List<String> required = schema.getRequired() == null ? List.of() : List.copyOf(schema.getRequired());
+        Map<String, ImportedSnapshot.ResponseSchema> properties = new LinkedHashMap<>();
+        if (schema.getProperties() != null) {
+            for (Map.Entry<String, Schema> entry : schema.getProperties().entrySet()) {
+                ImportedSnapshot.ResponseSchema prop = toResponseSchema(entry.getValue(), schemas, active, depth + 1);
+                if (prop != null) {
+                    properties.put(entry.getKey(), prop);
+                }
+            }
+        }
+        ImportedSnapshot.ResponseSchema items = toResponseSchema(schema.getItems(), schemas, active, depth + 1);
+        return new ImportedSnapshot.ResponseSchema(type, nullable, required, properties, items);
     }
 
     private static String unusable(Endpoint endpoint) {

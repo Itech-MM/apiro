@@ -16,6 +16,7 @@ import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
@@ -533,6 +534,43 @@ public class RequestTreeView {
         });
     }
 
+    private void importFromCurl(TreeItem<ProjectItem> target) {
+        if (target == null || placeholderOf(target) != null) {
+            status.show("That project is not loaded");
+            return;
+        }
+        if (!session.isOpen()) {
+            status.show("Open or create a project first");
+            return;
+        }
+        CurlImportDialog.open(owner()).ifPresent(created -> {
+            activateOwner(target);
+            session.addItem(folderFor(target), created);
+            select(created.id());
+            status.show("Imported request '" + created.name() + "' from cURL");
+        });
+    }
+
+    private void copyCurlItem(TreeItem<ProjectItem> node) {
+        if (node == null || isRoot(node) || !(node.getValue() instanceof RequestItem request)) {
+            return;
+        }
+        activateOwner(node);
+        OpenProject target = session.activeProperty().get();
+        if (target == null) {
+            return;
+        }
+        String envId = target.environmentIdProperty().get();
+        RequestSettings defaultSettings = appSettings == null ? null : appSettings.defaultRequestSettings();
+        try {
+            CurlCopyHelper.copyToClipboard(target.project(), envId, target.capturedLayer(envId), request.id(),
+                    defaultSettings);
+            status.show("Copied cURL (secrets masked)");
+        } catch (RuntimeException error) {
+            status.show("Could not build cURL: " + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()));
+        }
+    }
+
     private void addScenario(TreeItem<ProjectItem> target) {
         if (placeholderOf(target) != null) {
             status.show("That project is not loaded");
@@ -761,11 +799,13 @@ public class RequestTreeView {
 
         private final ContextMenu menu = new ContextMenu();
         private final MenuItem newRequest = new MenuItem("New request");
+        private final MenuItem importCurl = new MenuItem("Import from cURL...");
         private final MenuItem newScenario = new MenuItem("New scenario");
         private final MenuItem newFolder = new MenuItem("New folder");
         private final SeparatorMenuItem separator = new SeparatorMenuItem();
         private final MenuItem rename = new MenuItem("Rename");
         private final MenuItem duplicate = new MenuItem("Duplicate");
+        private final MenuItem copyCurl = new MenuItem("Copy as cURL");
         private final MenuItem mockRequest = new MenuItem("Mock this request");
         private final MenuItem delete = new MenuItem("Delete");
         private final MenuItem removeFromWorkspace = new MenuItem("Remove project from workspace");
@@ -779,10 +819,12 @@ public class RequestTreeView {
 
         RequestTreeCell() {
             newRequest.setOnAction(event -> addRequest(getTreeItem()));
+            importCurl.setOnAction(event -> importFromCurl(getTreeItem()));
             newScenario.setOnAction(event -> addScenario(getTreeItem()));
             newFolder.setOnAction(event -> addFolder(getTreeItem()));
             rename.setOnAction(event -> renameItem(getTreeItem()));
             duplicate.setOnAction(event -> duplicateItem(getTreeItem()));
+            copyCurl.setOnAction(event -> copyCurlItem(getTreeItem()));
             mockRequest.setOnAction(event -> mockRequestItem(getTreeItem()));
             delete.setOnAction(event -> deleteItem(getTreeItem()));
             projectSettings.setOnAction(event -> openProjectSettings(getTreeItem()));
@@ -791,10 +833,12 @@ public class RequestTreeView {
             deleteProject.setOnAction(event -> deleteProject(getTreeItem()));
             removeFromWorkspace.setOnAction(event -> removePlaceholder(getTreeItem()));
             newRequest.setGraphic(menuIcon("icon-plus"));
+            importCurl.setGraphic(menuIcon("icon-plus"));
             newScenario.setGraphic(menuIcon("icon-plus"));
             newFolder.setGraphic(menuIcon("icon-folder-plus"));
             rename.setGraphic(menuIcon("icon-edit"));
             duplicate.setGraphic(menuIcon("icon-copy"));
+            copyCurl.setGraphic(menuIcon("icon-copy"));
             mockRequest.setGraphic(menuIcon("icon-mock"));
             delete.setGraphic(menuIcon("icon-trash"));
             projectSettings.setGraphic(menuIcon("icon-settings"));
@@ -805,7 +849,7 @@ public class RequestTreeView {
             rename.setAccelerator(new KeyCodeCombination(KeyCode.F2));
             duplicate.setAccelerator(DUPLICATE_KEYS);
             delete.setAccelerator(new KeyCodeCombination(KeyCode.DELETE));
-            menu.getItems().addAll(newRequest, newScenario, newFolder, separator, rename, duplicate, mockRequest, delete, settingsSeparator,
+            menu.getItems().addAll(newRequest, importCurl, newScenario, newFolder, separator, rename, duplicate, copyCurl, mockRequest, delete, settingsSeparator,
                     importEndpoints, projectSettings, folderSettings, deleteSeparator, deleteProject, removeFromWorkspace);
             setOnDragDetected(this::onDragDetected);
             setOnDragOver(this::onDragOver);
@@ -836,12 +880,14 @@ public class RequestTreeView {
             }
             boolean root = isRoot(getTreeItem());
             newRequest.setVisible(true);
+            importCurl.setVisible(true);
             newScenario.setVisible(true);
             newFolder.setVisible(true);
             removeFromWorkspace.setVisible(false);
             separator.setVisible(!root);
             rename.setVisible(!root);
             duplicate.setVisible(!root);
+            copyCurl.setVisible(!root && item instanceof RequestItem);
             mockRequest.setVisible(!root && item instanceof RequestItem);
             delete.setVisible(!root);
             boolean folder = !root && item instanceof Folder;
@@ -878,10 +924,14 @@ public class RequestTreeView {
 
         private void showPlaceholder(ProjectSlot slot) {
             newRequest.setVisible(false);
+            importCurl.setVisible(false);
+            newScenario.setVisible(false);
             newFolder.setVisible(false);
             separator.setVisible(false);
             rename.setVisible(false);
             duplicate.setVisible(false);
+            copyCurl.setVisible(false);
+            mockRequest.setVisible(false);
             delete.setVisible(false);
             settingsSeparator.setVisible(false);
             projectSettings.setVisible(false);

@@ -20,8 +20,10 @@
                             <SeparatorMenuItem />
                             <MenuItem fx:id="newRequestItem" text="New Request" onAction="#onNewRequest" />
                             <MenuItem fx:id="newFolderItem" text="New Folder" onAction="#onNewFolder" />
+                            <MenuItem fx:id="importCurlItem" text="Import from cURL..." onAction="#onImportCurl" />
                             <SeparatorMenuItem />
                             <MenuItem fx:id="saveItem" text="Save" onAction="#onSave" />
+                            <MenuItem fx:id="doctorItem" text="Project Doctor..." onAction="#onDoctor" />
                             <SeparatorMenuItem />
                             <MenuItem fx:id="exitItem" text="Exit" onAction="#onExit" />
                         </Menu>

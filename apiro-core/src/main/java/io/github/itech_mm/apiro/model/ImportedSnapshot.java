@@ -1,9 +1,13 @@
 package io.github.itech_mm.apiro.model;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public record ImportedSnapshot(String method, String path, String url, Handler handler, List<Parameter> parameters,
-                               String bodyContentType, String bodySchemaHash, String responseSchemaHash) {
+                               String bodyContentType, String bodySchemaHash, String responseSchemaHash,
+                               Map<String, ResponseSchema> responseSchemas) {
 
     public static final String ANY = "ANY";
 
@@ -24,9 +28,24 @@ public record ImportedSnapshot(String method, String path, String url, Handler h
         }
     }
 
+    public record ResponseSchema(String type, boolean nullable, List<String> required,
+                                 Map<String, ResponseSchema> properties, ResponseSchema items) {
+
+        public ResponseSchema {
+            type = type == null || type.isBlank() ? "any" : type;
+            required = required == null ? List.of() : List.copyOf(required);
+            properties = properties == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(properties));
+        }
+    }
+
+    public ImportedSnapshot(String method, String path, String url, Handler handler, List<Parameter> parameters,
+                            String bodyContentType, String bodySchemaHash, String responseSchemaHash) {
+        this(method, path, url, handler, parameters, bodyContentType, bodySchemaHash, responseSchemaHash, null);
+    }
+
     public ImportedSnapshot(String method, String path, String url, Handler handler, List<Parameter> parameters,
                             String bodyContentType, String bodySchemaHash) {
-        this(method, path, url, handler, parameters, bodyContentType, bodySchemaHash, null);
+        this(method, path, url, handler, parameters, bodyContentType, bodySchemaHash, null, null);
     }
 
     public ImportedSnapshot {
@@ -34,6 +53,9 @@ public record ImportedSnapshot(String method, String path, String url, Handler h
         path = path == null ? "" : path;
         url = url == null ? "" : url;
         parameters = parameters == null ? List.of() : List.copyOf(parameters);
+        responseSchemas = responseSchemas == null
+                ? Map.of()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(responseSchemas));
     }
 
     public String routeKey() {

@@ -87,6 +87,8 @@ import io.github.itech_mm.apiro.ui.component.KeyValueRow;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import io.github.itech_mm.apiro.ui.component.MockSaveHelper;
 import io.github.itech_mm.apiro.ui.component.RequestTreeView;
+import io.github.itech_mm.apiro.service.manifest.ContractChecker;
+import io.github.itech_mm.apiro.ui.component.CurlCopyHelper;
 import io.github.itech_mm.apiro.ui.component.ResponsePanelView;
 import io.github.itech_mm.apiro.ui.component.WelcomePane;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
@@ -162,6 +164,9 @@ public class WorkspaceController implements Routable {
 
 	@FXML
 	private Button afterResponseButton;
+
+	@FXML
+	private Button copyCurlButton;
 
 	@Use
 	private CurrentRequestRows currentRows;
@@ -660,6 +665,23 @@ public class WorkspaceController implements Routable {
 	@FXML
 	private void onAfterResponse() {
 		currentRows.openAfterResponse();
+	}
+
+	@FXML
+	private void onCopyCurl() {
+		if (active == null) {
+			return;
+		}
+		refreshEdits();
+		Project preview = ProjectTree.withRequest(active.owner.project(), active.draft);
+		String envId = active.owner.environmentIdProperty().get();
+		RequestSettings defaultSettings = appSettings == null ? null : appSettings.defaultRequestSettings();
+		try {
+			CurlCopyHelper.copyToClipboard(preview, envId, active.owner.capturedLayer(envId), active.id, defaultSettings);
+			status.show("Copied cURL (secrets masked)");
+		} catch (RuntimeException error) {
+			status.show("Could not build cURL: " + message(error));
+		}
 	}
 
 	private void publishRows(OpenRequest state) {
@@ -1835,7 +1857,7 @@ public class WorkspaceController implements Routable {
 	private void showResultOf(OpenRequest state) {
 		Optional<RequestRunService.Result> last = runService.lastResult(state.id);
 		if (last.isPresent()) {
-			show(last.get().outcome(), last.get().unresolved());
+			show(state, last.get().outcome(), last.get().unresolved());
 		} else {
 			response.clear();
 		}
@@ -1863,9 +1885,12 @@ public class WorkspaceController implements Routable {
 		return sendButton.getScene() != null && sendButton.getScene().getWindow() instanceof Stage stage ? stage : null;
 	}
 
-	private void show(SendOutcome outcome, List<String> unresolved) {
+	private void show(OpenRequest state, SendOutcome outcome, List<String> unresolved) {
 		if (outcome instanceof SendOutcome.Done done) {
-			response.showResult(done.result(), unresolved);
+			var snapshot = state.draft.imported();
+			ContractChecker.Result contract = ContractChecker.verify(done.result().response().status(),
+					done.result().response().body(), snapshot);
+			response.showResult(done.result(), unresolved, contract);
 		} else if (outcome instanceof SendOutcome.Failed failed) {
 			response.showFailure(failed.kind(), failed.message());
 		} else {

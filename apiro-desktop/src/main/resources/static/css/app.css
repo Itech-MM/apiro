@@ -2746,3 +2746,67 @@
     -fx-border-radius: 8;
     -fx-padding: 0 6 0 6;
 }
+
+
+.button.contract-chip,
+.button.contract-chip:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-width: 1;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 1 7 1 7;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+}
+
+.button.contract-chip.contract-ok {
+    -fx-border-color: -fx-success;
+    -fx-text-fill: -fx-success;
+}
+
+.button.contract-chip.contract-drift {
+    -fx-border-color: -fx-danger;
+    -fx-text-fill: -fx-danger;
+}
+
+.button.contract-chip:hover {
+    -fx-background-color: -fx-row-hover;
+}
+
+.doctor-summary {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-padding: 2 8 2 8;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-text-fill: -fx-text-color;
+}
+
+.doctor-issue-card {
+    -fx-padding: 10 12 10 12;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-background-color: -fx-surface;
+}
+
+.doctor-badge-error {
+    -fx-background-color: -fx-danger;
+    -fx-text-fill: #FFFFFF;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-padding: 1 6 1 6;
+    -fx-background-radius: 3;
+}
+
+.doctor-badge-warning {
+    -fx-background-color: -fx-warning;
+    -fx-text-fill: #FFFFFF;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-padding: 1 6 1 6;
+    -fx-background-radius: 3;
+}

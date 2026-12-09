@@ -23,6 +23,7 @@ import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.FailureKind;
+import io.github.itech_mm.apiro.service.manifest.ContractChecker;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.service.format.JsonPretty;
 import javafx.animation.KeyFrame;
@@ -103,6 +104,8 @@ public class ResponsePanelView {
     private Hyperlink fullBodyButton;
     
     @FXML
+    private Button contractButton;
+    @FXML
     private Label mockChipLabel;
 
     @FXML
@@ -140,6 +143,7 @@ public class ResponsePanelView {
     private ExchangeResult exchange;
     private List<String> unresolved = List.of();
     private String notice = "";
+    private ContractChecker.Result contract = ContractChecker.Result.unchecked();
     private Consumer<ExchangeResult> onSaveMock;
 
     @OnInit
@@ -179,13 +183,19 @@ public class ResponsePanelView {
     }
 
     public void showResult(ExchangeResult result, List<String> undefined) {
-    	fullBody = false;
+        showResult(result, undefined, ContractChecker.Result.unchecked());
+    }
+
+    public void showResult(ExchangeResult result, List<String> undefined, ContractChecker.Result contractResult) {
+        fullBody = false;
         setSending(false);
         exchange = result;
         data = result.response();
         unresolved = undefined == null ? List.of() : List.copyOf(undefined);
         notice = "";
+        this.contract = contractResult == null ? ContractChecker.Result.unchecked() : contractResult;
         show(statusBox, true);
+        updateContractChip(this.contract);
         updateMockChip(result);
         updateStatus(data);
         updateTabLabels();
@@ -206,7 +216,9 @@ public class ResponsePanelView {
         exchange = null;
         unresolved = List.of();
         notice = "";
+        contract = ContractChecker.Result.unchecked();
         show(statusBox, false);
+        updateContractChip(contract);
         updateMockChip(null);
         setStatusTip(null);
         updateTabLabels();
@@ -218,8 +230,10 @@ public class ResponsePanelView {
         exchange = null;
         unresolved = List.of();
         notice = "Waiting for the server to respond...";
+        contract = ContractChecker.Result.unchecked();
         setSending(true);
         show(statusBox, true);
+        updateContractChip(contract);
         updateMockChip(null);
         applyStyle(statusLabel, "status-info");
         statusLabel.setText("Sending request...");
@@ -274,7 +288,9 @@ public class ResponsePanelView {
         exchange = null;
         unresolved = List.of();
         notice = message;
+        contract = ContractChecker.Result.unchecked();
         show(statusBox, true);
+        updateContractChip(contract);
         updateMockChip(null);
         applyStyle(statusDot, style);
         applyStyle(statusLabel, style);
@@ -365,6 +381,58 @@ public class ResponsePanelView {
         clearButton.setDisable(!content);
         boolean canSaveMock = !sending && data != null && onSaveMock != null && (exchange == null || !exchange.mocked());
         show(saveMockButton, canSaveMock);
+    }
+
+    private void updateContractChip(ContractChecker.Result result) {
+        if (contractButton == null) {
+            return;
+        }
+        contractButton.getStyleClass().removeAll("contract-ok", "contract-drift");
+        if (result == null || result.status() == ContractChecker.Status.UNCHECKED) {
+            show(contractButton, false);
+            contractButton.setTooltip(null);
+            return;
+        }
+        if (result.status() == ContractChecker.Status.OK) {
+            contractButton.setText("Contract OK");
+            contractButton.getStyleClass().add("contract-ok");
+            contractButton.setTooltip(new Tooltip("Response matches declared manifest schema"));
+        } else {
+            contractButton.setText("Contract Drift (" + result.mismatches().size() + ")");
+            contractButton.getStyleClass().add("contract-drift");
+            contractButton.setTooltip(new Tooltip(String.join("\n", result.mismatches())));
+        }
+        show(contractButton, true);
+    }
+
+    @FXML
+    private void onContract() {
+        if (contract == null || contract.status() == ContractChecker.Status.UNCHECKED) {
+            return;
+        }
+        if (contract.status() == ContractChecker.Status.OK) {
+            String statusText = data == null ? "" : " for HTTP " + data.status();
+            AlertDialog.builder()
+                    .level(AlertDialog.Level.INFO)
+                    .title("Contract Check")
+                    .message("The response body matches the declared manifest schema" + statusText + ".")
+                    .addOwner(owner())
+                    .addButton("OK", null)
+                    .build()
+                    .show();
+            return;
+        }
+        String details = contract.mismatches().stream()
+                .map(line -> "- " + line)
+                .collect(Collectors.joining("\n"));
+        AlertDialog.builder()
+                .level(AlertDialog.Level.WARNING)
+                .title("Contract Drift Detected")
+                .message("The live response differs from the imported manifest contract:\n\n" + details)
+                .addOwner(owner())
+                .addButton("OK", null)
+                .build()
+                .show();
     }
 
     @FXML

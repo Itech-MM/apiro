@@ -14,6 +14,7 @@ import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.RecentProjects;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
+import io.github.itech_mm.apiro.service.project.ProjectDoctor;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.session.ProjectSlot;
@@ -31,7 +32,9 @@ import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsDraft;
 import io.github.itech_mm.apiro.ui.search.SearchDialog;
+import io.github.itech_mm.apiro.ui.component.CurlImportDialog;
 import io.github.itech_mm.apiro.ui.settings.AppSettingsDialog;
+import io.github.itech_mm.apiro.ui.settings.DoctorDialog;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import io.github.itech_mm.apiro.ui.settings.NewProjectDialog;
 import java.io.File;
@@ -39,7 +42,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import javafx.application.Platform;
 import javafx.beans.binding.BooleanBinding;
 import javafx.beans.value.ChangeListener;
@@ -157,6 +162,12 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private MenuItem newFolderItem;
 
 	@FXML
+	private MenuItem importCurlItem;
+
+	@FXML
+	private MenuItem doctorItem;
+
+	@FXML
 	private MenuItem saveItem;
 
 	@FXML
@@ -220,6 +231,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private CurrentRequestRows currentRows;
 
 	private final Subscriptions subscriptions = new Subscriptions();
+	private final Set<String> doctorPromptedProjects = new HashSet<>();
 	private final Runnable newProjectCommand = this::onNewProject;
 	private final Runnable openProjectCommand = this::onOpenProject;
 	private final Runnable saveCommand = this::onSave;
@@ -325,6 +337,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 		saveItem.disableProperty().bind(noProject);
 		newRequestItem.disableProperty().bind(noProject);
 		newFolderItem.disableProperty().bind(noProject);
+		importCurlItem.disableProperty().bind(noProject);
+		doctorItem.disableProperty().bind(noProject);
 		subscriptions.on(session.projectProperty(), (obs, oldValue, newValue) -> refreshProjectTitle());
 		subscriptions.on(session.selectedRequestIdProperty(), (obs, oldValue, newValue) -> refreshProjectTitle());
 		subscriptions.on(session.structureProperty(), (obs, oldValue, newValue) -> refreshProjectTitle());
@@ -660,6 +674,30 @@ public class MainLayoutController extends LayoutController implements Routable {
 	}
 
 	@FXML
+	private void onImportCurl() {
+		if (!session.isOpen()) {
+			status.show("Open or create a project first");
+			return;
+		}
+		CurlImportDialog.open(rootPane.getScene().getWindow()).ifPresent(created -> {
+			session.addItem("", created);
+			session.selectRequest(session.project().id(), created.id());
+			navigation.go(Pages.WORKSPACE);
+			status.show("Imported request '" + created.name() + "' from cURL");
+		});
+	}
+
+	@FXML
+	private void onDoctor() {
+		if (!session.isOpen()) {
+			status.show("Open or create a project first");
+			return;
+		}
+		var openProject = session.activeProperty().get();
+		DoctorDialog.open(rootPane.getScene().getWindow(), openProject, status, () -> navigation.go(Pages.MOCKS));
+	}
+
+	@FXML
 	private void onCollapseAll() {
 		commands.run(Command.COLLAPSE_ALL);
 	}
@@ -743,11 +781,32 @@ public class MainLayoutController extends LayoutController implements Routable {
 		session.open(path, slot -> {
 			if (slot.state() == ProjectSlot.State.READY) {
 				status.show("Opened " + slot.name());
+				promptDoctorIfBlocking(slot);
 			} else {
 				recents.remove(path);
 				status.show("Could not open project: " + slot.message());
 			}
 		});
+	}
+
+	private void promptDoctorIfBlocking(ProjectSlot slot) {
+		var openProject = slot == null ? null : slot.open();
+		if (openProject == null || !doctorPromptedProjects.add(openProject.id())) {
+			return;
+		}
+		ProjectDoctor.Report report = ProjectDoctor.diagnose(openProject.project(), openProject.localState(),
+				openProject.environmentIdProperty().get());
+		boolean blocking = report.issues().stream()
+				.anyMatch(i -> i.category() == ProjectDoctor.Category.BASE_URL
+						|| i.category() == ProjectDoctor.Category.AUTH_SECRET);
+		if (blocking) {
+			Platform.runLater(() -> {
+				if (rootPane.getScene() != null && session.activeProperty().get() == openProject) {
+					DoctorDialog.open(rootPane.getScene().getWindow(), openProject, status,
+							() -> navigation.go(Pages.MOCKS));
+				}
+			});
+		}
 	}
 
 	@FXML

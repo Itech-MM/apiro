@@ -37,8 +37,8 @@ public final class ImportCommand implements Command {
         return """
                 Usage: apiro import <name> --from <url or file> [options]
 
-                Creates a new project from the manifest of a running application, or from a
-                manifest file, and saves it in the .apiro-cli folder of your user folder.
+                Creates a new project from an Apiro manifest (URL or file), an OpenAPI 3.x /
+                Swagger 2.0 JSON spec, or a Postman Collection v2.x JSON file, and saves it in the .apiro-cli folder of your user folder.
                 Set APIRO_HOME to keep it somewhere else.
 
                 The source is remembered, so 'apiro update <name>' can import it again.

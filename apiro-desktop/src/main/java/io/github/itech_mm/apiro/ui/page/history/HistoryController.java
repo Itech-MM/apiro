@@ -13,7 +13,10 @@ import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_framework.java_fx.utils.concurrent.BackgroundTaskService;
+import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.ui.component.CurlCopyHelper;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
@@ -34,9 +37,11 @@ import javafx.animation.PauseTransition;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.TextField;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
@@ -308,11 +313,49 @@ public class HistoryController implements Routable {
         return content.getScene() != null && content.getScene().getWindow() instanceof Stage stage ? stage : null;
     }
 
+    private void copyAsCurl(HistoryItem item) {
+        if (item == null || item.scenario() || target == null) {
+            return;
+        }
+        Project project = target.project();
+        String envId = target.environmentIdProperty().get();
+        if (item.environmentName() != null && !item.environmentName().isBlank()) {
+            envId = project.environments().stream()
+                    .filter(env -> item.environmentName().equals(env.name()))
+                    .map(Environment::id)
+                    .findFirst()
+                    .orElse(envId);
+        }
+        Optional<RequestItem> live = project.findItem(item.targetId())
+                .filter(RequestItem.class::isInstance)
+                .map(RequestItem.class::cast);
+        try {
+            if (live.isPresent()) {
+                CurlCopyHelper.copyToClipboard(project, envId, target.capturedLayer(envId), live.get().id(), null);
+            } else {
+                HttpMethod method;
+                try {
+                    method = HttpMethod.valueOf(item.method().toUpperCase());
+                } catch (RuntimeException ignored) {
+                    method = HttpMethod.GET;
+                }
+                CurlCopyHelper.copyRawToClipboard(RequestItem.of(item.name(), method, item.detail()));
+            }
+            status.show("Copied cURL (secrets masked)");
+        } catch (RuntimeException error) {
+            status.show("Could not build cURL: " + (error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage()));
+        }
+    }
+
     private final class HistoryCell extends ListCell<HistoryItem> {
 
         private final HistoryRowView row = rows.create();
+        private final ContextMenu cellMenu = new ContextMenu();
+        private final MenuItem copyCurlItem = new MenuItem("Copy as cURL");
 
         private HistoryCell() {
+            copyCurlItem.setOnAction(event -> copyAsCurl(getItem()));
+            cellMenu.getItems().add(copyCurlItem);
             setOnMouseClicked(event -> {
                 if (!isEmpty() && event.getButton() == MouseButton.PRIMARY) {
                     open(getItem());
@@ -325,10 +368,12 @@ public class HistoryController implements Routable {
             super.updateItem(item, empty);
             if (empty || item == null) {
                 setGraphic(null);
+                setContextMenu(null);
                 return;
             }
             row.setItem(item);
             setGraphic(row.getRoot());
+            setContextMenu(item.scenario() ? null : cellMenu);
         }
     }
 }

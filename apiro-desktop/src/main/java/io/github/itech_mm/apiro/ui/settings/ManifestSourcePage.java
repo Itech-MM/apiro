@@ -93,7 +93,7 @@ public final class ManifestSourcePage {
         fromApp.setSelected(true);
         addressField.setPromptText("http://localhost:8080/apiro/manifest");
         tokenField.setPromptText("Only if the application asks for one");
-        fileField.setPromptText("orders.manifest.json");
+        fileField.setPromptText("apiro-manifest.json, openapi.json, or collection.postman_collection.json");
         baseUrlField.setPromptText("http://localhost:8080");
 
         Button browse = new Button("Browse...");
@@ -102,7 +102,10 @@ public final class ManifestSourcePage {
         HBox.setHgrow(fileField, Priority.ALWAYS);
 
         appGroup = new VBox(14, group("Address", addressField), group("Access token (optional)", tokenField));
-        fileGroup = new VBox(14, group("File", new HBox(8, fileField, browse)));
+        Label formatHint = new Label("Supports Apiro manifests, OpenAPI 3.x / Swagger 2.0 JSON, and Postman v2.x JSON collections.");
+        formatHint.setWrapText(true);
+        formatHint.getStyleClass().add("settings-page-hint");
+        fileGroup = new VBox(14, group("File", new HBox(8, fileField, browse), formatHint));
 
         load.getStyleClass().add("settings-browse-button");
         load.setOnAction(event -> load());
@@ -253,8 +256,9 @@ public final class ManifestSourcePage {
 
     private void browse() {
         FileChooser chooser = new FileChooser();
-        chooser.setTitle("Manifest file");
-        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("JSON", "*.json"));
+        chooser.setTitle("Import OpenAPI / Manifest / Postman JSON");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(
+                "Apiro Manifest, OpenAPI 3.x / Swagger 2.0, or Postman v2.x JSON", "*.json"));
         File current = new File(fileField.getText() == null ? "" : fileField.getText().trim());
         File folder = current.isDirectory() ? current : current.getParentFile();
         if (folder != null && folder.isDirectory()) {
