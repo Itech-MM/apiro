@@ -83,9 +83,9 @@ class ThemeSheetTest {
         ThemeDefinition base = theme("dark", ThemeBase.DARK, Map.of("-fx-base", "#1E1E2E"));
 
         String onlyFolderCss = ThemeSheet.css(base, base, customFolderOnly, defaultPack);
-        assertTrue(onlyFolderCss.contains(".request-tree .tree-cell:expanded .icon-folder {\n    -fx-shape: \"M2 4h8l2 2h10v14H2z\";\n}"));
+        assertTrue(onlyFolderCss.contains(".icon-folder-open,\n.request-tree .tree-cell:expanded .icon-folder {\n    -fx-shape: \"M2 4h8l2 2h10v14H2z\";\n}"));
 
         String withOpenCss = ThemeSheet.css(base, base, customWithOpen, defaultPack);
-        assertTrue(withOpenCss.contains(".request-tree .tree-cell:expanded .icon-folder {\n    -fx-shape: \"M2 4h8l2 2h10v12H2z\";\n}"));
+        assertTrue(withOpenCss.contains(".icon-folder-open,\n.request-tree .tree-cell:expanded .icon-folder {\n    -fx-shape: \"M2 4h8l2 2h10v12H2z\";\n}"));
     }
 }

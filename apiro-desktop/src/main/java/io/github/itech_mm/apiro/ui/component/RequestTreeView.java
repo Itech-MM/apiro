@@ -44,6 +44,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import javafx.application.Platform;
+import javafx.beans.value.ChangeListener;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -826,6 +827,10 @@ public class RequestTreeView {
         private ProgressIndicator loadingIndicator;
         private String activeTagClass;
         private FolderIconClassifier.Role activeFolderRole;
+        private TreeItem<ProjectItem> boundTreeItem;
+        private boolean folderOpen;
+        private final ChangeListener<Boolean> expandedListener = (obs, wasExpanded, expanded) ->
+                applyFolderOpen(isFolderExpanded(boundTreeItem, Boolean.TRUE.equals(expanded)));
 
         RequestTreeCell() {
             tagGraphic.getStyleClass().add("method-text");
@@ -838,6 +843,16 @@ public class RequestTreeView {
             folderGraphic.getStyleClass().add("folder-graphic");
             folderGraphic.getChildren().addAll(folderIcon, folderBadgeWrap);
             folderGraphic.setMouseTransparent(true);
+            treeItemProperty().addListener((obs, previous, current) -> {
+                if (previous != null) {
+                    previous.expandedProperty().removeListener(expandedListener);
+                }
+                boundTreeItem = current;
+                if (current != null) {
+                    current.expandedProperty().addListener(expandedListener);
+                }
+                applyFolderOpen(isFolderExpanded(current));
+            });
             newRequest.setOnAction(event -> addRequest(getTreeItem()));
             importCurl.setOnAction(event -> importFromCurl(getTreeItem()));
             newScenario.setOnAction(event -> addScenario(getTreeItem()));
@@ -888,6 +903,7 @@ public class RequestTreeView {
             getStyleClass().removeAll("project-placeholder", "project-failed");
             setTooltip(null);
             if (empty || item == null) {
+                applyFolderOpen(false);
                 setText(null);
                 setGraphic(null);
                 setContextMenu(null);
@@ -951,22 +967,51 @@ public class RequestTreeView {
             if (role != activeFolderRole) {
                 if (activeFolderRole != null) {
                     folderIcon.getStyleClass().remove(activeFolderRole.colorClass());
-                    folderBadge.getStyleClass().remove(activeFolderRole.colorClass());
+                    folderBadgeWrap.getStyleClass().remove(activeFolderRole.colorClass());
                     if (activeFolderRole.hasBadge()) {
                         folderBadge.getStyleClass().remove(activeFolderRole.badgeIconClass());
                     }
                 }
                 folderIcon.getStyleClass().add(role.colorClass());
                 if (role.hasBadge()) {
-                    folderBadge.getStyleClass().addAll(role.colorClass(), role.badgeIconClass());
+                    folderBadgeWrap.getStyleClass().add(role.colorClass());
+                    folderBadge.getStyleClass().add(role.badgeIconClass());
                     folderBadgeWrap.setVisible(true);
                 } else {
                     folderBadgeWrap.setVisible(false);
                 }
                 activeFolderRole = role;
             }
+            applyFolderOpen(isFolderExpanded(getTreeItem()));
             if (getGraphic() != folderGraphic) {
                 setGraphic(folderGraphic);
+            }
+        }
+
+        private static boolean isFolderExpanded(TreeItem<ProjectItem> item) {
+            return item != null && isFolderExpanded(item, item.isExpanded());
+        }
+
+        private static boolean isFolderExpanded(TreeItem<ProjectItem> item, boolean expanded) {
+            return item != null && expanded && !item.isLeaf();
+        }
+
+        private void applyFolderOpen(boolean open) {
+            if (open == folderOpen) {
+                return;
+            }
+            folderOpen = open;
+            List<String> styles = folderIcon.getStyleClass();
+            if (open) {
+                styles.remove("icon-folder");
+                if (!styles.contains("icon-folder-open")) {
+                    styles.add("icon-folder-open");
+                }
+            } else {
+                styles.remove("icon-folder-open");
+                if (!styles.contains("icon-folder")) {
+                    styles.add("icon-folder");
+                }
             }
         }
 

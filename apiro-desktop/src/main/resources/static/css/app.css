@@ -133,42 +133,67 @@
 }
 
 .folder-graphic {
-    -fx-min-width: 17;
-    -fx-pref-width: 17;
-    -fx-max-width: 17;
-    -fx-min-height: 14;
-    -fx-pref-height: 14;
-    -fx-max-height: 14;
+    -fx-min-width: 18;
+    -fx-pref-width: 18;
+    -fx-max-width: 18;
+    -fx-min-height: 15;
+    -fx-pref-height: 15;
+    -fx-max-height: 15;
+}
+
+.folder-graphic .icon-folder,
+.folder-graphic .icon-folder-open {
+    -fx-min-width: 16;
+    -fx-pref-width: 16;
+    -fx-max-width: 16;
+    -fx-min-height: 13;
+    -fx-pref-height: 13;
+    -fx-max-height: 13;
 }
 
 .folder-badge-wrap {
-    -fx-min-width: 9;
-    -fx-pref-width: 9;
-    -fx-max-width: 9;
-    -fx-min-height: 9;
-    -fx-pref-height: 9;
-    -fx-max-height: 9;
+    -fx-min-width: 10;
+    -fx-pref-width: 10;
+    -fx-max-width: 10;
+    -fx-min-height: 10;
+    -fx-pref-height: 10;
+    -fx-max-height: 10;
+    -fx-background-radius: 999;
+    -fx-padding: 2;
+}
+
+.icon.icon-folder-badge {
+    -fx-min-width: 6;
+    -fx-pref-width: 6;
+    -fx-max-width: 6;
+    -fx-min-height: 6;
+    -fx-pref-height: 6;
+    -fx-max-height: 6;
     -fx-background-color: -app-layer;
-    -fx-background-radius: 3;
-    -fx-padding: 1;
 }
 
-.request-tree .tree-cell:filled:hover .folder-badge-wrap {
-    -fx-background-color: -fx-row-hover;
+.folder-badge-wrap.folder-role-auth {
+    -fx-background-color: -app-folder-auth;
 }
 
-.request-tree .tree-cell:filled:selected .folder-badge-wrap,
-.request-tree .tree-cell:filled:selected:focused .folder-badge-wrap {
-    -fx-background-color: -app-tree-selected;
+.folder-badge-wrap.folder-role-users {
+    -fx-background-color: -app-folder-users;
 }
 
-.icon-folder-badge {
-    -fx-min-width: 7;
-    -fx-pref-width: 7;
-    -fx-max-width: 7;
-    -fx-min-height: 7;
-    -fx-pref-height: 7;
-    -fx-max-height: 7;
+.folder-badge-wrap.folder-role-commerce {
+    -fx-background-color: -app-folder-commerce;
+}
+
+.folder-badge-wrap.folder-role-admin {
+    -fx-background-color: -app-folder-admin;
+}
+
+.folder-badge-wrap.folder-role-health {
+    -fx-background-color: -app-folder-health;
+}
+
+.folder-badge-wrap.folder-role-media {
+    -fx-background-color: -app-folder-media;
 }
 
 .icon.folder-role-root {
