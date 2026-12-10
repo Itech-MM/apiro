@@ -5,6 +5,7 @@
 
 <HBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="root" alignment="CENTER_LEFT" spacing="12">
+    <CheckBox fx:id="selectBox" />
     <Label fx:id="methodLabel" styleClass="method-text" minWidth="52" prefWidth="52" />
     <VBox HBox.hgrow="ALWAYS" minWidth="0" spacing="1">
         <Label fx:id="nameLabel" styleClass="history-name" />

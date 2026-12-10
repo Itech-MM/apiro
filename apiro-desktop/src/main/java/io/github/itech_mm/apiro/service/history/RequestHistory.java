@@ -3,21 +3,27 @@ package io.github.itech_mm.apiro.service.history;
 import io.github.itech_framework.core.annotations.components.levels.Service;
 import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_framework.core.annotations.methods.PreDestroy;
-import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.HistoryPayload;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RunRecord;
+import io.github.itech_mm.apiro.repository.RequestHistoryPayloadStore;
 import io.github.itech_mm.apiro.repository.RequestHistoryStore;
 import io.github.itech_mm.apiro.repository.RunHistoryStore;
-import io.github.itech_mm.apiro.service.scenario.RunRecords;
+import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
+import io.github.itech_mm.apiro.service.scenario.RunRecords;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.session.OpenProject;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -45,6 +51,13 @@ public class RequestHistory {
 
     public List<RequestHistoryEntry> entries(OpenProject project) {
         return RequestHistoryStore.load(project.file(), project.id());
+    }
+
+    public Map<String, HistoryPayload> payloads(OpenProject project) {
+        if (project == null) {
+            return Map.of();
+        }
+        return RequestHistoryPayloadStore.load(project.file(), project.id());
     }
 
     public List<HistoryItem> items(OpenProject project) {
@@ -75,10 +88,18 @@ public class RequestHistory {
 
     public void record(OpenProject project, RequestItem sent, String environmentName, long sentAtMillis,
                        long elapsedMillis, SendOutcome outcome) {
+        record(project, sent, null, environmentName, sentAtMillis, elapsedMillis, outcome);
+    }
+
+    public void record(OpenProject project, RequestItem sent, PreparedRequest prepared, String environmentName,
+                       long sentAtMillis, long elapsedMillis, SendOutcome outcome) {
         String envId = project.environmentIdProperty().get();
         boolean mockedEnv = project.project().findEnvironment(envId).map(Environment::mock).orElse(false);
         RequestHistories.of(sent, environmentName, sentAtMillis, elapsedMillis, outcome, mockedEnv)
-                .ifPresent(entry -> append(project.file(), project.id(), entry));
+                .ifPresent(entry -> {
+                    HistoryPayload payload = RequestHistories.payloadOf(entry, sent, prepared, outcome).orElse(null);
+                    append(project.file(), project.id(), entry, payload);
+                });
     }
 
     public void clear(OpenProject project) {
@@ -87,6 +108,7 @@ public class RequestHistory {
         writer.execute(() -> {
             try {
                 RequestHistoryStore.delete(file, projectId);
+                RequestHistoryPayloadStore.delete(file, projectId);
             } catch (IOException error) {
                 clearRuns(file, projectId);
                 return;
@@ -115,13 +137,20 @@ public class RequestHistory {
         }
     }
 
-    private void append(Path file, String projectId, RequestHistoryEntry entry) {
+    private void append(Path file, String projectId, RequestHistoryEntry entry, HistoryPayload payload) {
         int limit = appSettings == null ? RequestHistories.LIMIT : Math.max(1, appSettings.historyLimit());
         writer.execute(() -> {
             List<RequestHistoryEntry> next = RequestHistories.add(RequestHistoryStore.load(file, projectId), entry,
                     limit);
             try {
                 RequestHistoryStore.save(file, projectId, next);
+                if (payload != null) {
+                    Set<String> keep = new LinkedHashSet<>();
+                    for (RequestHistoryEntry kept : next) {
+                        keep.add(kept.id());
+                    }
+                    RequestHistoryPayloadStore.upsertAndPrune(file, projectId, payload, keep);
+                }
             } catch (IOException error) {
                 return;
             }

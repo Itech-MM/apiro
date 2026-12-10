@@ -40,7 +40,11 @@ import javafx.stage.Window;
 
 public final class ManifestSourcePage {
 
-    public record Loaded(Manifest manifest, ManifestDiff diff) {
+    public record Loaded(Manifest manifest, ManifestDiff diff, ManifestDocument document) {
+
+        public Loaded(Manifest manifest, ManifestDiff diff) {
+            this(manifest, diff, null);
+        }
     }
 
     private final Window owner;
@@ -226,7 +230,7 @@ public final class ManifestSourcePage {
                 ManifestDocument document = app
                         ? ManifestFetcher.fetchDocument(address, token)
                         : ManifestReader.readDocument(Path.of(file));
-                return new Loaded(document.manifest(), ManifestReimport.diff(snapshot, document, scope));
+                return new Loaded(document.manifest(), ManifestReimport.diff(snapshot, document, scope), document);
             }
         };
         busy(true);

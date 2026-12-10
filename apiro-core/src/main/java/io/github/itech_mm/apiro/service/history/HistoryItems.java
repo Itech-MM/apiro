@@ -17,13 +17,14 @@ public final class HistoryItems {
     public static HistoryItem ofRequest(RequestHistoryEntry entry) {
         return new HistoryItem(HistoryItem.Kind.REQUEST, entry.requestId(), entry.requestName(), entry.method(),
                 entry.urlTemplate(), entry.environmentName(), entry.sentAtMillis(), entry.status(), "",
-                entry.failure(), entry.durationMillis(), entry.sizeBytes(), entry.mocked(), entry.mockRuleName());
+                entry.failure(), entry.durationMillis(), entry.sizeBytes(), entry.mocked(), entry.mockRuleName(),
+                entry.id());
     }
 
     public static HistoryItem ofRun(String scenarioId, RunRecord run) {
         return new HistoryItem(HistoryItem.Kind.SCENARIO, scenarioId, run.scenarioName(), SCENARIO_METHOD,
                 detail(run), run.environmentName(), run.startedAt(), 0, run.state(), "", run.millis(), 0,
-                run.mocked(), "");
+                run.mocked(), "", run.id());
     }
 
     public static List<HistoryItem> merge(List<HistoryItem> requests, List<HistoryItem> runs) {

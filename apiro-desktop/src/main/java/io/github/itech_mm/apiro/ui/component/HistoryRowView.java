@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 import io.github.itech_framework.java_fx.annotations.components.FxComponent;
 import io.github.itech_framework.java_fx.annotations.components.Root;
@@ -13,6 +14,8 @@ import io.github.itech_mm.apiro.service.history.HistoryItem;
 import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.scenario.StepSummary;
 import javafx.fxml.FXML;
+import javafx.scene.Node;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
@@ -27,6 +30,9 @@ public class HistoryRowView {
     @FXML
     @Root
     private HBox root;
+
+    @FXML
+    private CheckBox selectBox;
 
     @FXML
     private Label methodLabel;
@@ -57,6 +63,24 @@ public class HistoryRowView {
 
     public HBox getRoot() {
         return root;
+    }
+
+    public Node selectionControl() {
+        return selectBox;
+    }
+
+    public void setSelection(HistoryItem item, boolean selected, Consumer<Boolean> onToggle) {
+        if (selectBox == null) {
+            return;
+        }
+        selectBox.setOnAction(null);
+        boolean selectable = item != null && !item.scenario() && !item.entryId().isBlank();
+        selectBox.setVisible(selectable);
+        selectBox.setDisable(!selectable);
+        selectBox.setSelected(selectable && selected);
+        if (selectable && onToggle != null) {
+            selectBox.setOnAction(event -> onToggle.accept(selectBox.isSelected()));
+        }
     }
 
     public void setItem(HistoryItem item) {

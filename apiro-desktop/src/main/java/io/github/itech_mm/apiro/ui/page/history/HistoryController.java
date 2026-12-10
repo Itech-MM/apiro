@@ -1,8 +1,14 @@
 package io.github.itech_mm.apiro.ui.page.history;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_framework.core.annotations.methods.OnInit;
@@ -14,10 +20,11 @@ import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_framework.java_fx.utils.concurrent.BackgroundTaskService;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.HistoryPayload;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.Project;
-import io.github.itech_mm.apiro.ui.component.CurlCopyHelper;
 import io.github.itech_mm.apiro.model.ProjectItem;
+import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.service.history.HistoryItem;
@@ -32,9 +39,12 @@ import io.github.itech_mm.apiro.ui.Navigation;
 import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.BusyOverlay;
+import io.github.itech_mm.apiro.ui.component.CurlCopyHelper;
 import io.github.itech_mm.apiro.ui.component.HistoryRowView;
 import javafx.animation.PauseTransition;
+import javafx.event.EventTarget;
 import javafx.fxml.FXML;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ContextMenu;
@@ -70,6 +80,12 @@ public class HistoryController implements Routable {
     private TextField filterField;
 
     @FXML
+    private Button clearSelectionButton;
+
+    @FXML
+    private Button createScenarioButton;
+
+    @FXML
     private Button clearButton;
 
     @FXML
@@ -100,6 +116,8 @@ public class HistoryController implements Routable {
     private final PauseTransition reloadTimer = new PauseTransition(Duration.millis(250));
 
     private final BusyOverlay busy = new BusyOverlay();
+
+    private final Set<String> selectedEntryIds = new LinkedHashSet<>();
 
     private OpenProject target;
 
@@ -142,6 +160,7 @@ public class HistoryController implements Routable {
         subscriptions.on(session.projects(), change -> onProjectsChanged());
         subscriptions.on(history.versionProperty(), (obs, oldValue, newValue) -> reloadTimer.playFromStart());
         clearButton.setDisable(true);
+        updateSelectionUi();
         prepareTarget(fallback());
         if (target != null) {
             busy.show("Loading history...");
@@ -173,6 +192,50 @@ public class HistoryController implements Routable {
     @FXML
     private void onOpenProject() {
         commands.run(Command.OPEN_PROJECT);
+    }
+
+    @FXML
+    private void onClearSelection() {
+        selectedEntryIds.clear();
+        updateSelectionUi();
+        list.refresh();
+    }
+
+    @FXML
+    private void onCreateScenario() {
+        if (target == null || selectedEntryIds.isEmpty()) {
+            return;
+        }
+        List<RequestHistoryEntry> entries = history.entries(target);
+        Map<String, RequestHistoryEntry> byId = new LinkedHashMap<>();
+        for (RequestHistoryEntry entry : entries) {
+            byId.put(entry.id(), entry);
+        }
+        List<RequestHistoryEntry> selected = new ArrayList<>();
+        for (String id : selectedEntryIds) {
+            RequestHistoryEntry entry = byId.get(id);
+            if (entry != null) {
+                selected.add(entry);
+            }
+        }
+        if (selected.isEmpty()) {
+            status.show("Selected history entries are no longer available");
+            onClearSelection();
+            return;
+        }
+        selected.sort(Comparator.comparingLong(RequestHistoryEntry::sentAtMillis));
+        Map<String, HistoryPayload> payloads = history.payloads(target);
+        CreateScenarioFromHistoryDialog.open(owner(), target.project(), selected, payloads).ifPresent(result -> {
+            ScenarioItem created = result.scenario();
+            target.addItem("", created);
+            onClearSelection();
+            if (result.openAfterSave()) {
+                session.selectRequest(target.id(), created.id());
+                navigation.go(Pages.WORKSPACE);
+            } else {
+                status.show("Created scenario \"" + created.name() + "\"");
+            }
+        });
     }
 
     @FXML
@@ -227,6 +290,8 @@ public class HistoryController implements Routable {
         if (next == target && next != null) {
             return;
         }
+        selectedEntryIds.clear();
+        updateSelectionUi();
         prepareTarget(next);
         if (navigated) {
             reload(true);
@@ -253,7 +318,9 @@ public class HistoryController implements Routable {
         OpenProject currentTarget = target;
         if (currentTarget == null) {
             all = List.of();
+            selectedEntryIds.clear();
             clearButton.setDisable(true);
+            updateSelectionUi();
             applyFilter();
             busy.hide();
             return;
@@ -273,7 +340,15 @@ public class HistoryController implements Routable {
                         return;
                     }
                     all = items;
+                    Set<String> validIds = new LinkedHashSet<>();
+                    for (HistoryItem item : items) {
+                        if (!item.scenario() && !item.entryId().isBlank()) {
+                            validIds.add(item.entryId());
+                        }
+                    }
+                    selectedEntryIds.retainAll(validIds);
                     clearButton.setDisable(all.isEmpty());
+                    updateSelectionUi();
                     applyFilter();
                     busy.hide();
                 },
@@ -282,7 +357,9 @@ public class HistoryController implements Routable {
                         return;
                     }
                     all = List.of();
+                    selectedEntryIds.clear();
                     clearButton.setDisable(true);
+                    updateSelectionUi();
                     applyFilter();
                     busy.hide();
                 });
@@ -292,6 +369,31 @@ public class HistoryController implements Routable {
         List<HistoryItem> shown = HistoryItems.matching(all, filterField.getText());
         list.getItems().setAll(shown);
         placeholder.setText(all.isEmpty() ? "No requests or scenario runs yet." : "No matching entries.");
+    }
+
+    private void toggleSelection(HistoryItem item, boolean selected) {
+        if (item == null || item.scenario() || item.entryId().isBlank()) {
+            return;
+        }
+        if (selected) {
+            selectedEntryIds.add(item.entryId());
+        } else {
+            selectedEntryIds.remove(item.entryId());
+        }
+        updateSelectionUi();
+    }
+
+    private void updateSelectionUi() {
+        int count = selectedEntryIds.size();
+        if (createScenarioButton != null) {
+            createScenarioButton.setDisable(count == 0 || target == null);
+            createScenarioButton.setText(count > 0 ? "Create Scenario (" + count + ")" : "Create Scenario");
+        }
+        if (clearSelectionButton != null) {
+            boolean any = count > 0;
+            clearSelectionButton.setVisible(any);
+            clearSelectionButton.setManaged(any);
+        }
     }
 
     private void open(HistoryItem item) {
@@ -347,6 +449,18 @@ public class HistoryController implements Routable {
         }
     }
 
+    private static boolean isInside(EventTarget eventTarget, Node ancestor) {
+        if (!(eventTarget instanceof Node node) || ancestor == null) {
+            return false;
+        }
+        for (Node current = node; current != null; current = current.getParent()) {
+            if (current == ancestor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private final class HistoryCell extends ListCell<HistoryItem> {
 
         private final HistoryRowView row = rows.create();
@@ -357,7 +471,8 @@ public class HistoryController implements Routable {
             copyCurlItem.setOnAction(event -> copyAsCurl(getItem()));
             cellMenu.getItems().add(copyCurlItem);
             setOnMouseClicked(event -> {
-                if (!isEmpty() && event.getButton() == MouseButton.PRIMARY) {
+                if (!isEmpty() && event.getButton() == MouseButton.PRIMARY
+                        && !isInside(event.getTarget(), row.selectionControl())) {
                     open(getItem());
                 }
             });
@@ -372,6 +487,8 @@ public class HistoryController implements Routable {
                 return;
             }
             row.setItem(item);
+            row.setSelection(item, selectedEntryIds.contains(item.entryId()),
+                    checked -> toggleSelection(item, checked));
             setGraphic(row.getRoot());
             setContextMenu(item.scenario() ? null : cellMenu);
         }

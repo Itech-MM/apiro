@@ -20,6 +20,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -1738,18 +1739,18 @@ public class WorkspaceController implements Routable {
 		long sentAt = System.currentTimeMillis();
 		long started = System.nanoTime();
 		runService.run(state.id, runService.transport(project, environmentId), prepared,
-				outcome -> finished(state, sent, environmentId, environmentName, sentAt, started, outcome));
+				outcome -> finished(state, sent, prepared, environmentId, environmentName, sentAt, started, outcome));
 	}
 
-	private void finished(OpenRequest state, RequestItem sent, String environmentId, String environmentName,
-			long sentAt, long started, SendOutcome outcome) {
+	private void finished(OpenRequest state, RequestItem sent, PreparedRequest prepared, String environmentId,
+			String environmentName, long sentAt, long started, SendOutcome outcome) {
 		OpenProject target = state.owner;
 		record(target, state.id, outcome, started);
 		if (outcome instanceof SendOutcome.Done done && !sent.captures().isEmpty()) {
 			target.applyCaptures(state.id, sent.captures(), done.result().response(), environmentId);
 			refreshCaptured(state);
 		}
-		history.record(target, sent, environmentName, sentAt, (System.nanoTime() - started) / 1_000_000, outcome);
+		history.record(target, sent, prepared, environmentName, sentAt, (System.nanoTime() - started) / 1_000_000, outcome);
 	}
 
 	private void refreshCaptured(OpenRequest state) {
@@ -1771,6 +1772,7 @@ public class WorkspaceController implements Routable {
 		RequestSettings defaultSettings = appSettings == null ? null : appSettings.defaultRequestSettings();
 		AtomicLong sentAt = new AtomicLong();
 		AtomicLong started = new AtomicLong();
+		AtomicReference<PreparedRequest> preparedRef = new AtomicReference<>();
 		runService.runSteps(state.id, runService.transport(preview, environmentId), sender -> {
 			Prerequisites.Outcome first = Prerequisites.run(preview, environmentId, sent.id(),
 					prerequisiteHost(target, preview, environmentId, environmentName, defaultSettings, sender));
@@ -1787,6 +1789,7 @@ public class WorkspaceController implements Routable {
 				return new RequestRunService.Result(new SendOutcome.Failed(FailureKind.INVALID_REQUEST,
 						e.getCause() == null ? message(e) : e.getCause().getMessage()), List.of());
 			}
+			preparedRef.set(prepared);
 			sentAt.set(System.currentTimeMillis());
 			started.set(System.nanoTime());
 			return new RequestRunService.Result(sender.apply(prepared), prepared.unresolved());
@@ -1795,7 +1798,8 @@ public class WorkspaceController implements Routable {
 				refreshCaptured(state);
 				return;
 			}
-			finished(state, sent, environmentId, environmentName, sentAt.get(), started.get(), outcome);
+			finished(state, sent, preparedRef.get(), environmentId, environmentName, sentAt.get(), started.get(),
+					outcome);
 			refreshCaptured(state);
 		});
 	}
@@ -1829,7 +1833,7 @@ public class WorkspaceController implements Routable {
 				long millis = (System.nanoTime() - started) / 1_000_000;
 				onFx(() -> {
 					record(target, request.id(), outcome, started);
-					history.record(target, request, environmentName, sentAt, millis, outcome);
+					history.record(target, request, prepared, environmentName, sentAt, millis, outcome);
 					return null;
 				});
 				return outcome;

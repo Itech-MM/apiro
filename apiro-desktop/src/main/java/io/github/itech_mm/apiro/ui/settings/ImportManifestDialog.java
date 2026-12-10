@@ -4,10 +4,12 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.service.manifest.ManifestDiff;
 import io.github.itech_mm.apiro.service.manifest.ManifestImporter;
 import io.github.itech_mm.apiro.service.manifest.ManifestReimport;
+import io.github.itech_mm.apiro.service.scenario.SuggestedScenario;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.OpenRequests;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -33,15 +35,19 @@ public final class ImportManifestDialog {
         Set<String> blocked = tabs.dirtyIds();
         ManifestReviewPage review = new ManifestReviewPage();
         SettingsPage reviewPage = review.page();
+        ManifestScenariosPage scenarios = new ManifestScenariosPage();
+        SettingsPage scenariosPage = scenarios.page();
         AtomicReference<ManifestSourcePage.Loaded> loaded = new AtomicReference<>();
         AtomicReference<SettingsShell> shellRef = new AtomicReference<>();
         ManifestSourcePage source = new ManifestSourcePage(owner, session::project, data -> {
             loaded.set(data);
             review.show(data.diff(), blocked);
+            Project previewProject = ManifestReimport.applyAll(session.project(), data.diff());
+            scenarios.show(previewProject, data.document());
             shellRef.get().select(reviewPage);
         });
         SettingsPage sourcePage = source.page();
-        List<SettingsPage> pages = List.of(sourcePage, reviewPage);
+        List<SettingsPage> pages = List.of(sourcePage, reviewPage, scenariosPage);
         String projectName = project.name() == null || project.name().isBlank() ? "Untitled" : project.name();
         SettingsShell shell = new SettingsShell("Import Endpoints", projectName, "MANIFEST", pages);
         shellRef.set(shell);
@@ -50,12 +56,13 @@ public final class ImportManifestDialog {
                         ImportManifestDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm(),
                         ImportManifestDialog.class.getResource(STYLESHEET).toExternalForm()),
                 shell, "Import",
-                () -> apply(session, tabs, done, loaded.get(), review, source, sourcePage, shell), "Cancel").show();
+                () -> apply(session, tabs, done, loaded.get(), review, scenarios, source, sourcePage, shell), "Cancel")
+                .show();
     }
 
     private static void apply(ProjectSession session, OpenRequests tabs, Consumer<String> done,
-            ManifestSourcePage.Loaded data, ManifestReviewPage review, ManifestSourcePage source,
-            SettingsPage sourcePage, SettingsShell shell) {
+            ManifestSourcePage.Loaded data, ManifestReviewPage review, ManifestScenariosPage scenarios,
+            ManifestSourcePage source, SettingsPage sourcePage, SettingsShell shell) {
         if (data == null) {
             shell.select(sourcePage);
             source.showError("Load a manifest first.");
@@ -63,7 +70,8 @@ public final class ImportManifestDialog {
         }
         ManifestDiff diff = data.diff();
         Set<String> accepted = review.accepted();
-        if (accepted.isEmpty()) {
+        List<SuggestedScenario> acceptedScenarios = scenarios.accepted();
+        if (accepted.isEmpty() && acceptedScenarios.isEmpty()) {
             closeCurrent();
             done.accept("Nothing imported");
             return;
@@ -72,11 +80,24 @@ public final class ImportManifestDialog {
         Set<String> updatedIds = diff.updated().stream().filter(entry -> accepted.contains(entry.key()))
                 .map(ManifestDiff.Updated::requestId).collect(Collectors.toSet());
         long added = diff.added().stream().filter(entry -> accepted.contains(entry.key())).count();
-        session.updateProject(project -> ManifestImporter
-                .withBaseUrl(ManifestReimport.apply(project, diff, accepted), baseUrl));
+        AtomicInteger addedScenarios = new AtomicInteger();
+        session.updateProject(project -> {
+            Project updated = accepted.isEmpty() ? project
+                    : ManifestImporter.withBaseUrl(ManifestReimport.apply(project, diff, accepted), baseUrl);
+            addedScenarios.set(ManifestScenariosPage.countAppendable(updated, acceptedScenarios));
+            return ManifestScenariosPage.appendAccepted(updated, acceptedScenarios);
+        });
         tabs.reload(updatedIds);
         closeCurrent();
-        done.accept("Imported " + added + " new and updated " + updatedIds.size() + " requests.");
+        int scenarioCount = addedScenarios.get();
+        if (accepted.isEmpty()) {
+            done.accept("Added " + scenarioCount + " scenario" + (scenarioCount == 1 ? "" : "s") + ".");
+            return;
+        }
+        String scenarioSuffix = scenarioCount > 0
+                ? " Added " + scenarioCount + " scenario" + (scenarioCount == 1 ? "" : "s") + "."
+                : "";
+        done.accept("Imported " + added + " new and updated " + updatedIds.size() + " requests." + scenarioSuffix);
     }
 
     private static void closeCurrent() {

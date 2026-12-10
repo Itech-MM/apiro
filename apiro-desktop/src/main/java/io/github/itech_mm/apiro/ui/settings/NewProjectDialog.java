@@ -43,16 +43,19 @@ public final class NewProjectDialog {
 		SettingsPage generalPage = general.page();
 		ManifestReviewPage review = new ManifestReviewPage();
 		SettingsPage reviewPage = new SettingsPage("Review", review.page().content());
+		ManifestScenariosPage scenarios = new ManifestScenariosPage();
+		SettingsPage scenariosPage = new SettingsPage("Scenarios", scenarios.page().content());
 		AtomicReference<ManifestSourcePage.Loaded> loaded = new AtomicReference<>();
 		AtomicReference<SettingsShell> shellRef = new AtomicReference<>();
 		Project blank = Project.create(DEFAULT_NAME);
 		ManifestSourcePage source = new ManifestSourcePage(owner, () -> blank, data -> {
 			loaded.set(data);
 			review.show(data.diff(), Set.of());
+			scenarios.show(ManifestReimport.applyAll(blank, data.diff()), data.document());
 			shellRef.get().select(reviewPage);
 		});
 		SettingsPage manifestPage = new SettingsPage("Manifest", source.page().content());
-		List<SettingsPage> pages = List.of(generalPage, manifestPage, reviewPage,
+		List<SettingsPage> pages = List.of(generalPage, manifestPage, reviewPage, scenariosPage,
 				new AuthorizationPage(draft, authEditors.create()).page(),
 				new HeadersPage(draft, tables.create()).page(),
 				new VariablesPage(draft, tables.create()).page(), new EnvironmentsPage(draft, environmentEditors.create()).page(),
@@ -71,17 +74,18 @@ public final class NewProjectDialog {
 						return;
 					}
 					create(general, generalPage, draft, pages, shell,
-							(file, project) -> creator.create(file, imported(project, data, review, source)));
+							(file, project) -> creator.create(file, imported(project, data, review, scenarios, source)));
 				}, "Cancel").show();
 	}
 
 	private static Project imported(Project project, ManifestSourcePage.Loaded data, ManifestReviewPage review,
-			ManifestSourcePage source) {
+			ManifestScenariosPage scenarios, ManifestSourcePage source) {
 		if (data == null || review.accepted().isEmpty()) {
 			return project;
 		}
-		return ManifestImporter.withBaseUrl(ManifestReimport.apply(project, data.diff(), review.accepted()),
-				source.baseUrl());
+		Project withEndpoints = ManifestImporter.withBaseUrl(
+				ManifestReimport.apply(project, data.diff(), review.accepted()), source.baseUrl());
+		return ManifestScenariosPage.appendAccepted(withEndpoints, scenarios.accepted());
 	}
 
 	private static void create(NewProjectGeneralPage general, SettingsPage generalPage, ProjectDraft draft,

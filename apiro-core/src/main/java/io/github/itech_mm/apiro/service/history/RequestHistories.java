@@ -1,8 +1,12 @@
 package io.github.itech_mm.apiro.service.history;
 
+import io.github.itech_mm.apiro.model.HistoryPayload;
+import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ResponseData;
+import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +38,35 @@ public final class RequestHistories {
             return Optional.of(new RequestHistoryEntry(null, sent.id(), sent.name(), sent.method().name(),
                     sent.url(), environmentName, sentAtMillis, 0, elapsedMillis, 0, failed.kind().name(),
                     mockedEnvironment, ""));
+        }
+        return Optional.empty();
+    }
+
+    public static Optional<HistoryPayload> payloadOf(RequestHistoryEntry entry, RequestItem sent,
+                                                     PreparedRequest prepared, SendOutcome outcome) {
+        if (entry == null || outcome instanceof SendOutcome.Cancelled) {
+            return Optional.empty();
+        }
+        String method = prepared != null ? prepared.method().name()
+                : (sent != null ? sent.method().name() : entry.method());
+        String urlTemplate = sent != null ? sent.url() : entry.urlTemplate();
+        String resolvedUrl = prepared != null ? prepared.url()
+                : (sent != null ? sent.url() : entry.urlTemplate());
+        List<KeyValue> reqHeaders = prepared != null ? prepared.headers()
+                : (sent != null ? sent.headers() : List.of());
+        RequestBody reqBody = prepared != null ? prepared.body()
+                : (sent != null ? sent.body() : RequestBody.none());
+        if (outcome instanceof SendOutcome.Done done) {
+            if (resolvedUrl.isBlank() && done.result().sent() != null && done.result().sent().uri() != null) {
+                resolvedUrl = done.result().sent().uri();
+            }
+            ResponseData data = done.result().response();
+            return Optional.of(new HistoryPayload(entry.id(), method, urlTemplate, resolvedUrl, reqHeaders, reqBody,
+                    data.status(), data.headers(), data.body()));
+        }
+        if (outcome instanceof SendOutcome.Failed) {
+            return Optional.of(new HistoryPayload(entry.id(), method, urlTemplate, resolvedUrl, reqHeaders, reqBody,
+                    0, List.of(), ""));
         }
         return Optional.empty();
     }

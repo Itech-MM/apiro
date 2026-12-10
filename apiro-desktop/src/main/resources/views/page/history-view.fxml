@@ -3,14 +3,18 @@
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
 
-<StackPane fx:id="root" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
-           fx:controller="io.github.itech_mm.apiro.ui.page.history.HistoryController" styleClass="page">
+<StackPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+           fx:id="root" fx:controller="io.github.itech_mm.apiro.ui.page.history.HistoryController" styleClass="page">
     <VBox fx:id="content" spacing="12" styleClass="settings-content">
         <HBox alignment="CENTER_LEFT" spacing="8">
             <Label text="History" styleClass="settings-page-title" />
             <ComboBox fx:id="projectCombo" prefWidth="220" />
             <Region HBox.hgrow="ALWAYS" />
             <TextField fx:id="filterField" promptText="Filter" prefWidth="220" />
+            <Button fx:id="clearSelectionButton" text="Clear selection" styleClass="link-button"
+                    visible="false" managed="false" onAction="#onClearSelection" />
+            <Button fx:id="createScenarioButton" text="Create Scenario" styleClass="settings-browse-button"
+                    disable="true" onAction="#onCreateScenario" />
             <Button fx:id="clearButton" text="Clear history" styleClass="link-button" onAction="#onClear" />
         </HBox>
         <ListView fx:id="list" styleClass="history-list" VBox.vgrow="ALWAYS" />
