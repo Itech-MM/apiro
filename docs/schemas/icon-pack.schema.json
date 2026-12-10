@@ -158,6 +158,26 @@
           "type": "string",
           "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
           "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "filter": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "locate": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "expand-all": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "more": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
         }
       },
       "additionalProperties": false

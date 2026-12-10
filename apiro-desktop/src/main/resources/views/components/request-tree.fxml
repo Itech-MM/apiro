@@ -6,8 +6,8 @@
 <VBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="root" styleClass="requests-panel" minWidth="180" maxWidth="480" prefWidth="240"
       SplitPane.resizableWithParent="false">
-    <HBox styleClass="panel-header" alignment="CENTER_LEFT" spacing="2">
-        <Label fx:id="panelTitleLabel" text="Requests" styleClass="panel-title" />
+    <HBox styleClass="panel-header" alignment="CENTER_LEFT" spacing="1">
+        <Label fx:id="panelTitleLabel" text="Requests" styleClass="panel-title" minWidth="0" />
         <Region HBox.hgrow="ALWAYS" />
         <Button fx:id="addRequestButton" styleClass="icon-button, icon-button-sm" onAction="#onAddRequest">
             <graphic>
@@ -19,11 +19,49 @@
                 <Region styleClass="icon, icon-folder-plus, icon-sm" />
             </graphic>
         </Button>
+        <Button fx:id="locateButton" styleClass="icon-button, icon-button-sm" onAction="#onLocateActive">
+            <graphic>
+                <Region styleClass="icon, icon-locate, icon-sm" />
+            </graphic>
+        </Button>
         <Button fx:id="collapseAllButton" styleClass="icon-button, icon-button-sm" onAction="#onCollapseAll">
             <graphic>
                 <Region styleClass="icon, icon-minus, icon-sm" />
             </graphic>
         </Button>
+        <Button fx:id="moreButton" styleClass="icon-button, icon-button-sm" onAction="#onMoreActions">
+            <graphic>
+                <Region styleClass="icon, icon-more, icon-sm" />
+            </graphic>
+        </Button>
     </HBox>
-    <TreeView fx:id="requestTree" styleClass="request-tree" VBox.vgrow="ALWAYS" />
+    <HBox styleClass="tree-search-wrap" spacing="4" alignment="CENTER_LEFT">
+        <HBox fx:id="searchBar" styleClass="tree-search-bar" spacing="4" alignment="CENTER_LEFT"
+              HBox.hgrow="ALWAYS" minWidth="0">
+            <Region styleClass="icon, icon-muted, icon-search, icon-sm" />
+            <TextField fx:id="filterField" promptText="Search &amp; filter..." styleClass="tree-search-field"
+                       HBox.hgrow="ALWAYS" minWidth="0" />
+            <Button fx:id="clearFilterButton" styleClass="icon-button, icon-button-sm, tree-search-clear"
+                    focusTraversable="false" visible="false" managed="false" onAction="#onClearFilter">
+                <graphic>
+                    <Region styleClass="icon, icon-sm, icon-close" />
+                </graphic>
+            </Button>
+        </HBox>
+        <Button fx:id="filterButton" styleClass="icon-button, icon-button-sm, tree-filter-button"
+                onAction="#onFilterMenu">
+            <graphic>
+                <Region styleClass="icon, icon-sm, icon-filter" />
+            </graphic>
+        </Button>
+    </HBox>
+    <StackPane VBox.vgrow="ALWAYS">
+        <TreeView fx:id="requestTree" styleClass="request-tree" />
+        <VBox fx:id="emptyPlaceholder" styleClass="tree-empty-placeholder" spacing="8"
+              visible="false" managed="false" pickOnBounds="false">
+            <Label fx:id="emptyLabel" styleClass="tree-empty-label" />
+            <Button fx:id="emptyClearButton" text="Clear filters" styleClass="link-button"
+                    onAction="#onClearAllFilters" />
+        </VBox>
+    </StackPane>
 </VBox>

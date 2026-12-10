@@ -96,6 +96,15 @@
     -fx-max-height: 14.6;
 }
 
+.icon-sm.icon-search {
+    -fx-min-width: 11.7;
+    -fx-pref-width: 11.7;
+    -fx-max-width: 11.7;
+    -fx-min-height: 11.7;
+    -fx-pref-height: 11.7;
+    -fx-max-height: 11.7;
+}
+
 .icon-folder {
     -fx-min-width: 16.7;
     -fx-pref-width: 16.7;
@@ -425,6 +434,78 @@
     -fx-pref-height: 9.3;
     -fx-max-height: 9.3;
 }
+
+.icon-filter {
+    -fx-min-width: 15;
+    -fx-pref-width: 15;
+    -fx-max-width: 15;
+    -fx-min-height: 10;
+    -fx-pref-height: 10;
+    -fx-max-height: 10;
+}
+
+.icon-sm.icon-filter {
+    -fx-min-width: 12;
+    -fx-pref-width: 12;
+    -fx-max-width: 12;
+    -fx-min-height: 8;
+    -fx-pref-height: 8;
+    -fx-max-height: 8;
+}
+
+.icon-locate {
+    -fx-min-width: 14.6;
+    -fx-pref-width: 14.6;
+    -fx-max-width: 14.6;
+    -fx-min-height: 14.6;
+    -fx-pref-height: 14.6;
+    -fx-max-height: 14.6;
+}
+
+.icon-sm.icon-locate {
+    -fx-min-width: 12;
+    -fx-pref-width: 12;
+    -fx-max-width: 12;
+    -fx-min-height: 12;
+    -fx-pref-height: 12;
+    -fx-max-height: 12;
+}
+
+.icon-expand-all {
+    -fx-min-width: 7.5;
+    -fx-pref-width: 7.5;
+    -fx-max-width: 7.5;
+    -fx-min-height: 14.7;
+    -fx-pref-height: 14.7;
+    -fx-max-height: 14.7;
+}
+
+.icon-sm.icon-expand-all {
+    -fx-min-width: 6.5;
+    -fx-pref-width: 6.5;
+    -fx-max-width: 6.5;
+    -fx-min-height: 12.7;
+    -fx-pref-height: 12.7;
+    -fx-max-height: 12.7;
+}
+
+.icon-more {
+    -fx-min-width: 3.7;
+    -fx-pref-width: 3.7;
+    -fx-max-width: 3.7;
+    -fx-min-height: 14.7;
+    -fx-pref-height: 14.7;
+    -fx-max-height: 14.7;
+}
+
+.icon-sm.icon-more {
+    -fx-min-width: 3;
+    -fx-pref-width: 3;
+    -fx-max-width: 3;
+    -fx-min-height: 12;
+    -fx-pref-height: 12;
+    -fx-max-height: 12;
+}
 /**ICONS**/
 /**shell**/
 .app-shell {
@@ -708,6 +789,83 @@
     -fx-font-size: 12px;
     -fx-font-weight: bold;
     -fx-text-fill: -app-muted;
+}
+
+.requests-panel .panel-header {
+    -fx-padding: 0 8 0 12;
+}
+
+.requests-panel .panel-header .button.icon-button-sm,
+.requests-panel .panel-header .button.icon-button-sm:focused {
+    -fx-min-width: 24;
+    -fx-pref-width: 24;
+    -fx-max-width: 24;
+    -fx-min-height: 24;
+    -fx-pref-height: 24;
+    -fx-max-height: 24;
+}
+
+.tree-search-wrap {
+    -fx-padding: 0 8 6 8;
+}
+
+.tree-search-bar {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 2 4 2 8;
+    -fx-min-height: 28;
+    -fx-pref-height: 28;
+}
+
+.tree-search-bar.tree-search-bar-focused {
+    -fx-border-color: -fx-focus-color;
+}
+
+.text-field.tree-search-field,
+.text-field.tree-search-field:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-padding: 1 4 1 2;
+    -fx-text-fill: -fx-text-color;
+    -fx-font-size: 12px;
+}
+
+.button.tree-search-clear,
+.button.tree-search-clear:focused {
+    -fx-min-width: 20;
+    -fx-pref-width: 20;
+    -fx-max-width: 20;
+    -fx-min-height: 20;
+    -fx-pref-height: 20;
+    -fx-max-height: 20;
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+}
+
+.button.tree-filter-button.tree-filter-active,
+.button.tree-filter-button.tree-filter-active:focused {
+    -fx-background-color: -app-accent-wash;
+    -fx-background-radius: 6;
+}
+
+.button.tree-filter-button.tree-filter-active .icon {
+    -fx-background-color: -fx-primary;
+}
+
+.tree-empty-placeholder {
+    -fx-padding: 20 14 14 14;
+    -fx-alignment: TOP_CENTER;
+}
+
+.tree-empty-label {
+    -fx-text-fill: -app-muted;
+    -fx-font-size: 12px;
+    -fx-wrap-text: true;
+    -fx-text-alignment: CENTER;
 }
 
 .request-tree,

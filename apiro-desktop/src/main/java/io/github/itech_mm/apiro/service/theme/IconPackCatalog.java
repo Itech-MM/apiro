@@ -62,12 +62,6 @@ public final class IconPackCatalog {
         map.put("search", List.of(".icon-search"));
         map.put("folder", List.of(".icon-folder"));
         map.put("folder-open", List.of(".icon-folder-open", ".request-tree .tree-cell:expanded .icon-folder"));
-        map.put("folder-badge-lock", List.of(".icon-folder-badge-lock"));
-        map.put("folder-badge-user", List.of(".icon-folder-badge-user"));
-        map.put("folder-badge-cart", List.of(".icon-folder-badge-cart"));
-        map.put("folder-badge-gear", List.of(".icon-folder-badge-gear"));
-        map.put("folder-badge-pulse", List.of(".icon-folder-badge-pulse"));
-        map.put("folder-badge-file", List.of(".icon-folder-badge-file"));
         map.put("folder-plus", List.of(".icon-folder-plus"));
         map.put("edit", List.of(".icon-edit"));
         map.put("copy", List.of(".icon-copy"));
@@ -86,6 +80,16 @@ public final class IconPackCatalog {
         map.put("close", List.of(".icon-close", ".request-tabs .tab .tab-close-button"));
         map.put("tune", List.of(".icon-tune"));
         map.put("check", List.of(".check-box > .box > .mark"));
+        map.put("filter", List.of(".icon-filter"));
+        map.put("locate", List.of(".icon-locate"));
+        map.put("expand-all", List.of(".icon-expand-all"));
+        map.put("more", List.of(".icon-more"));
+        map.put("folder-badge-lock", List.of(".icon-folder-badge-lock"));
+        map.put("folder-badge-user", List.of(".icon-folder-badge-user"));
+        map.put("folder-badge-cart", List.of(".icon-folder-badge-cart"));
+        map.put("folder-badge-gear", List.of(".icon-folder-badge-gear"));
+        map.put("folder-badge-pulse", List.of(".icon-folder-badge-pulse"));
+        map.put("folder-badge-file", List.of(".icon-folder-badge-file"));
         return Map.copyOf(map);
     }
 
