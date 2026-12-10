@@ -66,8 +66,15 @@ public final class ThemeSheet {
         if (resolved.isEmpty()) {
             return;
         }
+        String customFolder = iconPack == null ? null : iconPack.icons().get("folder");
+        String customFolderOpen = iconPack == null ? null : iconPack.icons().get("folder-open");
+        boolean keepCustomFolderShapeOnExpand = customFolder != null && !customFolder.isEmpty()
+                && (customFolderOpen == null || customFolderOpen.isEmpty());
         for (Map.Entry<String, List<String>> entry : IconPackCatalog.SELECTORS.entrySet()) {
-            String path = resolved.get(entry.getKey());
+            String key = entry.getKey();
+            String path = "folder-open".equals(key) && keepCustomFolderShapeOnExpand
+                    ? customFolder
+                    : resolved.get(key);
             if (path != null && !path.isEmpty()) {
                 css.append(String.join(",\n", entry.getValue()))
                         .append(" {\n    -fx-shape: \"")

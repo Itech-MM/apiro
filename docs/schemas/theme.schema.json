@@ -352,6 +352,38 @@
         "-dg-pill-failed": {
           "type": "string",
           "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-folder-root": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-folder-default": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-folder-auth": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-folder-users": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-folder-commerce": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-folder-admin": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-folder-health": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
+        },
+        "-app-folder-media": {
+          "type": "string",
+          "pattern": "^(#[0-9a-fA-F]{3,4}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{8}|rgb\\(.*\\)|rgba\\(.*\\)|transparent|-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)$"
         }
       },
       "additionalProperties": {

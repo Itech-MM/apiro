@@ -75,7 +75,7 @@ Icon packs override shapes from a 24x24 grid using a single SVG path string per 
 
 Available icon keys are listed in `docs/schemas/icon-pack.schema.json` and `apiro-desktop/src/main/resources/static/icons/default.json`:
 
-`play`, `stop`, `plus`, `minus`, `search`, `folder`, `folder-plus`, `edit`, `copy`, `trash`, `save`, `wrap`, `history`, `globe`, `settings`, `contrast`, `chevron-right`, `chevron-down`, `close`, `tune`, `check`.
+`play`, `stop`, `plus`, `minus`, `search`, `folder`, `folder-open`, `folder-plus`, `folder-badge-lock`, `folder-badge-user`, `folder-badge-cart`, `folder-badge-gear`, `folder-badge-pulse`, `folder-badge-file`, `edit`, `copy`, `trash`, `save`, `wrap`, `history`, `globe`, `mock`, `settings`, `contrast`, `chevron-right`, `chevron-down`, `close`, `tune`, `check`.
 
 ## 4. Editor Autocomplete (JSON Schemas)
 

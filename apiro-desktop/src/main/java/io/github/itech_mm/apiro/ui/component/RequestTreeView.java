@@ -40,10 +40,12 @@ import io.github.itech_mm.apiro.ui.settings.ProjectSettingsDialog;
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
+import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
@@ -816,8 +818,26 @@ public class RequestTreeView {
         private final MenuItem folderSettings = new MenuItem("Folder settings");
         private final SeparatorMenuItem deleteSeparator = new SeparatorMenuItem();
         private final MenuItem deleteProject = new MenuItem("Delete project...");
+        private final Label tagGraphic = new Label();
+        private final Region folderIcon = new Region();
+        private final Region folderBadge = new Region();
+        private final StackPane folderBadgeWrap = new StackPane(folderBadge);
+        private final StackPane folderGraphic = new StackPane();
+        private ProgressIndicator loadingIndicator;
+        private String activeTagClass;
+        private FolderIconClassifier.Role activeFolderRole;
 
         RequestTreeCell() {
+            tagGraphic.getStyleClass().add("method-text");
+            folderIcon.getStyleClass().addAll("icon", "icon-folder", "icon-sm");
+            folderBadge.getStyleClass().addAll("icon", "icon-folder-badge");
+            folderBadgeWrap.getStyleClass().add("folder-badge-wrap");
+            folderBadgeWrap.setPickOnBounds(false);
+            StackPane.setAlignment(folderIcon, Pos.CENTER_LEFT);
+            StackPane.setAlignment(folderBadgeWrap, Pos.BOTTOM_RIGHT);
+            folderGraphic.getStyleClass().add("folder-graphic");
+            folderGraphic.getChildren().addAll(folderIcon, folderBadgeWrap);
+            folderGraphic.setMouseTransparent(true);
             newRequest.setOnAction(event -> addRequest(getTreeItem()));
             importCurl.setOnAction(event -> importFromCurl(getTreeItem()));
             newScenario.setOnAction(event -> addScenario(getTreeItem()));
@@ -900,17 +920,53 @@ public class RequestTreeView {
             setContextMenu(menu);
             setText(item.name());
             if (item instanceof RequestItem request) {
-                Label tag = new Label(request.method().shortLabel());
-                tag.getStyleClass().addAll("method-text", "method-" + request.method().name().toLowerCase());
-                setGraphic(tag);
+                applyTagGraphic(request.method().shortLabel(),
+                        "method-" + request.method().name().toLowerCase(Locale.ROOT));
             } else if (item instanceof ScenarioItem) {
-                Label tag = new Label("SCN");
-                tag.getStyleClass().addAll("method-text", "scenario-text");
-                setGraphic(tag);
+                applyTagGraphic("SCN", "scenario-text");
             } else {
-                Region icon = new Region();
-                icon.getStyleClass().addAll("icon", "icon-folder", "icon-sm", "icon-muted");
-                setGraphic(icon);
+                FolderIconClassifier.Role role = root ? FolderIconClassifier.Role.ROOT
+                        : FolderIconClassifier.classify(item.name());
+                applyFolderGraphic(role);
+            }
+        }
+
+        private void applyTagGraphic(String label, String roleClass) {
+            if (!label.equals(tagGraphic.getText())) {
+                tagGraphic.setText(label);
+            }
+            if (!roleClass.equals(activeTagClass)) {
+                if (activeTagClass != null) {
+                    tagGraphic.getStyleClass().remove(activeTagClass);
+                }
+                tagGraphic.getStyleClass().add(roleClass);
+                activeTagClass = roleClass;
+            }
+            if (getGraphic() != tagGraphic) {
+                setGraphic(tagGraphic);
+            }
+        }
+
+        private void applyFolderGraphic(FolderIconClassifier.Role role) {
+            if (role != activeFolderRole) {
+                if (activeFolderRole != null) {
+                    folderIcon.getStyleClass().remove(activeFolderRole.colorClass());
+                    folderBadge.getStyleClass().remove(activeFolderRole.colorClass());
+                    if (activeFolderRole.hasBadge()) {
+                        folderBadge.getStyleClass().remove(activeFolderRole.badgeIconClass());
+                    }
+                }
+                folderIcon.getStyleClass().add(role.colorClass());
+                if (role.hasBadge()) {
+                    folderBadge.getStyleClass().addAll(role.colorClass(), role.badgeIconClass());
+                    folderBadgeWrap.setVisible(true);
+                } else {
+                    folderBadgeWrap.setVisible(false);
+                }
+                activeFolderRole = role;
+            }
+            if (getGraphic() != folderGraphic) {
+                setGraphic(folderGraphic);
             }
         }
 
@@ -944,9 +1000,7 @@ public class RequestTreeView {
             getStyleClass().add("project-placeholder");
             if (slot.state() == ProjectSlot.State.FAILED) {
                 getStyleClass().add("project-failed");
-                Region icon = new Region();
-                icon.getStyleClass().addAll("icon", "icon-folder", "icon-sm", "icon-muted");
-                setGraphic(icon);
+                applyFolderGraphic(FolderIconClassifier.Role.DEFAULT);
                 Tooltip tip = new Tooltip(slot.message());
                 tip.getStyleClass().add("project-error-tooltip");
                 tip.setWrapText(true);
@@ -957,11 +1011,15 @@ public class RequestTreeView {
                 setTooltip(tip);
                 setContextMenu(menu);
             } else {
-                ProgressIndicator spinner = new ProgressIndicator();
-                spinner.setPrefSize(14, 14);
-                spinner.setMaxSize(14, 14);
-                spinner.getStyleClass().add("project-loading");
-                setGraphic(spinner);
+                if (loadingIndicator == null) {
+                    loadingIndicator = new ProgressIndicator();
+                    loadingIndicator.setPrefSize(14, 14);
+                    loadingIndicator.setMaxSize(14, 14);
+                    loadingIndicator.getStyleClass().add("project-loading");
+                }
+                if (getGraphic() != loadingIndicator) {
+                    setGraphic(loadingIndicator);
+                }
                 setContextMenu(null);
             }
         }

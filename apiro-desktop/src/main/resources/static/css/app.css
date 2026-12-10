@@ -114,6 +114,95 @@
     -fx-max-height: 10.7;
 }
 
+.icon-folder-open {
+    -fx-min-width: 16.7;
+    -fx-pref-width: 16.7;
+    -fx-max-width: 16.7;
+    -fx-min-height: 13.3;
+    -fx-pref-height: 13.3;
+    -fx-max-height: 13.3;
+}
+
+.icon-sm.icon-folder-open {
+    -fx-min-width: 13.3;
+    -fx-pref-width: 13.3;
+    -fx-max-width: 13.3;
+    -fx-min-height: 10.7;
+    -fx-pref-height: 10.7;
+    -fx-max-height: 10.7;
+}
+
+.folder-graphic {
+    -fx-min-width: 17;
+    -fx-pref-width: 17;
+    -fx-max-width: 17;
+    -fx-min-height: 14;
+    -fx-pref-height: 14;
+    -fx-max-height: 14;
+}
+
+.folder-badge-wrap {
+    -fx-min-width: 9;
+    -fx-pref-width: 9;
+    -fx-max-width: 9;
+    -fx-min-height: 9;
+    -fx-pref-height: 9;
+    -fx-max-height: 9;
+    -fx-background-color: -app-layer;
+    -fx-background-radius: 3;
+    -fx-padding: 1;
+}
+
+.request-tree .tree-cell:filled:hover .folder-badge-wrap {
+    -fx-background-color: -fx-row-hover;
+}
+
+.request-tree .tree-cell:filled:selected .folder-badge-wrap,
+.request-tree .tree-cell:filled:selected:focused .folder-badge-wrap {
+    -fx-background-color: -app-tree-selected;
+}
+
+.icon-folder-badge {
+    -fx-min-width: 7;
+    -fx-pref-width: 7;
+    -fx-max-width: 7;
+    -fx-min-height: 7;
+    -fx-pref-height: 7;
+    -fx-max-height: 7;
+}
+
+.icon.folder-role-root {
+    -fx-background-color: -app-folder-root;
+}
+
+.icon.folder-role-default {
+    -fx-background-color: -app-folder-default;
+}
+
+.icon.folder-role-auth {
+    -fx-background-color: -app-folder-auth;
+}
+
+.icon.folder-role-users {
+    -fx-background-color: -app-folder-users;
+}
+
+.icon.folder-role-commerce {
+    -fx-background-color: -app-folder-commerce;
+}
+
+.icon.folder-role-admin {
+    -fx-background-color: -app-folder-admin;
+}
+
+.icon.folder-role-health {
+    -fx-background-color: -app-folder-health;
+}
+
+.icon.folder-role-media {
+    -fx-background-color: -app-folder-media;
+}
+
 .icon-folder-plus {
     -fx-min-width: 16.7;
     -fx-pref-width: 16.7;

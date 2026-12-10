@@ -123,6 +123,41 @@
           "type": "string",
           "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
           "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "folder-open": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "folder-badge-lock": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "folder-badge-user": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "folder-badge-cart": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "folder-badge-gear": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "folder-badge-pulse": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
+        },
+        "folder-badge-file": {
+          "type": "string",
+          "pattern": "^[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\\s-]+$",
+          "description": "Single SVG path string on a 24x24 viewBox grid."
         }
       },
       "additionalProperties": false
