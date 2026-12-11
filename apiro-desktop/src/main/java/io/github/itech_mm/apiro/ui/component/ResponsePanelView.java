@@ -1,5 +1,22 @@
 package io.github.itech_mm.apiro.ui.component;
 
+import io.github.itech_framework.code_editor.CodeEditor;
+import io.github.itech_framework.core.annotations.methods.OnInit;
+import io.github.itech_framework.java_fx.annotations.components.FxComponent;
+import io.github.itech_framework.java_fx.annotations.components.Root;
+import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
+import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.ResponseData;
+import io.github.itech_mm.apiro.service.format.JsonPretty;
+import io.github.itech_mm.apiro.service.http.ExchangeResult;
+import io.github.itech_mm.apiro.service.http.FailureKind;
+import io.github.itech_framework.api_client.interceptor.HeaderRedactor;
+import io.github.itech_framework.api_client.utils.response.RedirectHop;
+import io.github.itech_framework.api_client.utils.response.SentRequest;
+import io.github.itech_mm.apiro.service.http.HttpStatusText;
+import io.github.itech_mm.apiro.service.manifest.ContractChecker;
+import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.component.JsonPathTreeBuilder.JsonNodeItem;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -8,24 +25,9 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
-
-import io.github.itech_framework.api_client.interceptor.HeaderRedactor;
-import io.github.itech_framework.api_client.utils.response.RedirectHop;
-import io.github.itech_framework.api_client.utils.response.SentRequest;
-import io.github.itech_framework.code_editor.CodeEditor;
-import io.github.itech_framework.core.annotations.methods.OnInit;
-import io.github.itech_framework.java_fx.annotations.components.FxComponent;
-import io.github.itech_framework.java_fx.annotations.components.Root;
-import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
-import io.github.itech_mm.apiro.model.KeyValue;
-import io.github.itech_mm.apiro.model.ResponseData;
-import io.github.itech_mm.apiro.service.http.ExchangeResult;
-import io.github.itech_mm.apiro.service.http.FailureKind;
-import io.github.itech_mm.apiro.service.manifest.ContractChecker;
-import io.github.itech_mm.apiro.ui.EditorStyle;
-import io.github.itech_mm.apiro.service.format.JsonPretty;
 import javafx.animation.KeyFrame;
 import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
@@ -34,17 +36,25 @@ import javafx.fxml.FXML;
 import javafx.geometry.Bounds;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.TextField;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.TreeCell;
+import javafx.scene.control.TreeItem;
+import javafx.scene.control.TreeView;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
@@ -53,7 +63,6 @@ import org.fxmisc.richtext.CodeArea;
 
 @FxComponent("/views/components/response-panel.fxml")
 public class ResponsePanelView {
-
     private enum ResponseTab {
         BODY, HEADERS, SENT, COOKIES, TIMELINE
     }
@@ -64,87 +73,93 @@ public class ResponsePanelView {
     @FXML
     @Root
     private VBox root;
-
     @FXML
     private HBox tabBox;
-
     @FXML
     private HBox statusBox;
-
     @FXML
     private Region statusDot;
-
     @FXML
     private Label statusLabel;
-
     @FXML
     private Label metaLabel;
-
     @FXML
     private Label headersTimeLabel;
-
     @FXML
     private HBox timingBar;
-
     @FXML
     private Region timingHeaders;
-
     @FXML
     private Region timingBody;
-
+    @FXML
+    private StackPane contentStack;
     @FXML
     private CodeEditor viewer;
-    
+    @FXML
+    private VBox jsonTreePane;
+    @FXML
+    private TextField treeFilterField;
+    @FXML
+    private Button clearTreeFilterButton;
+    @FXML
+    private TreeView<JsonNodeItem> jsonTreeView;
+    @FXML
+    private HBox jsonPathBar;
+    @FXML
+    private Label selectedPathLabel;
+    @FXML
+    private Button saveSelectedVarButton;
     @FXML
     private ProgressIndicator sendingSpinner;
-    
+
     private static final int PREVIEW_LIMIT = 1_000_000;
 
     @FXML
     private Hyperlink fullBodyButton;
-    
     @FXML
     private Button contractButton;
     @FXML
     private Label mockChipLabel;
-
     @FXML
     private Button saveMockButton;
-
+    @FXML
+    private ToggleButton pinButton;
+    @FXML
+    private Button diffButton;
+    @FXML
+    private ToggleButton treeToggle;
     @FXML
     private ToggleButton prettyToggle;
-
     @FXML
     private ToggleButton wrapToggle;
-
     @FXML
     private Button copyButton;
-
     @FXML
     private Button saveButton;
-
     @FXML
     private Button clearButton;
 
     private boolean fullBody;
-
     private boolean sending;
-
     private static final double FULL_WIDTH = 1060;
     private static final double MEDIUM_WIDTH = 820;
 
     private final Tooltip statusTip = new Tooltip();
-
+    private final Tooltip pinTip = new Tooltip("Pin current response as baseline for Diff");
     private Timeline ticker;
-
     private final ToggleGroup group = new ToggleGroup();
     private final Map<ResponseTab, ToggleButton> tabs = new EnumMap<>(ResponseTab.class);
     private ResponseData data;
+    private ResponseData pinnedBaseline;
     private ExchangeResult exchange;
     private List<String> unresolved = List.of();
     private String notice = "";
     private ContractChecker.Result contract = ContractChecker.Result.unchecked();
+    private JsonNodeItem parsedJsonRoot;
+    private long dataVersion;
+    private String lastViewerKey = "";
     private Consumer<ExchangeResult> onSaveMock;
+    private Consumer<JsonNodeItem> onSaveVariable;
 
     @OnInit
     private void init() {
@@ -160,16 +175,27 @@ public class ResponsePanelView {
             tabs.put(tab, button);
             tabBox.getChildren().add(button);
         }
+
         group.selectedToggleProperty().addListener((observable, oldToggle, newToggle) -> onSelectionChanged(oldToggle, newToggle));
         group.selectToggle(tabs.get(ResponseTab.BODY));
         prettyToggle.selectedProperty().addListener((observable, oldValue, newValue) -> renderContent());
+        treeToggle.selectedProperty().addListener((observable, oldValue, newValue) -> renderContent());
         wrapToggle.selectedProperty().addListener((observable, oldValue, newValue) -> applyWrap());
         viewer.skinProperty().addListener((observable, oldValue, newValue) -> Platform.runLater(this::applyWrap));
         root.widthProperty().addListener((observable, oldValue, newValue) -> applyCompact(newValue.doubleValue()));
+
+        pinButton.setTooltip(pinTip);
+        pinButton.selectedProperty().addListener((observable, oldValue, selected) -> onPinToggled(selected));
+        diffButton.setTooltip(new Tooltip("Compare pinned baseline against current response"));
+        treeToggle.setTooltip(new Tooltip("Inspect JSON body as an interactive path tree"));
+
+        initJsonTree();
+
         wrapToggle.setTooltip(new Tooltip("Soft-wrap long lines"));
         copyButton.setTooltip(new Tooltip("Copy response"));
         saveButton.setTooltip(new Tooltip("Save response to a file"));
         clearButton.setTooltip(new Tooltip("Clear response"));
+
         clear();
     }
 
@@ -182,6 +208,11 @@ public class ResponsePanelView {
         updateActions();
     }
 
+    public void setOnSaveVariable(Consumer<JsonNodeItem> handler) {
+        this.onSaveVariable = handler;
+        updateSelectedPathBar();
+    }
+
     public void showResult(ExchangeResult result, List<String> undefined) {
         showResult(result, undefined, ContractChecker.Result.unchecked());
     }
@@ -190,10 +221,13 @@ public class ResponsePanelView {
         fullBody = false;
         setSending(false);
         exchange = result;
+        dataVersion++;
         data = result.response();
         unresolved = undefined == null ? List.of() : List.copyOf(undefined);
         notice = "";
         this.contract = contractResult == null ? ContractChecker.Result.unchecked() : contractResult;
+        parsedJsonRoot = JsonPathTreeBuilder.tryBuild(data.body()).orElse(null);
+
         show(statusBox, true);
         updateContractChip(this.contract);
         updateMockChip(result);
@@ -212,10 +246,12 @@ public class ResponsePanelView {
 
     public void clear() {
         setSending(false);
+        dataVersion++;
         data = null;
         exchange = null;
         unresolved = List.of();
         notice = "";
+        parsedJsonRoot = null;
         contract = ContractChecker.Result.unchecked();
         show(statusBox, false);
         updateContractChip(contract);
@@ -224,11 +260,13 @@ public class ResponsePanelView {
         updateTabLabels();
         renderContent();
     }
-    
+
     public void showSending(long startedNanos) {
+        dataVersion++;
         data = null;
         exchange = null;
         unresolved = List.of();
+        parsedJsonRoot = null;
         notice = "Waiting for the server to respond...";
         contract = ContractChecker.Result.unchecked();
         setSending(true);
@@ -236,19 +274,19 @@ public class ResponsePanelView {
         updateContractChip(contract);
         updateMockChip(null);
         applyStyle(statusLabel, "status-info");
-        statusLabel.setText("Sending request...");
+        statusLabel.setText("Sending...");
         setWidth(timingHeaders, 0);
         setWidth(timingBody, 0);
         headersTimeLabel.setText("");
-        updateElapsed(startedNanos);
-        ticker = new Timeline(new KeyFrame(Duration.millis(100), event -> updateElapsed(startedNanos)));
+        updateSendingElapsed(startedNanos);
+        ticker = new Timeline(new KeyFrame(Duration.millis(100), event -> updateSendingElapsed(startedNanos)));
         ticker.setCycleCount(Timeline.INDEFINITE);
         ticker.play();
         updateTabLabels();
         renderContent();
     }
 
-    private void updateElapsed(long startedNanos) {
+    private void updateSendingElapsed(long startedNanos) {
         double seconds = (System.nanoTime() - startedNanos) / 1_000_000_000.0;
         metaLabel.setText(String.format(Locale.ROOT, "%.1f s", seconds));
     }
@@ -284,9 +322,11 @@ public class ResponsePanelView {
 
     private void showNotice(String title, String meta, String message, String style) {
         setSending(false);
+        dataVersion++;
         data = null;
         exchange = null;
         unresolved = List.of();
+        parsedJsonRoot = null;
         notice = message;
         contract = ContractChecker.Result.unchecked();
         show(statusBox, true);
@@ -321,21 +361,55 @@ public class ResponsePanelView {
         String style = styleFor(response.status());
         applyStyle(statusDot, style);
         applyStyle(statusLabel, style);
-        statusLabel.setText((response.status() + " " + response.statusText()).trim());
+        String reason = response.statusText().isBlank()
+                ? HttpStatusText.of(response.status())
+                : response.statusText();
+        statusLabel.setText((response.status() + " " + reason).trim());
+
         String meta = response.totalMillis() + " ms \u00b7 " + formatSize(response.sizeBytes());
         if (response.attempts() > 1) {
             meta += " \u00b7 " + response.attempts() + " attempts";
         }
         metaLabel.setText(meta);
-        setStatusTip(statusLabel.getText() + "\n" + meta + "\nHeaders received in " + response.headersMillis()
-                + " ms, "
-                + response.attempts() + (response.attempts() == 1 ? " attempt" : " attempts"));
+
+        long bodyTransfer = Math.max(0, response.totalMillis() - response.headersMillis());
+        StringBuilder tip = new StringBuilder();
+        tip.append("HTTP ").append(statusLabel.getText()).append(" (").append(statusCategory(response.status())).append(")\n");
+        tip.append("Headers (TTFB): ").append(response.headersMillis()).append(" ms\n");
+        tip.append("Body transfer: ").append(bodyTransfer).append(" ms\n");
+        tip.append("Total duration: ").append(response.totalMillis()).append(" ms\n");
+        tip.append(String.format(Locale.ROOT, "Payload size: %s (%,d bytes)%n",
+                formatSize(response.sizeBytes()), response.sizeBytes()));
+        tip.append("Attempts: ").append(response.attempts());
+        if (exchange != null && exchange.mocked() && !exchange.mockRuleName().isBlank()) {
+            tip.append("\nMock rule: ").append(exchange.mockRuleName());
+        }
+        setStatusTip(tip.toString());
 
         long total = Math.max(1, response.totalMillis());
         double ratio = Math.min(1.0, Math.max(0.0, (double) response.headersMillis() / total));
         setWidth(timingHeaders, BAR_WIDTH * ratio);
         setWidth(timingBody, BAR_WIDTH * (1 - ratio));
         headersTimeLabel.setText("headers " + response.headersMillis() + " ms");
+    }
+
+    private static String statusCategory(int status) {
+        if (status >= 100 && status < 200) {
+            return "1xx Informational";
+        }
+        if (status >= 200 && status < 300) {
+            return "2xx Success";
+        }
+        if (status >= 300 && status < 400) {
+            return "3xx Redirect";
+        }
+        if (status >= 400 && status < 500) {
+            return "4xx Client Error";
+        }
+        if (status >= 500) {
+            return "5xx Server Error";
+        }
+        return "Response";
     }
 
     private void updateTabLabels() {
@@ -348,19 +422,203 @@ public class ResponsePanelView {
 
     private void renderContent() {
         boolean truncated = false;
-        if (data == null) {
-            display("plaintext", selectedTab() == ResponseTab.BODY ? notice : "");
+        ResponseTab tab = selectedTab();
+        boolean isBodyTab = tab == ResponseTab.BODY;
+        boolean hasJsonTree = isBodyTab && data != null && parsedJsonRoot != null;
+        boolean showTree = hasJsonTree && treeToggle.isSelected();
+
+        show(treeToggle, hasJsonTree);
+        show(prettyToggle, isBodyTab && !showTree);
+
+        // Keep CodeEditor visible and managed in contentStack so its skin, JSON formatting, and syntax spans
+        // are never torn down when toggling Tree mode on and off.
+        viewer.setMouseTransparent(showTree);
+        viewer.setFocusTraversable(!showTree);
+
+        String viewerKey = data == null
+                ? "notice:" + tab + ":" + (isBodyTab ? notice : "")
+                : "data:" + dataVersion + ":" + tab + ":" + prettyToggle.isSelected() + ":" + fullBody;
+
+        if (!viewerKey.equals(lastViewerKey)) {
+            lastViewerKey = viewerKey;
+            if (data == null) {
+                display("plaintext", isBodyTab ? notice : "");
+            } else {
+                switch (tab) {
+                    case BODY -> truncated = displayBody(data.body());
+                    case HEADERS -> display("plaintext", lines(data.headers(), ": "));
+                    case SENT -> display("plaintext", sentText());
+                    case COOKIES -> display("plaintext", lines(data.cookies(), "="));
+                    case TIMELINE -> display("plaintext", timelineText());
+                }
+            }
+        } else if (data != null && tab == ResponseTab.BODY) {
+            truncated = !fullBody && data.body().length() > PREVIEW_LIMIT;
+        }
+
+        if (showTree) {
+            refreshJsonTree();
+        }
+        show(jsonTreePane, showTree);
+        if (showTree) {
+            jsonTreePane.toFront();
         } else {
-            switch (selectedTab()) {
-                case BODY -> truncated = displayBody(data.body());
-                case HEADERS -> display("plaintext", lines(data.headers(), ": "));
-                case SENT -> display("plaintext", sentText());
-                case COOKIES -> display("plaintext", lines(data.cookies(), "="));
-                case TIMELINE -> display("plaintext", timelineText());
+            viewer.toFront();
+            Platform.runLater(() -> {
+                applyWrap();
+                viewer.requestLayout();
+            });
+        }
+        show(fullBodyButton, !showTree && truncated);
+        updateActions();
+    }
+
+    private void initJsonTree() {
+        jsonTreeView.setShowRoot(true);
+        jsonTreeView.getSelectionModel().selectedItemProperty()
+                .addListener((obs, oldItem, newItem) -> updateSelectedPathBar());
+        treeFilterField.textProperty().addListener((obs, oldV, newV) -> {
+            boolean hasText = newV != null && !newV.isEmpty();
+            show(clearTreeFilterButton, hasText);
+            refreshJsonTree();
+        });
+
+        jsonTreeView.setCellFactory(tree -> new TreeCell<>() {
+            private final Label keyLabel = new Label();
+            private final Label sepLabel = new Label(":");
+            private final Label valueLabel = new Label();
+            private final HBox row = new HBox(5, keyLabel, sepLabel, valueLabel);
+
+            {
+                keyLabel.getStyleClass().add("json-node-key");
+                sepLabel.getStyleClass().add("json-node-sep");
+                valueLabel.getStyleClass().add("json-node-value");
+                row.getStyleClass().add("json-node-row");
+
+                setOnMouseClicked(event -> {
+                    JsonNodeItem item = getItem();
+                    if (item == null || isEmpty()) {
+                        return;
+                    }
+                    if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && !item.isContainer()) {
+                        copyText(item.rawValue());
+                        flashLabel(selectedPathLabel, "Copied value");
+                    }
+                });
+            }
+
+            @Override
+            protected void updateItem(JsonNodeItem item, boolean empty) {
+                super.updateItem(item, empty);
+                valueLabel.getStyleClass().removeAll(
+                        "json-val-string", "json-val-number", "json-val-boolean", "json-val-null", "json-val-container");
+                if (empty || item == null) {
+                    setGraphic(null);
+                    setText(null);
+                    setContextMenu(null);
+                    return;
+                }
+                keyLabel.setText(item.keyLabel());
+                valueLabel.setText(item.valuePreview());
+                String kindStyle = switch (item.kind()) {
+                    case STRING -> "json-val-string";
+                    case NUMBER -> "json-val-number";
+                    case BOOLEAN -> "json-val-boolean";
+                    case NULL -> "json-val-null";
+                    case OBJECT, ARRAY -> "json-val-container";
+                };
+                valueLabel.getStyleClass().add(kindStyle);
+                setGraphic(row);
+                setText(null);
+                setContextMenu(buildNodeContextMenu(item));
+            }
+        });
+    }
+
+    private ContextMenu buildNodeContextMenu(JsonNodeItem item) {
+        ContextMenu menu = new ContextMenu();
+        MenuItem copyVal = new MenuItem("Copy value");
+        copyVal.setOnAction(e -> copyText(item.rawValue()));
+        MenuItem copyPath = new MenuItem("Copy JSONPath (" + item.jsonPath() + ")");
+        copyPath.setOnAction(e -> copyText(item.jsonPath()));
+        menu.getItems().addAll(copyVal, copyPath);
+        if (onSaveVariable != null) {
+            MenuItem saveVar = new MenuItem("Save to variable...");
+            saveVar.setOnAction(e -> onSaveVariable.accept(item));
+            menu.getItems().add(saveVar);
+        }
+        return menu;
+    }
+
+    private void refreshJsonTree() {
+        if (parsedJsonRoot == null) {
+            jsonTreeView.setRoot(null);
+            updateSelectedPathBar();
+            return;
+        }
+        String query = treeFilterField.getText();
+        Optional<JsonNodeItem> filtered = JsonPathTreeBuilder.filterTree(parsedJsonRoot, query);
+        if (filtered.isEmpty()) {
+            jsonTreeView.setRoot(null);
+            updateSelectedPathBar();
+            return;
+        }
+        boolean autoExpand = query != null && !query.isBlank();
+        TreeItem<JsonNodeItem> rootItem = toTreeItem(filtered.get(), 0, autoExpand);
+        jsonTreeView.setRoot(rootItem);
+        jsonTreeView.getSelectionModel().select(rootItem);
+        updateSelectedPathBar();
+    }
+
+    private static TreeItem<JsonNodeItem> toTreeItem(JsonNodeItem node, int depth, boolean expandAll) {
+        TreeItem<JsonNodeItem> item = new TreeItem<>(node);
+        item.setExpanded(expandAll || depth < 2);
+        for (JsonNodeItem child : node.children()) {
+            item.getChildren().add(toTreeItem(child, depth + 1, expandAll));
+        }
+        return item;
+    }
+
+    private void updateSelectedPathBar() {
+        TreeItem<JsonNodeItem> selected = jsonTreeView == null ? null : jsonTreeView.getSelectionModel().getSelectedItem();
+        JsonNodeItem item = selected == null ? null : selected.getValue();
+        boolean visible = item != null && jsonTreePane != null && jsonTreePane.isVisible();
+        show(jsonPathBar, visible);
+        if (item != null) {
+            selectedPathLabel.setText(item.jsonPath());
+            show(saveSelectedVarButton, onSaveVariable != null);
+        }
+    }
+
+    private void onPinToggled(boolean selected) {
+        if (selected) {
+            if (data == null) {
+                pinButton.setSelected(false);
+                return;
+            }
+            pinnedBaseline = data;
+            pinButton.setText("Pinned");
+            pinTip.setText("Baseline pinned (" + pinnedBaseline.status() + ") \u2014 click to unpin");
+        } else {
+            pinnedBaseline = null;
+            pinButton.setText("Pin");
+            pinTip.setText("Pin current response as baseline for Diff");
+        }
+        updateDiffButton();
+    }
+
+    private void updateDiffButton() {
+        boolean canDiff = pinnedBaseline != null && data != null && !sending;
+        show(diffButton, canDiff);
+        if (canDiff) {
+            ResponseDiff.Result preview = ResponseDiff.compare(pinnedBaseline, data);
+            if (!preview.hasChanges()) {
+                diffButton.setText("Diff (identical)");
+            } else {
+                diffButton.setText(String.format(Locale.ROOT, "Diff (+%d/-%d)",
+                        preview.addedCount(), preview.removedCount()));
             }
         }
-        show(fullBodyButton, truncated);
-        updateActions();
     }
 
     private void updateMockChip(ExchangeResult result) {
@@ -379,6 +637,8 @@ public class ResponsePanelView {
         copyButton.setDisable(!content);
         saveButton.setDisable(!content);
         clearButton.setDisable(!content);
+        pinButton.setDisable(sending || (data == null && pinnedBaseline == null));
+        updateDiffButton();
         boolean canSaveMock = !sending && data != null && onSaveMock != null && (exchange == null || !exchange.mocked());
         show(saveMockButton, canSaveMock);
     }
@@ -403,6 +663,71 @@ public class ResponsePanelView {
             contractButton.setTooltip(new Tooltip(String.join("\n", result.mismatches())));
         }
         show(contractButton, true);
+    }
+
+    @FXML
+    private void onDiff() {
+        if (pinnedBaseline != null && data != null) {
+            ResponseDiffDialog.show(owner(), pinnedBaseline, data);
+        }
+    }
+
+    @FXML
+    private void onClearTreeFilter() {
+        treeFilterField.clear();
+    }
+
+    @FXML
+    private void onExpandJsonTree() {
+        setTreeExpanded(jsonTreeView.getRoot(), true);
+    }
+
+    @FXML
+    private void onCollapseJsonTree() {
+        TreeItem<JsonNodeItem> rootItem = jsonTreeView.getRoot();
+        if (rootItem == null) {
+            return;
+        }
+        for (TreeItem<JsonNodeItem> child : rootItem.getChildren()) {
+            setTreeExpanded(child, false);
+        }
+        rootItem.setExpanded(true);
+    }
+
+    private static void setTreeExpanded(TreeItem<?> item, boolean expanded) {
+        if (item == null) {
+            return;
+        }
+        item.setExpanded(expanded);
+        for (TreeItem<?> child : item.getChildren()) {
+            setTreeExpanded(child, expanded);
+        }
+    }
+
+    @FXML
+    private void onCopySelectedValue() {
+        TreeItem<JsonNodeItem> selected = jsonTreeView.getSelectionModel().getSelectedItem();
+        if (selected != null && selected.getValue() != null) {
+            copyText(selected.getValue().rawValue());
+            flashLabel(selectedPathLabel, "Copied value");
+        }
+    }
+
+    @FXML
+    private void onCopySelectedPath() {
+        TreeItem<JsonNodeItem> selected = jsonTreeView.getSelectionModel().getSelectedItem();
+        if (selected != null && selected.getValue() != null) {
+            copyText(selected.getValue().jsonPath());
+            flashLabel(selectedPathLabel, "Copied " + selected.getValue().jsonPath());
+        }
+    }
+
+    @FXML
+    private void onSaveSelectedVar() {
+        TreeItem<JsonNodeItem> selected = jsonTreeView.getSelectionModel().getSelectedItem();
+        if (selected != null && selected.getValue() != null && onSaveVariable != null) {
+            onSaveVariable.accept(selected.getValue());
+        }
     }
 
     @FXML
@@ -476,6 +801,24 @@ public class ResponsePanelView {
         return root.getScene() != null && root.getScene().getWindow() instanceof Stage stage ? stage : null;
     }
 
+    private static void copyText(String text) {
+        ClipboardContent content = new ClipboardContent();
+        content.putString(text == null ? "" : text);
+        Clipboard.getSystemClipboard().setContent(content);
+    }
+
+    private void flashLabel(Label anchor, String message) {
+        Bounds bounds = anchor.localToScreen(anchor.getBoundsInLocal());
+        if (bounds == null) {
+            return;
+        }
+        Tooltip tip = new Tooltip(message);
+        tip.show(anchor, bounds.getMinX(), bounds.getMinY() - 28);
+        PauseTransition pause = new PauseTransition(Duration.millis(900));
+        pause.setOnFinished(event -> tip.hide());
+        pause.play();
+    }
+
     private void flash(Button anchor, String message) {
         Bounds bounds = anchor.localToScreen(anchor.getBoundsInLocal());
         if (bounds == null) {
@@ -512,7 +855,7 @@ public class ResponsePanelView {
         StringBuilder text = new StringBuilder();
         if (!unresolved.isEmpty()) {
             text.append("Undefined variables: ")
-            .append(unresolved.stream().map(name -> "${" + name + "}").collect(Collectors.joining(", ")))
+                    .append(unresolved.stream().map(name -> "${" + name + "}").collect(Collectors.joining(", ")))
                     .append("\n\n");
         }
         SentRequest sent = exchange == null ? null : exchange.sent();
@@ -613,7 +956,7 @@ public class ResponsePanelView {
         node.setVisible(visible);
         node.setManaged(visible);
     }
-    
+
     @FXML
     private void onShowFullBody() {
         fullBody = true;
@@ -622,9 +965,7 @@ public class ResponsePanelView {
 
     @FXML
     private void onCopy() {
-        ClipboardContent content = new ClipboardContent();
-        content.putString(currentText());
-        Clipboard.getSystemClipboard().setContent(content);
+        copyText(currentText());
         flash(copyButton, "Copied");
     }
 

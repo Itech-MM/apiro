@@ -6,12 +6,16 @@
 
 <VBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="root" minHeight="0" maxHeight="Infinity">
+
     <HBox alignment="CENTER_LEFT" spacing="4" styleClass="response-header">
         <HBox fx:id="tabBox" alignment="CENTER_LEFT" spacing="2" />
         <Region HBox.hgrow="ALWAYS" />
         <Button fx:id="contractButton" styleClass="contract-chip" onAction="#onContract" visible="false" managed="false" minWidth="-Infinity" />
         <Label fx:id="mockChipLabel" styleClass="mock-chip" visible="false" managed="false" minWidth="-Infinity" />
         <Button fx:id="saveMockButton" text="Save as mock" styleClass="resp-action-button" onAction="#onSaveMock" visible="false" managed="false" minWidth="-Infinity" />
+        <ToggleButton fx:id="pinButton" text="Pin" styleClass="resp-action-toggle" minWidth="-Infinity" />
+        <Button fx:id="diffButton" text="Diff" styleClass="resp-action-button" onAction="#onDiff" visible="false" managed="false" minWidth="-Infinity" />
+        <ToggleButton fx:id="treeToggle" text="Tree" styleClass="resp-tab" visible="false" managed="false" minWidth="-Infinity" />
         <ToggleButton fx:id="prettyToggle" text="Pretty" selected="true" styleClass="resp-tab" minWidth="-Infinity" />
         <Hyperlink fx:id="fullBodyButton" text="Show full body" minWidth="-Infinity" onAction="#onShowFullBody"
                    visible="false" managed="false" />
@@ -29,6 +33,7 @@
             <Label fx:id="headersTimeLabel" styleClass="muted" minWidth="-Infinity" />
         </HBox>
     </HBox>
+
     <HBox VBox.vgrow="ALWAYS" minHeight="0">
         <VBox fx:id="actionBox" styleClass="response-actions" alignment="TOP_CENTER" spacing="2" minWidth="-Infinity">
             <ToggleButton fx:id="wrapToggle" styleClass="icon-toggle">
@@ -52,6 +57,33 @@
                 </graphic>
             </Button>
         </VBox>
-        <CodeEditor fx:id="viewer" minHeight="0" HBox.hgrow="ALWAYS" />
+        <StackPane fx:id="contentStack" minHeight="0" HBox.hgrow="ALWAYS">
+            <CodeEditor fx:id="viewer" minHeight="0" />
+            <VBox fx:id="jsonTreePane" styleClass="json-tree-pane" visible="false" managed="false" minHeight="0">
+                <HBox alignment="CENTER_LEFT" spacing="6" styleClass="json-tree-toolbar">
+                    <HBox alignment="CENTER_LEFT" spacing="4" styleClass="tree-search-bar" HBox.hgrow="ALWAYS">
+                        <Region styleClass="icon, icon-muted, icon-search, icon-sm" />
+                        <TextField fx:id="treeFilterField" promptText="Filter JSON keys, values, or $.path..."
+                                   styleClass="tree-search-field" HBox.hgrow="ALWAYS" minWidth="0" />
+                        <Button fx:id="clearTreeFilterButton" styleClass="icon-button, icon-button-sm, tree-search-clear"
+                                focusTraversable="false" visible="false" managed="false" onAction="#onClearTreeFilter">
+                            <graphic>
+                                <Region styleClass="icon, icon-sm, icon-close" />
+                            </graphic>
+                        </Button>
+                    </HBox>
+                    <Button text="Expand all" styleClass="resp-action-button" onAction="#onExpandJsonTree" minWidth="-Infinity" />
+                    <Button text="Collapse" styleClass="resp-action-button" onAction="#onCollapseJsonTree" minWidth="-Infinity" />
+                </HBox>
+                <TreeView fx:id="jsonTreeView" styleClass="json-tree-view" VBox.vgrow="ALWAYS" />
+                <HBox fx:id="jsonPathBar" alignment="CENTER_LEFT" spacing="8" styleClass="json-path-bar" visible="false" managed="false">
+                    <Label fx:id="selectedPathLabel" styleClass="json-path-label" HBox.hgrow="ALWAYS" maxWidth="Infinity" />
+                    <Button text="Copy value" styleClass="resp-action-button" onAction="#onCopySelectedValue" minWidth="-Infinity" />
+                    <Button text="Copy path" styleClass="resp-action-button" onAction="#onCopySelectedPath" minWidth="-Infinity" />
+                    <Button fx:id="saveSelectedVarButton" text="Save var" styleClass="resp-action-button" onAction="#onSaveSelectedVar" minWidth="-Infinity" />
+                </HBox>
+            </VBox>
+        </StackPane>
     </HBox>
+
 </VBox>

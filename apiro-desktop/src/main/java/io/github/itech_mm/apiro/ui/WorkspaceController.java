@@ -65,6 +65,7 @@ import io.github.itech_mm.apiro.service.http.RequestPreparer;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
+import io.github.itech_mm.apiro.service.manifest.ContractChecker;
 import io.github.itech_mm.apiro.service.mock.MockTransport;
 import io.github.itech_mm.apiro.service.prerequisite.Prerequisites;
 import io.github.itech_mm.apiro.service.project.Inheritance;
@@ -84,13 +85,15 @@ import io.github.itech_mm.apiro.ui.component.AuthEditorView;
 import io.github.itech_mm.apiro.ui.component.BodyEditorView;
 import io.github.itech_mm.apiro.ui.component.BusyOverlay;
 import io.github.itech_mm.apiro.ui.component.CollapsibleSectionView;
+import io.github.itech_mm.apiro.ui.component.CurlCopyHelper;
+import io.github.itech_mm.apiro.ui.component.JsonPathTreeBuilder;
+import io.github.itech_mm.apiro.ui.component.JsonPathTreeBuilder.JsonNodeItem;
 import io.github.itech_mm.apiro.ui.component.KeyValueRow;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import io.github.itech_mm.apiro.ui.component.MockSaveHelper;
 import io.github.itech_mm.apiro.ui.component.RequestTreeView;
-import io.github.itech_mm.apiro.service.manifest.ContractChecker;
-import io.github.itech_mm.apiro.ui.component.CurlCopyHelper;
 import io.github.itech_mm.apiro.ui.component.ResponsePanelView;
+import io.github.itech_mm.apiro.ui.component.SaveResponseVariableDialog;
 import io.github.itech_mm.apiro.ui.component.WelcomePane;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import io.github.itech_mm.apiro.ui.page.mocks.MocksDraft;
@@ -617,7 +620,61 @@ public class WorkspaceController implements Routable {
 	private void setupResponse() {
 		response = responsePanels.create();
 		response.setOnSaveMock(this::saveResponseAsMock);
+		response.setOnSaveVariable(this::saveResponseNodeAsVariable);
 		responsePane.getChildren().setAll(response.getRoot());
+	}
+
+	private void saveResponseNodeAsVariable(JsonNodeItem node) {
+		Project project = session.project();
+		if (project == null || node == null) {
+			return;
+		}
+		String activeEnvId = session.environmentIdProperty().get();
+		Environment activeEnv = project.findEnvironment(activeEnvId).orElse(null);
+		String envName = activeEnv == null ? "" : activeEnv.name();
+		String suggested = JsonPathTreeBuilder.suggestedVarName(node);
+		Optional<SaveResponseVariableDialog.Outcome> choice = SaveResponseVariableDialog.show(
+				owner(), suggested, node.rawValue(), node.jsonPath(), envName);
+		if (choice.isEmpty()) {
+			return;
+		}
+		SaveResponseVariableDialog.Outcome out = choice.get();
+		Variable nextVar = new Variable(out.key(), out.value(), true, out.secret());
+		boolean useEnv = out.scope() == SaveResponseVariableDialog.TargetScope.ENVIRONMENT && activeEnv != null;
+		session.updateProject(current -> {
+			if (useEnv) {
+				List<Environment> nextEnvs = new ArrayList<>(current.environments().size());
+				for (Environment env : current.environments()) {
+					if (env.id().equals(activeEnv.id())) {
+						nextEnvs.add(env.withVariables(upsertVariable(env.variables(), nextVar)));
+					} else {
+						nextEnvs.add(env);
+					}
+				}
+				return current.withEnvironments(nextEnvs);
+			}
+			return current.withVariables(upsertVariable(current.variables(), nextVar));
+		});
+		if (status != null) {
+			status.show("Saved {{" + out.key() + "}} to " + (useEnv ? activeEnv.name() : "Project variables"));
+		}
+	}
+
+	private static List<Variable> upsertVariable(List<Variable> existing, Variable nextVar) {
+		List<Variable> result = new ArrayList<>(existing.size() + 1);
+		boolean replaced = false;
+		for (Variable item : existing) {
+			if (item.key().equals(nextVar.key())) {
+				result.add(nextVar);
+				replaced = true;
+			} else {
+				result.add(item);
+			}
+		}
+		if (!replaced) {
+			result.add(nextVar);
+		}
+		return result;
 	}
 
 	private void saveResponseAsMock(ExchangeResult result) {
