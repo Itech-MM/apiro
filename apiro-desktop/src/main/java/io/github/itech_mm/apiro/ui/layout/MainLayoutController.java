@@ -183,6 +183,12 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private Menu recentMenu;
 
 	@FXML
+	private MenuItem toggleSidebarItem;
+
+	@FXML
+	private MenuItem toggleSplitItem;
+
+	@FXML
 	private MenuItem findItem;
 
 	@Use
@@ -236,6 +242,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private final Runnable openProjectCommand = this::onOpenProject;
 	private final Runnable saveCommand = this::onSave;
 	private final Runnable searchCommand = this::onSearch;
+	private final Runnable toggleSidebarCommand = this::onToggleSidebar;
+	private final Runnable toggleSplitCommand = this::onToggleSplitLayout;
 	private final Runnable beforeSendOpener = this::openBeforeSend;
 	private final Runnable afterResponseOpener = this::openAfterResponse;
 
@@ -284,7 +292,11 @@ public class MainLayoutController extends LayoutController implements Routable {
 		subscriptions.on(session.activeProperty(), (obs, oldValue, newValue) -> syncEnvironments(session.project()));
 		subscriptions.on(runService.runningIds(), (SetChangeListener<String>) change -> refreshRunState());
 		subscriptions.on(session.selectedRequestIdProperty(), (obs, oldId, newId) -> refreshRunState());
-		subscriptions.on(viewState.treeVisibleProperty(), (obs, oldValue, newValue) -> syncRail());
+		viewState.treeVisibleProperty().set(appSettings.isSidebarVisible());
+		subscriptions.on(viewState.treeVisibleProperty(), (obs, oldValue, newValue) -> {
+			appSettings.setSidebarVisible(Boolean.TRUE.equals(newValue));
+			syncRail();
+		});
 		setupMenu();
 		setupSaveState();
 		setupStatusToggles();
@@ -319,6 +331,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 		commands.unregister(Command.OPEN_PROJECT, openProjectCommand);
 		commands.unregister(Command.SAVE, saveCommand);
 		commands.unregister(Command.SEARCH, searchCommand);
+		commands.unregister(Command.TOGGLE_SIDEBAR, toggleSidebarCommand);
+		commands.unregister(Command.TOGGLE_SPLIT, toggleSplitCommand);
 	}
 
 	private void setupMenu() {
@@ -326,10 +340,14 @@ public class MainLayoutController extends LayoutController implements Routable {
 		commands.register(Command.OPEN_PROJECT, openProjectCommand);
 		commands.register(Command.SAVE, saveCommand);
 		commands.register(Command.SEARCH, searchCommand);
+		commands.register(Command.TOGGLE_SIDEBAR, toggleSidebarCommand);
+		commands.register(Command.TOGGLE_SPLIT, toggleSplitCommand);
 		newProjectItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Shift+N"));
 		openProjectItem.setAccelerator(KeyCombination.keyCombination("Shortcut+O"));
 		newRequestItem.setAccelerator(KeyCombination.keyCombination("Shortcut+N"));
 		saveItem.setAccelerator(KeyCombination.keyCombination("Shortcut+S"));
+		toggleSidebarItem.setAccelerator(Command.TOGGLE_SIDEBAR.keyCombination());
+		toggleSplitItem.setAccelerator(Command.TOGGLE_SPLIT.keyCombination());
 		findItem.setAccelerator(KeyCombination.keyCombination("Shortcut+K"));
 		runItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Enter"));
 		exitItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Q"));
@@ -511,6 +529,25 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@FXML
 	private void onToggleQuickSettings() {
 		appSettings.setQuickPanelVisible(!appSettings.isQuickPanelVisible());
+	}
+
+	@FXML
+	private void onToggleSidebar() {
+		if (!Pages.WORKSPACE.equals(navigation.current())) {
+			viewState.treeVisibleProperty().set(true);
+			navigation.go(Pages.WORKSPACE);
+			return;
+		}
+		boolean next = !viewState.treeVisibleProperty().get();
+		viewState.treeVisibleProperty().set(next);
+		status.show(next ? "Requests sidebar shown" : "Requests sidebar hidden");
+	}
+
+	@FXML
+	private void onToggleSplitLayout() {
+		boolean horizontal = !appSettings.isWorkspaceSplitHorizontal();
+		appSettings.setWorkspaceSplitHorizontal(horizontal);
+		status.show(horizontal ? "Workspace layout: Side-by-side" : "Workspace layout: Top / Bottom");
 	}
 
 	private void setupStatusToggles() {

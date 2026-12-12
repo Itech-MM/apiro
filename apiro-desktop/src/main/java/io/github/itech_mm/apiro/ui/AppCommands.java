@@ -1,8 +1,9 @@
 package io.github.itech_mm.apiro.ui;
 
 import io.github.itech_framework.core.annotations.components.levels.Service;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
-
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -13,19 +14,33 @@ public class AppCommands {
         NEW_PROJECT("Shortcut+Shift+N"),
         OPEN_PROJECT("Shortcut+O"),
         NEW_REQUEST("Shortcut+N"),
-        NEW_FOLDER(null),
-        COLLAPSE_ALL(null),
+        NEW_FOLDER,
+        COLLAPSE_ALL,
+        TOGGLE_SIDEBAR(new KeyCodeCombination(KeyCode.BACK_SLASH, KeyCombination.SHORTCUT_DOWN)),
+        TOGGLE_SPLIT(new KeyCodeCombination(KeyCode.L, KeyCombination.SHORTCUT_DOWN, KeyCombination.ALT_DOWN)),
         SAVE("Shortcut+S"),
         SEARCH("Shortcut+K");
 
-        private final String shortcut;
+        private final KeyCombination combination;
 
+        Command() {
+            this.combination = null;
+        }
+        
         Command(String shortcut) {
-            this.shortcut = shortcut;
+            this.combination = shortcut == null ? null : KeyCombination.keyCombination(shortcut);
+        }
+
+        Command(KeyCombination combination) {
+            this.combination = combination;
+        }
+
+        public KeyCombination keyCombination() {
+            return combination;
         }
 
         public String shortcutText() {
-            return shortcut == null ? "" : KeyCombination.keyCombination(shortcut).getDisplayText();
+            return combination == null ? "" : combination.getDisplayText();
         }
     }
 

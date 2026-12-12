@@ -35,6 +35,8 @@
                             <MenuItem text="Mocks" onAction="#onRailMocks" />
                             <SeparatorMenuItem />
                             <MenuItem fx:id="quickSettingsItem" text="Quick Settings" onAction="#onToggleQuickSettings" />
+                            <MenuItem fx:id="toggleSidebarItem" text="Toggle Requests Sidebar" onAction="#onToggleSidebar" />
+                            <MenuItem fx:id="toggleSplitItem" text="Toggle Split Layout" onAction="#onToggleSplitLayout" />
                             <SeparatorMenuItem />
                             <MenuItem text="Collapse All" onAction="#onCollapseAll" />
                             <MenuItem fx:id="findItem" text="Find..." onAction="#onSearch" />

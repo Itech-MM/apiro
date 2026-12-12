@@ -13,13 +13,11 @@ import javafx.beans.property.StringProperty;
 public class WorkspaceViewState {
 
     private final Set<String> expandedNodes = new HashSet<>();
-
     private final BooleanProperty treeVisible = new SimpleBooleanProperty(true);
-
     private final StringProperty revealItemId = new SimpleStringProperty("");
-
     private double sideDivider = -1;
-
+    private double editorDividerVertical = 0.55;
+    private double editorDividerHorizontal = 0.50;
     private Runnable draftFlush = () -> {
     };
 
@@ -58,6 +56,21 @@ public class WorkspaceViewState {
 
     public void setSideDivider(double position) {
         sideDivider = position;
+    }
+
+    public double editorDivider(boolean horizontal) {
+        return horizontal ? editorDividerHorizontal : editorDividerVertical;
+    }
+
+    public void setEditorDivider(boolean horizontal, double position) {
+        if (position <= 0.1 || position >= 0.9) {
+            return;
+        }
+        if (horizontal) {
+            editorDividerHorizontal = position;
+        } else {
+            editorDividerVertical = position;
+        }
     }
 
     public void registerDraftFlush(Runnable next) {

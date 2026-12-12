@@ -95,7 +95,13 @@ import io.github.itech_mm.apiro.ui.component.RequestTreeView;
 import io.github.itech_mm.apiro.ui.component.ResponsePanelView;
 import io.github.itech_mm.apiro.ui.component.SaveResponseVariableDialog;
 import io.github.itech_mm.apiro.ui.component.WelcomePane;
+import io.github.itech_mm.apiro.ui.AppCommands.Command;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
+import io.github.itech_mm.apiro.ui.editor.VariablePreview;
+import io.github.itech_mm.apiro.ui.editor.VariableStyler;
+import javafx.geometry.Orientation;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import io.github.itech_mm.apiro.ui.page.mocks.MocksDraft;
 import io.github.itech_mm.apiro.ui.scenario.ScenarioPane;
 import io.github.itech_mm.apiro.ui.scenario.ScenarioWorkspace;
@@ -183,6 +189,30 @@ public class WorkspaceController implements Routable {
 
 	@FXML
 	private StackPane responsePane;
+
+	@FXML
+	private SplitPane editorSplit;
+
+	@FXML
+	private Button sidebarToggleButton;
+
+	@FXML
+	private Button splitLayoutButton;
+
+	@FXML
+	private Region splitLayoutIcon;
+
+	@FXML
+	private HBox urlPreviewBar;
+
+	@FXML
+	private Label urlPreviewBadge;
+
+	@FXML
+	private Label urlPreviewLabel;
+
+	@FXML
+	private Button urlPreviewActionButton;
 
 	@FXML
 	private ProgressBar sendProgress;
@@ -309,6 +339,13 @@ public class WorkspaceController implements Routable {
 			.setSideDivider(newValue.doubleValue());
 
 	private Divider trackedDivider;
+	private Divider trackedEditorDivider;
+	private boolean placingEditorDivider;
+	private final ChangeListener<Number> editorDividerListener = (obs, oldValue, newValue) -> {
+		if (!placingEditorDivider && appSettings != null) {
+			viewState.setEditorDivider(appSettings.isWorkspaceSplitHorizontal(), newValue.doubleValue());
+		}
+	};
 
 	private final PauseTransition pageLoadTimer = new PauseTransition(Duration.millis(25));
 
@@ -405,11 +442,13 @@ public class WorkspaceController implements Routable {
 			return;
 		}
 		initialized = true;
+		setupLayoutControls();
 		setupSections();
 		setupResponse();
 		setEditable(false);
 		Platform.runLater(this::hideTabContent);
 		watchEdits();
+		subscriptions.on(urlField.textProperty(), (obs, oldValue, newValue) -> refreshUrlPreview());
 
 		welcome = new WelcomePane(commands);
 		welcomeHost.getChildren().setAll(welcome);
@@ -508,6 +547,10 @@ public class WorkspaceController implements Routable {
 			trackedDivider.positionProperty().removeListener(dividerListener);
 			trackedDivider = null;
 		}
+		if (trackedEditorDivider != null) {
+			trackedEditorDivider.positionProperty().removeListener(editorDividerListener);
+			trackedEditorDivider = null;
+		}
 	}
 
 	private void openRequested(OpenProject owner, String id) {
@@ -568,6 +611,112 @@ public class WorkspaceController implements Routable {
 		if (!workspaceSplit.getDividers().isEmpty()) {
 			trackedDivider = workspaceSplit.getDividers().get(0);
 			trackedDivider.positionProperty().addListener(dividerListener);
+		}
+	}
+
+	private void setupLayoutControls() {
+		Runnable syncSidebarButton = () -> {
+			boolean shown = viewState.treeVisibleProperty().get();
+			sidebarToggleButton.getStyleClass().remove("layout-toggle-active");
+			if (shown) {
+				sidebarToggleButton.getStyleClass().add("layout-toggle-active");
+			}
+			sidebarToggleButton.setTooltip(new Tooltip(
+					(shown ? "Hide Requests sidebar" : "Show Requests sidebar")
+							+ " (" + Command.TOGGLE_SIDEBAR.shortcutText() + ")"));
+		};
+		subscriptions.on(viewState.treeVisibleProperty(), (obs, oldValue, newValue) -> syncSidebarButton.run());
+		syncSidebarButton.run();
+
+		subscriptions.on(appSettings.workspaceSplitHorizontalProperty(),
+				(obs, oldValue, horizontal) -> applySplitOrientation(Boolean.TRUE.equals(horizontal)));
+		applySplitOrientation(appSettings.isWorkspaceSplitHorizontal());
+	}
+
+	private void applySplitOrientation(boolean horizontal) {
+		if (editorSplit == null) {
+			return;
+		}
+		if (trackedEditorDivider != null) {
+			trackedEditorDivider.positionProperty().removeListener(editorDividerListener);
+			trackedEditorDivider = null;
+		}
+		placingEditorDivider = true;
+		try {
+			editorSplit.setOrientation(horizontal ? Orientation.HORIZONTAL : Orientation.VERTICAL);
+			if (horizontal) {
+				editorPane.setMinWidth(180);
+				editorPane.setMinHeight(0);
+				responsePane.setMinWidth(180);
+				responsePane.setMinHeight(0);
+			} else {
+				editorPane.setMinWidth(0);
+				editorPane.setMinHeight(120);
+				responsePane.setMinWidth(0);
+				responsePane.setMinHeight(120);
+			}
+			splitLayoutButton.getStyleClass().remove("layout-toggle-active");
+			splitLayoutIcon.getStyleClass().removeAll("icon-split-h", "icon-split-v");
+			if (horizontal) {
+				splitLayoutButton.getStyleClass().add("layout-toggle-active");
+				splitLayoutIcon.getStyleClass().add("icon-split-h");
+				splitLayoutButton.setTooltip(new Tooltip(
+						"Layout: Side-by-side — switch to Top / Bottom (" + Command.TOGGLE_SPLIT.shortcutText() + ")"));
+			} else {
+				splitLayoutIcon.getStyleClass().add("icon-split-v");
+				splitLayoutButton.setTooltip(new Tooltip(
+						"Layout: Top / Bottom — switch to Side-by-side (" + Command.TOGGLE_SPLIT.shortcutText() + ")"));
+			}
+			double targetDivider = viewState.editorDivider(horizontal);
+			editorSplit.setDividerPositions(targetDivider);
+			Platform.runLater(() -> {
+				if (disposed || editorSplit == null) {
+					return;
+				}
+				placingEditorDivider = true;
+				try {
+					editorSplit.setDividerPositions(viewState.editorDivider(horizontal));
+					if (!editorSplit.getDividers().isEmpty()) {
+						trackedEditorDivider = editorSplit.getDividers().get(0);
+						trackedEditorDivider.positionProperty().addListener(editorDividerListener);
+					}
+				} finally {
+					placingEditorDivider = false;
+				}
+			});
+		} finally {
+			placingEditorDivider = false;
+		}
+	}
+
+	@FXML
+	private void onToggleSidebar() {
+		commands.run(Command.TOGGLE_SIDEBAR);
+	}
+
+	@FXML
+	private void onToggleSplitLayout() {
+		commands.run(Command.TOGGLE_SPLIT);
+	}
+
+	@FXML
+	private void onUrlPreviewAction() {
+		if (active == null) {
+			return;
+		}
+		VariablePreview.Inspection inspection = VariablePreview.inspect(urlField.getText());
+		if (!inspection.hasVariables()) {
+			return;
+		}
+		if (inspection.hasMissing()) {
+			appSettings.setQuickPanelVisible(true);
+			return;
+		}
+		ClipboardContent content = new ClipboardContent();
+		content.putString(inspection.resolvedText());
+		Clipboard.getSystemClipboard().setContent(content);
+		if (status != null) {
+			status.show("Copied resolved URL preview");
 		}
 	}
 
@@ -1203,6 +1352,7 @@ public class WorkspaceController implements Routable {
 		showResultOf(next);
 		refreshRunning();
 		syncSession(next);
+		refreshUrlPreview();
 	}
 
 	private static boolean heavy(RequestItem item) {
@@ -1335,11 +1485,15 @@ public class WorkspaceController implements Routable {
 	private void refreshScope() {
 		if (activeScenario != null) {
 			scenarioPane.refreshScope();
+			VariableStyler.refreshAll();
 			return;
 		}
 		try {
 			if (active == null) {
 				VariableScope.update(null);
+				VariablePreview.setSecretVariables(Set.of());
+				VariableStyler.refreshAll();
+				refreshUrlPreview();
 				return;
 			}
 			Project project = active.owner.project().findItem(active.id).isPresent()
@@ -1357,8 +1511,81 @@ public class WorkspaceController implements Routable {
 								ScenarioScope.datasetPlaceholders(dsCols), captured),
 						CsvData.variableNames(dsCols));
 			}
+			VariablePreview.setSecretVariables(collectSecretKeys(project, envId, active.id));
 		} catch (RuntimeException e) {
 			VariableScope.update(null);
+			VariablePreview.setSecretVariables(Set.of());
+		}
+		VariableStyler.refreshAll();
+		refreshUrlPreview();
+	}
+
+	private static Set<String> collectSecretKeys(Project project, String envId, String itemId) {
+		Set<String> secrets = new LinkedHashSet<>();
+		if (project == null) {
+			return secrets;
+		}
+		for (Variable v : project.variables()) {
+			if (v.enabled() && v.secret() && !v.key().isBlank()) {
+				secrets.add(v.key());
+			}
+		}
+		project.findEnvironment(envId).ifPresent(env -> {
+			for (Variable v : env.variables()) {
+				if (v.enabled() && v.secret() && !v.key().isBlank()) {
+					secrets.add(v.key());
+				}
+			}
+		});
+		List<Folder> folders = folderChain(project.items(), itemId);
+		if (folders != null) {
+			for (Folder folder : folders) {
+				for (Variable v : folder.variables()) {
+					if (v.enabled() && v.secret() && !v.key().isBlank()) {
+						secrets.add(v.key());
+					}
+				}
+			}
+		}
+		return secrets;
+	}
+
+	private void refreshUrlPreview() {
+		if (urlPreviewBar == null) {
+			return;
+		}
+		if (active == null) {
+			urlPreviewBar.setVisible(false);
+			urlPreviewBar.setManaged(false);
+			urlGroup.getStyleClass().remove("has-missing-var");
+			return;
+		}
+		VariablePreview.Inspection inspection = VariablePreview.inspect(urlField.getText());
+		if (!inspection.hasVariables()) {
+			urlPreviewBar.setVisible(false);
+			urlPreviewBar.setManaged(false);
+			urlGroup.getStyleClass().remove("has-missing-var");
+			return;
+		}
+		urlPreviewBar.setVisible(true);
+		urlPreviewBar.setManaged(true);
+		urlPreviewBadge.getStyleClass().remove("url-preview-badge-warn");
+		urlPreviewLabel.getStyleClass().remove("url-preview-text-warn");
+		urlPreviewLabel.setText(VariablePreview.formatUrlSummary(inspection));
+		if (inspection.hasMissing()) {
+			if (!urlGroup.getStyleClass().contains("has-missing-var")) {
+				urlGroup.getStyleClass().add("has-missing-var");
+			}
+			urlPreviewBadge.setText("!");
+			urlPreviewBadge.getStyleClass().add("url-preview-badge-warn");
+			urlPreviewLabel.getStyleClass().add("url-preview-text-warn");
+			urlPreviewActionButton.setText("Variables");
+			urlPreviewActionButton.setTooltip(new Tooltip("Open Quick Settings to define missing variables"));
+		} else {
+			urlGroup.getStyleClass().remove("has-missing-var");
+			urlPreviewBadge.setText("→");
+			urlPreviewActionButton.setText("Copy preview");
+			urlPreviewActionButton.setTooltip(new Tooltip("Copy resolved URL preview"));
 		}
 	}
 
@@ -1675,6 +1902,7 @@ public class WorkspaceController implements Routable {
 		response.clear();
 		setEditable(false);
 		refreshRunning();
+		refreshUrlPreview();
 	}
 
 	private RequestItem collect(OpenRequest state) {
@@ -2001,31 +2229,73 @@ public class WorkspaceController implements Routable {
 			return;
 		}
 		Project project = active.owner.project();
-		List<String> folders = folderPath(project.items(), active.id);
-		if (folders == null) {
-			folders = List.of();
+		List<Folder> allFolders = folderChain(project.items(), active.id);
+		if (allFolders == null) {
+			allFolders = List.of();
 		}
 		String name = find(active).map(RequestItem::name).orElse(active.draft.name());
-		crumbBox.getChildren().add(crumb(project.name(), "crumb"));
-		if (folders.size() > 3) {
-			crumbBox.getChildren().addAll(crumbSeparator(), crumb("…", "crumb"));
-			folders = folders.subList(folders.size() - 2, folders.size());
+		Label projectCrumb = crumb(project.name(), "crumb");
+		Tooltip.install(projectCrumb, new Tooltip("Reveal project in Requests sidebar"));
+		projectCrumb.setOnMouseClicked(event -> revealInSidebar(active.owner, project.id()));
+		crumbBox.getChildren().add(projectCrumb);
+
+		List<Folder> visibleFolders = allFolders;
+		if (allFolders.size() > 3) {
+			Label overflow = crumb("…", "crumb");
+			List<Folder> hiddenFolders = List.copyOf(allFolders.subList(0, allFolders.size() - 2));
+			Tooltip.install(overflow, new Tooltip("Show parent folders"));
+			overflow.setOnMouseClicked(event -> showFolderMenu(overflow, active.owner, hiddenFolders));
+			crumbBox.getChildren().addAll(crumbSeparator(), overflow);
+			visibleFolders = allFolders.subList(allFolders.size() - 2, allFolders.size());
 		}
-		for (String folder : folders) {
-			crumbBox.getChildren().addAll(crumbSeparator(), crumb(folder, "crumb"));
+		for (Folder folder : visibleFolders) {
+			Label folderCrumb = crumb(folder.name(), "crumb");
+			Tooltip.install(folderCrumb, new Tooltip("Reveal folder in Requests sidebar"));
+			folderCrumb.setOnMouseClicked(event -> revealInSidebar(active.owner, folder.id()));
+			crumbBox.getChildren().addAll(crumbSeparator(), folderCrumb);
 		}
-		crumbBox.getChildren().addAll(crumbSeparator(), crumb(name + ".req", "crumb-current"));
+		Label requestCrumb = crumb(name + ".req", "crumb-current");
+		requestCrumb.getStyleClass().add("crumb-clickable");
+		Tooltip.install(requestCrumb, new Tooltip("Reveal request in Requests sidebar"));
+		requestCrumb.setOnMouseClicked(event -> revealInSidebar(active.owner, active.id));
+		crumbBox.getChildren().addAll(crumbSeparator(), requestCrumb);
 	}
 
-	private static List<String> folderPath(List<ProjectItem> items, String requestId) {
+	private void showFolderMenu(Label anchor, OpenProject owner, List<Folder> folders) {
+		ContextMenu menu = new ContextMenu();
+		for (Folder folder : folders) {
+			MenuItem item = new MenuItem(folder.name());
+			item.setOnAction(event -> revealInSidebar(owner, folder.id()));
+			menu.getItems().add(item);
+		}
+		menu.show(anchor, javafx.geometry.Side.BOTTOM, 0, 2);
+	}
+
+	private void revealInSidebar(OpenProject owner, String itemId) {
+		if (itemId == null || itemId.isEmpty()) {
+			return;
+		}
+		if (owner != null && session.activeProperty().get() != owner) {
+			session.activateProject(owner.id());
+		}
+		boolean wasHidden = !viewState.treeVisibleProperty().get();
+		if (wasHidden) {
+			viewState.treeVisibleProperty().set(true);
+			Platform.runLater(() -> viewState.requestReveal(itemId));
+		} else {
+			viewState.requestReveal(itemId);
+		}
+	}
+
+	private static List<Folder> folderChain(List<ProjectItem> items, String requestId) {
 		for (ProjectItem item : items) {
 			if (item.id().equals(requestId)) {
 				return new ArrayList<>();
 			}
 			if (item instanceof Folder folder) {
-				List<String> inner = folderPath(folder.items(), requestId);
+				List<Folder> inner = folderChain(folder.items(), requestId);
 				if (inner != null) {
-					inner.add(0, folder.name());
+					inner.add(0, folder);
 					return inner;
 				}
 			}

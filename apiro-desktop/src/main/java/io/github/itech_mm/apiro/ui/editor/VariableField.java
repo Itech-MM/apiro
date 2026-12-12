@@ -10,28 +10,26 @@ import javafx.collections.ListChangeListener;
 import javafx.event.ActionEvent;
 import javafx.event.EventHandler;
 import javafx.scene.Node;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.Region;
 import javafx.scene.shape.Rectangle;
+import javafx.util.Duration;
 
 public class VariableField extends CodeEditor {
 
     private static final double KV_FONT_SIZE = 12;
-
     private static final double KV_HEIGHT = 30;
-
     private static final double CLIP_ARC = 10;
-
+    private static final String MISSING_VAR_CLASS = "has-missing-var";
     private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
-
     private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
 
     private final StringProperty value = new SimpleStringProperty("");
-
+    private final Tooltip variableTooltip = new Tooltip();
     private EventHandler<ActionEvent> onAction;
-
     private boolean syncing;
-
     private boolean adjustingFont;
+    private boolean tooltipInstalled;
 
     public VariableField() {
         setSingleLine(true);
@@ -43,6 +41,13 @@ public class VariableField extends CodeEditor {
         setCompletionMinChars(1);
         setDiagnosticsProvider(DIAGNOSTICS);
         getStyleClass().add("variable-field");
+
+        variableTooltip.setShowDelay(Duration.millis(260));
+        variableTooltip.setShowDuration(Duration.seconds(12));
+        variableTooltip.setWrapText(true);
+        variableTooltip.setMaxWidth(420);
+        variableTooltip.setOnShowing(event -> refreshTooltipText());
+
         getStyleClass().addListener((ListChangeListener<String>) change -> {
             syncFieldMode();
             installViewportClip();
@@ -76,7 +81,39 @@ public class VariableField extends CodeEditor {
                 onAction.handle(event);
             }
         });
-        VariableStyler.install(this);
+        VariableStyler.install(this, this::syncVariableFeedback);
+        syncVariableFeedback();
+    }
+
+    private void syncVariableFeedback() {
+        String text = getText();
+        boolean hasVar = text != null && text.indexOf("${") >= 0;
+        boolean hasMissing = hasVar && VariablePreview.inspect(text).hasMissing();
+        if (hasMissing) {
+            if (!getStyleClass().contains(MISSING_VAR_CLASS)) {
+                getStyleClass().add(MISSING_VAR_CLASS);
+            }
+        } else {
+            getStyleClass().remove(MISSING_VAR_CLASS);
+        }
+        if (hasVar) {
+            if (!tooltipInstalled) {
+                Tooltip.install(this, variableTooltip);
+                tooltipInstalled = true;
+            }
+            if (variableTooltip.isShowing()) {
+                refreshTooltipText();
+            }
+        } else if (tooltipInstalled) {
+            variableTooltip.hide();
+            Tooltip.uninstall(this, variableTooltip);
+            tooltipInstalled = false;
+        }
+    }
+
+    private void refreshTooltipText() {
+        String tip = VariablePreview.formatTooltip(getText());
+        variableTooltip.setText(tip.isEmpty() ? "Variable reference" : tip);
     }
 
     private boolean isKvField() {

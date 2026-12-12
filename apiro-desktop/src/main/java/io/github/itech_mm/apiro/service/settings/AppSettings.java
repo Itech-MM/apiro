@@ -33,6 +33,8 @@ public class AppSettings {
     private static final String COOKIES_ENABLED_KEY = "apiro.settings.cookiesEnabled";
     private static final String QUICK_PANEL_KEY = "apiro.settings.quickPanelVisible";
     private static final String QUICK_PANEL_WIDTH_KEY = "apiro.settings.quickPanelWidth";
+    private static final String WORKSPACE_SPLIT_HORIZONTAL_KEY = "apiro.settings.workspaceSplitHorizontal";
+    private static final String SIDEBAR_VISIBLE_KEY = "apiro.settings.sidebarVisible";
 
     @Property(key = "apiro.settings.connect-timeout-ms", defaultValue = "10000")
     private String configuredConnectTimeout = "10000";
@@ -67,6 +69,8 @@ public class AppSettings {
             new ReadOnlyBooleanWrapper(AppSettingsValidator.DEFAULT_COOKIES_ENABLED);
     private final BooleanProperty quickPanelVisible = new SimpleBooleanProperty(false);
     private int quickPanelWidth = 320;
+    private final BooleanProperty workspaceSplitHorizontal = new SimpleBooleanProperty(false);
+    private final BooleanProperty sidebarVisible = new SimpleBooleanProperty(true);
 
     @OnInit
     private void init() {
@@ -91,6 +95,8 @@ public class AppSettings {
         cookiesEnabled.set(loadBoolean(COOKIES_ENABLED_KEY, baseCookies));
         quickPanelVisible.set(loadBoolean(QUICK_PANEL_KEY, false));
         quickPanelWidth = loadInt(QUICK_PANEL_WIDTH_KEY, 320, 240, 640);
+        workspaceSplitHorizontal.set(loadBoolean(WORKSPACE_SPLIT_HORIZONTAL_KEY, false));
+        sidebarVisible.set(loadBoolean(SIDEBAR_VISIBLE_KEY, true));
     }
 
     public ThemeDefinition theme() {
@@ -193,6 +199,32 @@ public class AppSettings {
     public void setQuickPanelWidth(double width) {
         quickPanelWidth = (int) Math.max(240, Math.min(640, Math.round(width)));
         saveValue(QUICK_PANEL_WIDTH_KEY, String.valueOf(quickPanelWidth));
+    }
+
+    public boolean isWorkspaceSplitHorizontal() {
+        return workspaceSplitHorizontal.get();
+    }
+
+    public BooleanProperty workspaceSplitHorizontalProperty() {
+        return workspaceSplitHorizontal;
+    }
+
+    public void setWorkspaceSplitHorizontal(boolean horizontal) {
+        workspaceSplitHorizontal.set(horizontal);
+        saveValue(WORKSPACE_SPLIT_HORIZONTAL_KEY, String.valueOf(horizontal));
+    }
+
+    public boolean isSidebarVisible() {
+        return sidebarVisible.get();
+    }
+
+    public BooleanProperty sidebarVisibleProperty() {
+        return sidebarVisible;
+    }
+
+    public void setSidebarVisible(boolean visible) {
+        sidebarVisible.set(visible);
+        saveValue(SIDEBAR_VISIBLE_KEY, String.valueOf(visible));
     }
 
     public Optional<Path> defaultProjectDirectory() {
