@@ -180,9 +180,12 @@ public final class ScenarioPane extends BorderPane {
     private boolean floatOpen;
     private double floatWidth = StepFloat.WIDTH;
     private boolean adjustingFloatSplit;
+    private long floatSplitGen;
     private final DiagramView diagram;
-    private final SplitPane diagramSplit;
+    private final StackPane diagramHost;
+    private SplitPane diagramSplit;
     private final CodeEditor log = new CodeEditor();
+    private String lastLogText = "";
     private ScenarioItem current;
     private ScenarioItem shownScenario;
     private String selectedEdgeId;
@@ -191,7 +194,10 @@ public final class ScenarioPane extends BorderPane {
     private boolean diagramShown = true;
     private boolean splitPending = true;
     private boolean logShown = true;
+    private final VBox viewsContainer;
+    private final StackPane horizontalHost;
     private SplitPane horizontal;
+    private final StackPane verticalHost;
     private SplitPane vertical;
     private final Map<String, ScenarioHistory> histories = new HashMap<>();
     private final Button undoButton = new Button("Undo");
@@ -237,7 +243,6 @@ public final class ScenarioPane extends BorderPane {
             }
         }, host::authEditor);
         stepFloat = new StepFloat(inspector, this::closeFloat);
-        stepFloat.attach();
         diagram = new DiagramView(support(), this::selectStep, new DiagramView.Actions() {
             @Override
             public Optional<RequestItem> dropped(Dragboard board) {
@@ -351,19 +356,19 @@ public final class ScenarioPane extends BorderPane {
             }
         });
         Tab diagramTab = tab("Diagram");
-        diagram.setMinWidth(0);
-        diagramSplit = new SplitPane(diagram);
-        diagramSplit.setMinWidth(0);
-        diagramSplit.getStyleClass().add("main-split");
-        SplitPane.setResizableWithParent(stepFloat, false);
+        diagram.setMinSize(0, 0);
+        diagram.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
+        diagramHost = new StackPane(diagram);
+        diagramHost.setMinSize(0, 0);
+        SplitPane.setResizableWithParent(stepFloat, Boolean.FALSE);
         stepFloat.widthProperty().addListener((obs, oldW, newW) -> {
             double width = newW.doubleValue();
-            if (!adjustingFloatSplit && floatOpen && diagramShown
+            if (!adjustingFloatSplit && floatOpen && diagramShown && diagramSplit != null
                     && diagramSplit.getItems().contains(stepFloat) && width >= StepFloat.MIN_WIDTH) {
                 floatWidth = width;
             }
         });
-        diagramTab.setContent(diagramSplit);
+        diagramTab.setContent(diagramHost);
         Tab listTab = tab("List");
         listTab.setContent(list);
         iterationStatus.getStyleClass().add("dataset-bar-status");
@@ -401,11 +406,12 @@ public final class ScenarioPane extends BorderPane {
 
         TabPane views = tabs(diagramTab, listTab);
         views.setMinWidth(0);
-        VBox viewsContainer = new VBox(iterationBar, views);
-        viewsContainer.setMinWidth(0);
+        viewsContainer = new VBox(iterationBar, views);
+        viewsContainer.setMinSize(0, 0);
+        viewsContainer.setMaxSize(Double.MAX_VALUE, Double.MAX_VALUE);
         VBox.setVgrow(views, Priority.ALWAYS);
-        horizontal = new SplitPane(viewsContainer);
-        horizontal.getStyleClass().add("main-split");
+        horizontalHost = new StackPane(viewsContainer);
+        horizontalHost.setMinSize(0, 0);
         views.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
             diagramShown = newValue == diagramTab;
             dock();
@@ -414,10 +420,11 @@ public final class ScenarioPane extends BorderPane {
                 diagram.refit();
             }
         });
-        vertical = new SplitPane(horizontal, buildLogPanel());
-        vertical.setOrientation(Orientation.VERTICAL);
-        vertical.getStyleClass().add("editor-split");
-        horizontal.widthProperty().addListener((obs, oldValue, newValue) -> {
+        buildLogPanel();
+        verticalHost = new StackPane();
+        verticalHost.setMinSize(0, 0);
+        syncVertical();
+        horizontalHost.widthProperty().addListener((obs, oldValue, newValue) -> {
             if (splitPending && newValue.doubleValue() > 200) {
                 splitPending = false;
                 applySplit();
@@ -425,7 +432,7 @@ public final class ScenarioPane extends BorderPane {
         });
         applySplit();
         setTop(bar);
-        setCenter(vertical);
+        setCenter(verticalHost);
 
         policy.valueProperty().addListener((obs, oldValue, newValue) -> {
             if (!loading && current != null && newValue != null) {
@@ -460,24 +467,62 @@ public final class ScenarioPane extends BorderPane {
             return;
         }
         logShown = shown;
+        syncVertical();
         if (shown) {
-            vertical.getItems().add(logPanel);
             applySplit();
-        } else {
-            vertical.getItems().remove(logPanel);
         }
+    }
+
+    private void syncVertical() {
+        if (logShown) {
+            if (vertical == null) {
+                verticalHost.getChildren().clear();
+                vertical = new SplitPane(horizontalHost, logPanel);
+                vertical.setOrientation(Orientation.VERTICAL);
+                vertical.getStyleClass().add("editor-split");
+                vertical.setMinSize(0, 0);
+                verticalHost.getChildren().setAll(vertical);
+            }
+        } else {
+            if (vertical != null) {
+                vertical.getItems().clear();
+                vertical = null;
+            }
+            if (verticalHost.getChildren().size() != 1 || verticalHost.getChildren().get(0) != horizontalHost) {
+                verticalHost.getChildren().setAll(horizontalHost);
+            }
+            horizontalHost.requestLayout();
+            verticalHost.requestLayout();
+        }
+    }
+
+    private void removeInspectorFromHorizontal() {
+        if (horizontal != null) {
+            horizontal.getItems().clear();
+            horizontal = null;
+        }
+        if (horizontalHost.getChildren().size() != 1 || horizontalHost.getChildren().get(0) != viewsContainer) {
+            horizontalHost.getChildren().setAll(viewsContainer);
+        }
+        viewsContainer.requestLayout();
+        horizontalHost.requestLayout();
     }
 
     private void dock() {
         if (diagramShown) {
-            horizontal.getItems().remove(inspector);
-            stepFloat.attach();
+            removeInspectorFromHorizontal();
             syncFloat(floatOpen);
         } else {
             syncFloat(false);
             stepFloat.detach();
-            if (!horizontal.getItems().contains(inspector)) {
-                horizontal.getItems().add(inspector);
+            if (horizontal == null) {
+                horizontalHost.getChildren().clear();
+                inspector.setManaged(true);
+                inspector.setVisible(true);
+                horizontal = new SplitPane(viewsContainer, inspector);
+                horizontal.getStyleClass().add("main-split");
+                horizontal.setMinSize(0, 0);
+                horizontalHost.getChildren().setAll(horizontal);
             }
         }
     }
@@ -485,30 +530,77 @@ public final class ScenarioPane extends BorderPane {
     private void syncFloat(boolean open) {
         boolean shown = open && diagramShown;
         if (shown) {
-            horizontal.getItems().remove(inspector);
+            removeInspectorFromHorizontal();
             stepFloat.attach();
             stepFloat.setOpen(true);
-            if (!diagramSplit.getItems().contains(stepFloat)) {
-                diagramSplit.getItems().add(stepFloat);
-                applyFloatSplit();
+            if (diagramSplit == null) {
+                diagramHost.getChildren().clear();
+                diagramSplit = new SplitPane(diagram, stepFloat);
+                diagramSplit.setMinSize(0, 0);
+                diagramSplit.getStyleClass().add("main-split");
+                diagramHost.getChildren().setAll(diagramSplit);
+            } else if (!diagramSplit.getItems().contains(stepFloat)) {
+                diagramSplit.getItems().setAll(diagram, stepFloat);
             }
+            applyFloatSplit();
         } else {
+            ++floatSplitGen;
+            adjustingFloatSplit = false;
+            if (diagramSplit != null) {
+                diagramSplit.getItems().clear();
+                diagramSplit = null;
+            }
             stepFloat.setOpen(false);
-            diagramSplit.getItems().remove(stepFloat);
+            stepFloat.detach();
+            if (diagramHost.getChildren().size() != 1 || diagramHost.getChildren().get(0) != diagram) {
+                diagramHost.getChildren().setAll(diagram);
+            }
+            diagram.requestLayout();
+            diagramHost.requestLayout();
+            Platform.runLater(() -> {
+                if ((!floatOpen || !diagramShown) && diagramSplit == null) {
+                    diagram.requestLayout();
+                    diagramHost.requestLayout();
+                    if (diagramHost.getScene() != null && diagramHost.getWidth() > 0
+                            && Math.abs(diagram.getWidth() - diagramHost.getWidth()) > 1.0) {
+                        diagramHost.applyCss();
+                        diagramHost.layout();
+                    }
+                }
+            });
         }
         diagram.setRightInset(0);
     }
 
     private void applyFloatSplit() {
-        double pos = StepFloat.dividerPosition(diagramSplit.getWidth(), floatWidth);
+        if (diagramSplit == null) {
+            return;
+        }
+        long gen = ++floatSplitGen;
+        double initialWidth = diagramSplit.getWidth() > 0 ? diagramSplit.getWidth() : diagramHost.getWidth();
+        double pos = StepFloat.dividerPosition(initialWidth, floatWidth);
         adjustingFloatSplit = true;
         diagramSplit.setDividerPositions(pos);
-        Platform.runLater(() -> {
-            if (floatOpen && diagramShown && diagramSplit.getItems().contains(stepFloat)) {
-                diagramSplit.setDividerPositions(StepFloat.dividerPosition(diagramSplit.getWidth(), floatWidth));
-            }
+        Platform.runLater(() -> finishFloatSplit(gen, 0));
+    }
+
+    private void finishFloatSplit(long gen, int attempt) {
+        if (gen != floatSplitGen) {
+            return;
+        }
+        if (!floatOpen || !diagramShown || diagramSplit == null || !diagramSplit.getItems().contains(stepFloat)) {
             adjustingFloatSplit = false;
-        });
+            return;
+        }
+        double hostWidth = diagramSplit.getWidth() > 0 ? diagramSplit.getWidth() : diagramHost.getWidth();
+        if (hostWidth <= 0 && attempt < 4) {
+            Platform.runLater(() -> finishFloatSplit(gen, attempt + 1));
+            return;
+        }
+        if (hostWidth > 0) {
+            diagramSplit.setDividerPositions(StepFloat.dividerPosition(hostWidth, floatWidth));
+        }
+        adjustingFloatSplit = false;
     }
 
     private void openFloat() {
@@ -537,10 +629,10 @@ public final class ScenarioPane extends BorderPane {
 
     private void applySplit() {
         Platform.runLater(() -> {
-            if (!diagramShown) {
+            if (!diagramShown && horizontal != null) {
                 horizontal.setDividerPositions(LIST_SPLIT);
             }
-            if (logShown) {
+            if (logShown && vertical != null) {
                 vertical.setDividerPositions(LOG_SPLIT);
             }
         });
@@ -1829,7 +1921,12 @@ public final class ScenarioPane extends BorderPane {
 
     private void refreshLog() {
         RunView view = viewOf(current);
-        log.setText(view == null ? "" : view.log.toString());
+        String next = view == null ? "" : view.log.toString();
+        if (next.equals(lastLogText)) {
+            return;
+        }
+        lastLogText = next;
+        log.setText(next);
         log.moveCaret(log.getLength());
     }
 }

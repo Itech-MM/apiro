@@ -21,31 +21,49 @@ import io.github.itech_mm.apiro.service.scenario.StepResult;
 import io.github.itech_mm.apiro.service.scenario.VariableUsage;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.service.format.JsonPretty;
+import io.github.itech_mm.apiro.ui.component.JsonPathTreeBuilder;
+import io.github.itech_mm.apiro.ui.component.JsonPathTreeBuilder.JsonNodeItem;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import javafx.animation.PauseTransition;
+import javafx.application.Platform;
+import javafx.util.Duration;
 import javafx.util.StringConverter;
 import javafx.collections.FXCollections;
+import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.TreeCell;
+import javafx.scene.control.TreeItem;
+import javafx.scene.control.TreeView;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import org.fxmisc.richtext.CodeArea;
 
 final class StepInspector extends StackPane {
 
@@ -114,6 +132,22 @@ final class StepInspector extends StackPane {
     private List<StepResult> currentPasses = List.of();
     private boolean syncingPass;
     private final CodeEditor body = new CodeEditor();
+    private final StackPane bodyContentStack = new StackPane();
+    private final ToggleButton wrapToggle = new ToggleButton();
+    private final ToggleButton treeToggle = new ToggleButton();
+    private final Button copyBodyButton = new Button();
+    private final VBox jsonTreePane = new VBox();
+    private final TextField treeFilterField = new TextField();
+    private final Button clearTreeFilterButton = new Button();
+    private final TreeView<JsonNodeItem> jsonTreeView = new TreeView<>();
+    private final HBox jsonPathBar = new HBox(6);
+    private final Label selectedPathLabel = new Label();
+    private JsonNodeItem parsedJsonRoot;
+    private String lastTreePayload;
+    private String lastFormattedRaw;
+    private String lastFormattedJson;
+    private String lastBodyLanguage;
+    private String lastBodyText;
     private final Label overridesTabLabel = new Label("Overrides");
     private final Label extractAssertTabLabel = new Label("Extract & Assert");
     private final Label branchesTabLabel = new Label("Branches");
@@ -138,7 +172,8 @@ final class StepInspector extends StackPane {
         this.callbacks = callbacks;
         this.authEditors = authEditors;
         getStyleClass().add("step-inspector");
-        setMinWidth(340);
+        setMinSize(0, 0);
+        setPrefWidth(StepFloat.WIDTH);
 
         request.getStyleClass().add("muted");
         name.setPromptText("Step name (defaults to the request name)");
@@ -203,20 +238,60 @@ final class StepInspector extends StackPane {
         EditorStyle.applyInset(body);
         body.setEditable(false);
         body.setShowLineNumbers(false);
-        body.setMinHeight(180);
+        body.setMinSize(0, 180);
         body.setPrefHeight(260);
         body.setMaxHeight(Double.MAX_VALUE);
         body.getStyleClass().add("step-response-body");
+        body.skinProperty().addListener((obs, oldSkin, newSkin) -> Platform.runLater(this::applyWrap));
+
+        wrapToggle.getStyleClass().add("icon-toggle");
+        Region wrapIcon = new Region();
+        wrapIcon.getStyleClass().addAll("icon", "icon-wrap");
+        wrapToggle.setGraphic(wrapIcon);
+        wrapToggle.setTooltip(new Tooltip("Soft-wrap long lines"));
+        wrapToggle.setMinWidth(Region.USE_PREF_SIZE);
+        wrapToggle.selectedProperty().addListener((obs, oldV, newV) -> applyWrap());
+
+        treeToggle.getStyleClass().add("icon-toggle");
+        Region treeIcon = new Region();
+        treeIcon.getStyleClass().addAll("icon", "icon-tree");
+        treeToggle.setGraphic(treeIcon);
+        treeToggle.setTooltip(new Tooltip("Inspect JSON body as an interactive path tree"));
+        treeToggle.setMinWidth(Region.USE_PREF_SIZE);
+        treeToggle.setDisable(true);
+        treeToggle.selectedProperty().addListener((obs, oldV, newV) -> renderBodyMode());
+
+        copyBodyButton.getStyleClass().addAll("icon-button", "icon-button-sm");
+        Region copyBodyIcon = new Region();
+        copyBodyIcon.getStyleClass().addAll("icon", "icon-copy");
+        copyBodyButton.setGraphic(copyBodyIcon);
+        copyBodyButton.setTooltip(new Tooltip("Copy response body"));
+        copyBodyButton.setMinWidth(Region.USE_PREF_SIZE);
+        copyBodyButton.setDisable(true);
+        copyBodyButton.setOnAction(event -> {
+            copyText(lastBodyText == null ? "" : lastBodyText);
+            flashButton(copyBodyButton, "Copied");
+        });
+
+        initJsonTree();
+
         status.getStyleClass().add("muted");
+        status.setMinWidth(0);
+        status.setMaxWidth(Double.MAX_VALUE);
+        status.setTextOverrun(OverrunStyle.ELLIPSIS);
         logDetails.getStyleClass().add("step-log-details");
         logDetails.setWrapText(true);
         logDetails.setVisible(false);
         logDetails.setManaged(false);
         Label responseTitle = new Label("Last response");
         responseTitle.getStyleClass().add("section-title");
+        responseTitle.setMinWidth(Region.USE_PREF_SIZE);
         Region logsSpacer = new Region();
         HBox.setHgrow(logsSpacer, Priority.ALWAYS);
-        HBox logsHeaderRow = new HBox(8, responseTitle, logsSpacer, status);
+        HBox logsActions = new HBox(4, wrapToggle, treeToggle, copyBodyButton);
+        logsActions.setAlignment(Pos.CENTER_RIGHT);
+        logsActions.setMinWidth(Region.USE_PREF_SIZE);
+        HBox logsHeaderRow = new HBox(8, responseTitle, logsSpacer, status, logsActions);
         logsHeaderRow.setAlignment(Pos.CENTER_LEFT);
         Label passLabel = new Label("Pass");
         passLabel.getStyleClass().add("muted");
@@ -256,11 +331,17 @@ final class StepInspector extends StackPane {
         passBar.setManaged(false);
         VBox logsHead = new VBox(6, logsHeaderRow, passBar, logDetails);
         logsHead.getStyleClass().add("section-body");
-        VBox bodyWrap = new VBox(body);
-        bodyWrap.setPadding(new Insets(10, 16, 12, 16));
-        VBox.setVgrow(body, Priority.ALWAYS);
+        bodyContentStack.getChildren().addAll(body, jsonTreePane);
+        bodyContentStack.setMinSize(0, 180);
+        bodyContentStack.setPrefHeight(260);
+        bodyContentStack.setMaxHeight(Double.MAX_VALUE);
+        VBox bodyWrap = new VBox(bodyContentStack);
+        bodyWrap.setPadding(new Insets(10, 14, 12, 14));
+        bodyWrap.setMinSize(0, 0);
+        VBox.setVgrow(bodyContentStack, Priority.ALWAYS);
         VBox.setVgrow(bodyWrap, Priority.ALWAYS);
         VBox logsRoot = new VBox(logsHead, bodyWrap);
+        logsRoot.setMinSize(0, 0);
         logsRoot.setFillWidth(true);
         logsTab.setContent(logsRoot);
 
@@ -469,7 +550,9 @@ final class StepInspector extends StackPane {
             status.setText("Not run yet");
             logsTabLabel.setText("Logs");
             updateLogDetails("");
+            updateJsonPayload(null);
             showBody("plaintext", "");
+            renderBodyMode();
             return;
         }
         String text = (totalPasses > 1 ? "Pass " + result.pass() + "/" + totalPasses + "  ·  " : "")
@@ -496,12 +579,17 @@ final class StepInspector extends StackPane {
         String payload = result.exchange() == null ? "" : result.exchange().response().body();
         if (payload.length() > BODY_LIMIT) {
             int end = Character.isHighSurrogate(payload.charAt(BODY_LIMIT - 1)) ? BODY_LIMIT - 1 : BODY_LIMIT;
+            updateJsonPayload(null);
             showBody("plaintext", payload.substring(0, end) + "\n…");
         } else if (looksLikeJson(payload)) {
-            showBody("json", JsonPretty.format(payload).orElse(payload));
+            updateJsonPayload(payload);
+            String formatted = formatJsonCached(payload);
+            showBody("json", formatted);
         } else {
+            updateJsonPayload(null);
             showBody("plaintext", payload);
         }
+        renderBodyMode();
     }
 
     private void updateLogDetails(String details) {
@@ -690,9 +778,336 @@ final class StepInspector extends StackPane {
         clearUrlButton.setDisable(urlOverride.getText().isBlank());
     }
 
+    private String formatJsonCached(String payload) {
+        if (Objects.equals(lastFormattedRaw, payload) && lastFormattedJson != null) {
+            return lastFormattedJson;
+        }
+        lastFormattedRaw = payload;
+        lastFormattedJson = JsonPretty.format(payload).orElse(payload);
+        return lastFormattedJson;
+    }
+
     private void showBody(String language, String text) {
-        body.setLanguage(language);
-        body.setText(text);
+        String nextLanguage = language == null ? "plaintext" : language;
+        String nextText = text == null ? "" : text;
+        copyBodyButton.setDisable(nextText.isEmpty());
+        boolean languageChanged = !Objects.equals(lastBodyLanguage, nextLanguage);
+        boolean textChanged = !Objects.equals(lastBodyText, nextText);
+        if (!languageChanged && !textChanged) {
+            return;
+        }
+        lastBodyLanguage = nextLanguage;
+        lastBodyText = nextText;
+        if (languageChanged) {
+            body.setLanguage(nextLanguage);
+        }
+        if (textChanged) {
+            body.setText(nextText);
+        } else if (languageChanged && !nextText.isEmpty()) {
+            body.setText("");
+            body.setText(nextText);
+        }
+    }
+
+    private void initJsonTree() {
+        jsonTreePane.getStyleClass().addAll("json-tree-pane", "step-json-tree");
+        jsonTreePane.setVisible(false);
+        jsonTreePane.setManaged(false);
+        jsonTreePane.setMinSize(0, 180);
+        jsonTreePane.setPrefHeight(260);
+        jsonTreePane.setMaxHeight(Double.MAX_VALUE);
+
+        Region searchIcon = new Region();
+        searchIcon.getStyleClass().addAll("icon", "icon-muted", "icon-search", "icon-sm");
+        treeFilterField.setPromptText("Filter JSON keys, values, or $.path...");
+        treeFilterField.getStyleClass().add("tree-search-field");
+        treeFilterField.setMinWidth(0);
+        HBox.setHgrow(treeFilterField, Priority.ALWAYS);
+
+        Region clearIcon = new Region();
+        clearIcon.getStyleClass().addAll("icon", "icon-sm", "icon-close");
+        clearTreeFilterButton.setGraphic(clearIcon);
+        clearTreeFilterButton.getStyleClass().addAll("icon-button", "icon-button-sm", "tree-search-clear");
+        clearTreeFilterButton.setFocusTraversable(false);
+        clearTreeFilterButton.setVisible(false);
+        clearTreeFilterButton.setManaged(false);
+        clearTreeFilterButton.setOnAction(event -> treeFilterField.clear());
+
+        HBox searchBar = new HBox(4, searchIcon, treeFilterField, clearTreeFilterButton);
+        searchBar.setAlignment(Pos.CENTER_LEFT);
+        searchBar.getStyleClass().add("tree-search-bar");
+        searchBar.setMinWidth(0);
+        HBox.setHgrow(searchBar, Priority.ALWAYS);
+
+        Button expandButton = new Button("Expand");
+        expandButton.getStyleClass().add("resp-action-button");
+        expandButton.setMinWidth(Region.USE_PREF_SIZE);
+        expandButton.setTooltip(new Tooltip("Expand all JSON nodes"));
+        expandButton.setOnAction(event -> setTreeExpanded(jsonTreeView.getRoot(), true));
+
+        Button collapseButton = new Button("Collapse");
+        collapseButton.getStyleClass().add("resp-action-button");
+        collapseButton.setMinWidth(Region.USE_PREF_SIZE);
+        collapseButton.setTooltip(new Tooltip("Collapse nested JSON nodes"));
+        collapseButton.setOnAction(event -> collapseJsonTree());
+
+        HBox treeToolbar = new HBox(6, searchBar, expandButton, collapseButton);
+        treeToolbar.setAlignment(Pos.CENTER_LEFT);
+        treeToolbar.getStyleClass().add("json-tree-toolbar");
+
+        jsonTreeView.getStyleClass().add("json-tree-view");
+        jsonTreeView.setMinSize(0, 0);
+        jsonTreeView.setShowRoot(true);
+        VBox.setVgrow(jsonTreeView, Priority.ALWAYS);
+
+        selectedPathLabel.getStyleClass().add("json-path-label");
+        selectedPathLabel.setMinWidth(0);
+        selectedPathLabel.setMaxWidth(Double.MAX_VALUE);
+        selectedPathLabel.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
+        HBox.setHgrow(selectedPathLabel, Priority.ALWAYS);
+
+        Button copyValueButton = new Button("Copy value");
+        copyValueButton.getStyleClass().add("resp-action-button");
+        copyValueButton.setMinWidth(Region.USE_PREF_SIZE);
+        copyValueButton.setOnAction(event -> copySelectedTreeValue());
+
+        Button copyPathButton = new Button("Copy path");
+        copyPathButton.getStyleClass().add("resp-action-button");
+        copyPathButton.setMinWidth(Region.USE_PREF_SIZE);
+        copyPathButton.setOnAction(event -> copySelectedTreePath());
+
+        jsonPathBar.getStyleClass().add("json-path-bar");
+        jsonPathBar.setAlignment(Pos.CENTER_LEFT);
+        jsonPathBar.setVisible(false);
+        jsonPathBar.setManaged(false);
+        jsonPathBar.getChildren().addAll(selectedPathLabel, copyValueButton, copyPathButton);
+
+        jsonTreePane.getChildren().addAll(treeToolbar, jsonTreeView, jsonPathBar);
+
+        jsonTreeView.getSelectionModel().selectedItemProperty()
+                .addListener((obs, oldItem, newItem) -> updateSelectedPathBar());
+        treeFilterField.textProperty().addListener((obs, oldV, newV) -> {
+            boolean hasText = newV != null && !newV.isEmpty();
+            clearTreeFilterButton.setVisible(hasText);
+            clearTreeFilterButton.setManaged(hasText);
+            refreshJsonTree();
+        });
+
+        jsonTreeView.setCellFactory(tree -> new TreeCell<>() {
+            private final Label keyLabel = new Label();
+            private final Label sepLabel = new Label(":");
+            private final Label valueLabel = new Label();
+            private final HBox row = new HBox(5, keyLabel, sepLabel, valueLabel);
+
+            {
+                keyLabel.getStyleClass().add("json-node-key");
+                sepLabel.getStyleClass().add("json-node-sep");
+                valueLabel.getStyleClass().add("json-node-value");
+                row.getStyleClass().add("json-node-row");
+
+                setOnMouseClicked(event -> {
+                    JsonNodeItem item = getItem();
+                    if (item == null || isEmpty()) {
+                        return;
+                    }
+                    if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && !item.isContainer()) {
+                        copyText(item.rawValue());
+                        flashLabel(selectedPathLabel, "Copied value");
+                    }
+                });
+            }
+
+            @Override
+            protected void updateItem(JsonNodeItem item, boolean empty) {
+                super.updateItem(item, empty);
+                valueLabel.getStyleClass().removeAll(
+                        "json-val-string", "json-val-number", "json-val-boolean", "json-val-null", "json-val-container");
+                if (empty || item == null) {
+                    setGraphic(null);
+                    setText(null);
+                    setContextMenu(null);
+                    return;
+                }
+                keyLabel.setText(item.keyLabel());
+                valueLabel.setText(item.valuePreview());
+                String kindStyle = switch (item.kind()) {
+                    case STRING -> "json-val-string";
+                    case NUMBER -> "json-val-number";
+                    case BOOLEAN -> "json-val-boolean";
+                    case NULL -> "json-val-null";
+                    case OBJECT, ARRAY -> "json-val-container";
+                };
+                valueLabel.getStyleClass().add(kindStyle);
+                setGraphic(row);
+                setText(null);
+                setContextMenu(buildNodeContextMenu(item));
+            }
+        });
+    }
+
+    private ContextMenu buildNodeContextMenu(JsonNodeItem item) {
+        ContextMenu menu = new ContextMenu();
+        MenuItem copyVal = new MenuItem("Copy value");
+        copyVal.setOnAction(event -> {
+            copyText(item.rawValue());
+            flashLabel(selectedPathLabel, "Copied value");
+        });
+        MenuItem copyPath = new MenuItem("Copy JSONPath (" + item.jsonPath() + ")");
+        copyPath.setOnAction(event -> {
+            copyText(item.jsonPath());
+            flashLabel(selectedPathLabel, "Copied " + item.jsonPath());
+        });
+        menu.getItems().addAll(copyVal, copyPath);
+        return menu;
+    }
+
+    private void updateJsonPayload(String jsonPayload) {
+        if (Objects.equals(lastTreePayload, jsonPayload)) {
+            return;
+        }
+        lastTreePayload = jsonPayload;
+        parsedJsonRoot = jsonPayload == null ? null : JsonPathTreeBuilder.tryBuild(jsonPayload).orElse(null);
+        refreshJsonTree();
+    }
+
+    private void renderBodyMode() {
+        boolean hasJsonTree = parsedJsonRoot != null;
+        boolean showTree = hasJsonTree && treeToggle.isSelected();
+        treeToggle.setDisable(!hasJsonTree);
+        wrapToggle.setDisable(showTree);
+
+        body.setMouseTransparent(showTree);
+        body.setFocusTraversable(!showTree);
+
+        jsonTreePane.setVisible(showTree);
+        jsonTreePane.setManaged(showTree);
+        if (showTree) {
+            jsonTreePane.toFront();
+        } else {
+            body.toFront();
+            Platform.runLater(() -> {
+                applyWrap();
+                body.requestLayout();
+            });
+        }
+        updateSelectedPathBar();
+    }
+
+    private void refreshJsonTree() {
+        if (parsedJsonRoot == null) {
+            jsonTreeView.setRoot(null);
+            updateSelectedPathBar();
+            return;
+        }
+        String query = treeFilterField.getText();
+        Optional<JsonNodeItem> filtered = JsonPathTreeBuilder.filterTree(parsedJsonRoot, query);
+        if (filtered.isEmpty()) {
+            jsonTreeView.setRoot(null);
+            updateSelectedPathBar();
+            return;
+        }
+        boolean autoExpand = query != null && !query.isBlank();
+        TreeItem<JsonNodeItem> rootItem = toTreeItem(filtered.get(), 0, autoExpand);
+        jsonTreeView.setRoot(rootItem);
+        jsonTreeView.getSelectionModel().select(rootItem);
+        updateSelectedPathBar();
+    }
+
+    private static TreeItem<JsonNodeItem> toTreeItem(JsonNodeItem node, int depth, boolean expandAll) {
+        TreeItem<JsonNodeItem> item = new TreeItem<>(node);
+        item.setExpanded(expandAll || depth < 2);
+        for (JsonNodeItem child : node.children()) {
+            item.getChildren().add(toTreeItem(child, depth + 1, expandAll));
+        }
+        return item;
+    }
+
+    private void collapseJsonTree() {
+        TreeItem<JsonNodeItem> rootItem = jsonTreeView.getRoot();
+        if (rootItem == null) {
+            return;
+        }
+        for (TreeItem<JsonNodeItem> child : rootItem.getChildren()) {
+            setTreeExpanded(child, false);
+        }
+        rootItem.setExpanded(true);
+    }
+
+    private static void setTreeExpanded(TreeItem<?> item, boolean expanded) {
+        if (item == null) {
+            return;
+        }
+        item.setExpanded(expanded);
+        for (TreeItem<?> child : item.getChildren()) {
+            setTreeExpanded(child, expanded);
+        }
+    }
+
+    private void updateSelectedPathBar() {
+        TreeItem<JsonNodeItem> selected = jsonTreeView.getSelectionModel().getSelectedItem();
+        JsonNodeItem item = selected == null ? null : selected.getValue();
+        boolean visible = item != null && jsonTreePane.isVisible();
+        jsonPathBar.setVisible(visible);
+        jsonPathBar.setManaged(visible);
+        if (item != null) {
+            selectedPathLabel.setText(item.jsonPath());
+            selectedPathLabel.setTooltip(new Tooltip(item.jsonPath()));
+        }
+    }
+
+    private void copySelectedTreeValue() {
+        TreeItem<JsonNodeItem> selected = jsonTreeView.getSelectionModel().getSelectedItem();
+        if (selected != null && selected.getValue() != null) {
+            copyText(selected.getValue().rawValue());
+            flashLabel(selectedPathLabel, "Copied value");
+        }
+    }
+
+    private void copySelectedTreePath() {
+        TreeItem<JsonNodeItem> selected = jsonTreeView.getSelectionModel().getSelectedItem();
+        if (selected != null && selected.getValue() != null) {
+            copyText(selected.getValue().jsonPath());
+            flashLabel(selectedPathLabel, "Copied " + selected.getValue().jsonPath());
+        }
+    }
+
+    private void applyWrap() {
+        boolean on = wrapToggle.isSelected();
+        for (Node node : body.lookupAll(".code-area")) {
+            if (node instanceof CodeArea area) {
+                area.setWrapText(on);
+            }
+        }
+    }
+
+    private static void copyText(String text) {
+        ClipboardContent content = new ClipboardContent();
+        content.putString(text == null ? "" : text);
+        Clipboard.getSystemClipboard().setContent(content);
+    }
+
+    private static void flashLabel(Label anchor, String message) {
+        Bounds bounds = anchor.localToScreen(anchor.getBoundsInLocal());
+        if (bounds == null) {
+            return;
+        }
+        Tooltip tip = new Tooltip(message);
+        tip.show(anchor, bounds.getMinX(), bounds.getMinY() - 28);
+        PauseTransition pause = new PauseTransition(Duration.millis(900));
+        pause.setOnFinished(event -> tip.hide());
+        pause.play();
+    }
+
+    private static void flashButton(Button anchor, String message) {
+        Bounds bounds = anchor.localToScreen(anchor.getBoundsInLocal());
+        if (bounds == null) {
+            return;
+        }
+        Tooltip tip = new Tooltip(message);
+        tip.show(anchor, bounds.getMinX(), bounds.getMaxY() + 4);
+        PauseTransition pause = new PauseTransition(Duration.millis(900));
+        pause.setOnFinished(event -> tip.hide());
+        pause.play();
     }
 
     private static boolean looksLikeJson(String text) {

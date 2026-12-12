@@ -3177,6 +3177,12 @@
 .json-tree-pane {
     -fx-background-color: -fx-surface;
 }
+.json-tree-pane.step-json-tree {
+    -fx-border-color: -fx-border-base;
+    -fx-border-width: 1;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+}
 .json-tree-toolbar {
     -fx-padding: 6 10 6 10;
     -fx-background-color: -app-layer;

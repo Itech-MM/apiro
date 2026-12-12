@@ -170,6 +170,8 @@ final class DiagramView extends StackPane {
     private double rightInset;
     private Timeline panAnimation;
     private boolean fitPending = true;
+    private boolean resolvingBadges;
+    private boolean badgeOverlapQueued;
     private int cols = 4;
 
     DiagramView(StepCell.Support support, Consumer<String> onSelect, Actions actions) {
@@ -550,8 +552,24 @@ final class DiagramView extends StackPane {
         resolveBadgeOverlaps();
     }
 
+    private void scheduleResolveBadgeOverlaps() {
+        if (badgeOverlapQueued) {
+            return;
+        }
+        badgeOverlapQueued = true;
+        Platform.runLater(() -> {
+            badgeOverlapQueued = false;
+            resolveBadgeOverlaps();
+        });
+    }
+
     private void resolveBadgeOverlaps() {
-        List<double[]> occupied = new ArrayList<>();
+        if (resolvingBadges) {
+            return;
+        }
+        resolvingBadges = true;
+        try {
+            List<double[]> occupied = new ArrayList<>();
         for (StepNode node : nodes.values()) {
             occupied.add(new double[] {
                     node.getLayoutX() - 8,
@@ -578,9 +596,12 @@ final class DiagramView extends StackPane {
                     break;
                 }
             }
-            link.badge.setLayoutX(baseX);
-            link.badge.setLayoutY(chosenY);
-            occupied.add(new double[] { baseX - 4, chosenY - 4, w + 8, h + 8 });
+                link.badge.setLayoutX(baseX);
+                link.badge.setLayoutY(chosenY);
+                occupied.add(new double[] { baseX - 4, chosenY - 4, w + 8, h + 8 });
+            }
+        } finally {
+            resolvingBadges = false;
         }
     }
 
@@ -609,8 +630,12 @@ final class DiagramView extends StackPane {
     }
 
     void setRightInset(double inset) {
-        this.rightInset = Math.max(0, inset);
-        StackPane.setMargin(zoomTools, new Insets(10, 10 + this.rightInset, 10, 10));
+        double next = Math.max(0, inset);
+        if (Math.abs(this.rightInset - next) < 0.5) {
+            return;
+        }
+        this.rightInset = next;
+        StackPane.setMargin(zoomTools, new Insets(10, 10 + next, 10, 10));
         requestLayout();
     }
 
@@ -1112,8 +1137,8 @@ final class DiagramView extends StackPane {
 
             badge = new Label();
             badge.getStyleClass().add("diagram-edge-label");
-            badge.widthProperty().addListener((obs, oldV, newV) -> resolveBadgeOverlaps());
-            badge.heightProperty().addListener((obs, oldV, newV) -> resolveBadgeOverlaps());
+            badge.widthProperty().addListener((obs, oldV, newV) -> scheduleResolveBadgeOverlaps());
+            badge.heightProperty().addListener((obs, oldV, newV) -> scheduleResolveBadgeOverlaps());
 
             group = new Group(hitCurve, curve, arrow);
 
