@@ -744,6 +744,29 @@
     -fx-text-fill: -fx-text-color;
 }
 
+.history-headers-toggle {
+    -fx-background-color: -fx-surface;
+    -fx-background-radius: 6;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-border-width: 1;
+    -fx-padding: 3 6 3 8;
+    -fx-cursor: hand;
+}
+
+.history-headers-toggle:hover {
+    -fx-background-color: -fx-row-hover;
+}
+
+.history-headers-chevron {
+    -fx-min-width: 14;
+    -fx-pref-width: 14;
+    -fx-max-width: 14;
+    -fx-min-height: 14;
+    -fx-pref-height: 14;
+    -fx-max-height: 14;
+}
+
 .mock-log-filter-bar {
     -fx-padding: 6 10 6 10;
     -fx-border-color: transparent transparent -fx-grid-line transparent;

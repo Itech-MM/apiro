@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "id": "apiro-headers",
+  "name": "Apiro HTTP headers",
+  "autoClosingPairs": [],
+  "states": {
+    "root": [
+      { "match": "^\\(none\\)$", "scope": "comment" },
+      { "match": "^No saved headers.*$", "scope": "comment" },
+      { "match": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+(?=\\s*:)", "scope": "variable" },
+      { "match": "(?<=[A-Za-z0-9!#$%&'*+.^_`|~-]):(?=\\s|$)", "scope": "operator" },
+      { "match": "\"(?:\\\\.|[^\"\\\\])*\"", "scope": "string" },
+      { "match": "https?://[^\\s,;\"']+", "scope": "string" },
+      { "match": "\\$\\{[^}]+\\}", "scope": "variable" },
+      { "match": "(?<=:\\s)(Bearer|Basic|Digest|ApiKey|Token)(?=\\s|$)", "scope": "keyword" },
+      { "match": "\\b[a-z][a-z0-9.+-]*/[a-z0-9.+_-]+\\b", "scope": "string" },
+      { "match": "\\*{3,}|\\u2022{3,}|<redacted>|\\[REDACTED\\]", "scope": "comment" },
+      { "match": "\\b(true|false|null|HttpOnly|Secure|Strict|Lax|None|UTF-8|utf-8)\\b", "scope": "constant" },
+      { "match": "[A-Za-z0-9_-]+(?==)", "scope": "keyword" },
+      { "match": "=", "scope": "operator" },
+      { "match": "(?:(?<=:\\s)|(?<==)|(?<=\\s))\\d+(?:\\.\\d+)?(?=\\s|;|,|$)", "scope": "number" },
+      { "match": "[;,]", "scope": "punctuation" }
+    ]
+  }
+}

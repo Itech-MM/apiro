@@ -24,15 +24,18 @@ import io.github.itech_framework.java_fx.router.core.Routable;
 import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_framework.java_fx.utils.concurrent.BackgroundTaskService;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_mm.apiro.model.HistoryPayload;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.service.format.JsonPretty;
 import io.github.itech_mm.apiro.service.history.HistoryItem;
 import io.github.itech_mm.apiro.service.history.RequestHistory;
 import io.github.itech_mm.apiro.service.scenario.StepSummary;
@@ -41,21 +44,27 @@ import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.AppCommands;
 import io.github.itech_mm.apiro.ui.AppCommands.Command;
 import io.github.itech_mm.apiro.ui.AppStatus;
+import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.Navigation;
 import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.BusyOverlay;
 import io.github.itech_mm.apiro.ui.component.CurlCopyHelper;
 import io.github.itech_mm.apiro.ui.component.HistoryRowView;
+import io.github.itech_mm.apiro.ui.component.JsonPathTreeBuilder;
+import io.github.itech_mm.apiro.ui.component.JsonPathTreeBuilder.JsonNodeItem;
 import io.github.itech_mm.apiro.ui.component.ResponseDiffDialog;
+import io.github.itech_mm.apiro.ui.editor.HttpHeadersLanguage;
 import io.github.itech_mm.apiro.ui.page.history.HistoryFilter.KindFilter;
 import io.github.itech_mm.apiro.ui.page.history.HistoryFilter.StatusFilter;
 import io.github.itech_mm.apiro.ui.page.history.HistoryFilter.Summary;
+import java.util.Objects;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.event.EventTarget;
 import javafx.fxml.FXML;
+import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
@@ -65,13 +74,17 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.SplitPane;
-import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
+import javafx.scene.control.TreeCell;
+import javafx.scene.control.TreeItem;
+import javafx.scene.control.TreeView;
+import org.fxmisc.richtext.CodeArea;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
@@ -213,15 +226,67 @@ public class HistoryController implements Routable {
 
     private Button inspCopyUrlButton;
 
+    private ToggleButton inspHeadersWrapToggle;
+
+    private Button inspCopyHeadersButton;
+
+    private Region inspHeadersChevron;
+
+    private Label inspHeadersCountLabel;
+
+    private CodeEditor inspHeadersEditor;
+
+    private boolean inspHeadersExpanded;
+
+    private String lastHeadersLanguage;
+
+    private String lastHeadersText;
+
+    private boolean headersCopyable;
+
+    private Label inspBodyHeading;
+
+    private Label inspBodyFormatLabel;
+
+    private ToggleButton inspWrapToggle;
+
+    private ToggleButton inspTreeToggle;
+
     private Button inspCopyBodyButton;
+
+    private StackPane inspBodyStack;
+
+    private CodeEditor inspBodyEditor;
+
+    private final VBox inspJsonTreePane = new VBox();
+
+    private final TextField inspTreeFilterField = new TextField();
+
+    private final Button inspClearTreeFilterButton = new Button();
+
+    private final TreeView<JsonNodeItem> inspJsonTreeView = new TreeView<>();
+
+    private final HBox inspJsonPathBar = new HBox(8);
+
+    private final Label inspSelectedPathLabel = new Label();
+
+    private JsonNodeItem parsedJsonRoot;
+
+    private String lastTreePayload;
+
+    private String lastFormattedRaw;
+
+    private String lastFormattedJson;
+
+    private String lastBodyLanguage;
+
+    private String lastBodyText;
+
+    private boolean bodyCopyable;
 
     private ToggleButton inspResponseTab;
 
     private ToggleButton inspRequestTab;
-
-    private TextArea inspHeadersArea;
-
-    private TextArea inspBodyArea;
 
     private VBox inspPayloadBox;
 
@@ -399,34 +464,153 @@ public class HistoryController implements Routable {
             refreshInspectorPayloadView();
         });
 
-        Region tabSpacer = new Region();
-        HBox.setHgrow(tabSpacer, Priority.ALWAYS);
-
-        inspCopyBodyButton = new Button("Copy body");
-        inspCopyBodyButton.getStyleClass().add("link-button");
-        inspCopyBodyButton.setMinWidth(Region.USE_PREF_SIZE);
-        inspCopyBodyButton.setOnAction(event -> copyText(inspBodyArea.getText(), "Copied body"));
-
-        HBox tabRow = new HBox(6, inspResponseTab, inspRequestTab, tabSpacer, inspCopyBodyButton);
+        HBox tabRow = new HBox(6, inspResponseTab, inspRequestTab);
         tabRow.setAlignment(Pos.CENTER_LEFT);
 
         Label headersHeading = new Label("Headers");
         headersHeading.getStyleClass().add("settings-field-label");
-        inspHeadersArea = new TextArea();
-        inspHeadersArea.setEditable(false);
-        inspHeadersArea.setWrapText(true);
-        inspHeadersArea.setPrefRowCount(4);
-        inspHeadersArea.getStyleClass().add("curl-command-area");
+        headersHeading.setMinWidth(Region.USE_PREF_SIZE);
 
-        Label bodyHeading = new Label("Body");
-        bodyHeading.getStyleClass().add("settings-field-label");
-        inspBodyArea = new TextArea();
-        inspBodyArea.setEditable(false);
-        inspBodyArea.setWrapText(false);
-        inspBodyArea.getStyleClass().add("curl-command-area");
-        VBox.setVgrow(inspBodyArea, Priority.ALWAYS);
+        inspHeadersCountLabel = new Label();
+        inspHeadersCountLabel.getStyleClass().add("mock-rule-meta");
+        inspHeadersCountLabel.setMinWidth(Region.USE_PREF_SIZE);
 
-        inspPayloadBox = new VBox(6, urlRow, tabRow, headersHeading, inspHeadersArea, bodyHeading, inspBodyArea);
+        Region headersSpacer = new Region();
+        HBox.setHgrow(headersSpacer, Priority.ALWAYS);
+
+        inspHeadersWrapToggle = new ToggleButton();
+        inspHeadersWrapToggle.getStyleClass().add("icon-toggle");
+        Region headersWrapIcon = new Region();
+        headersWrapIcon.getStyleClass().addAll("icon", "icon-wrap");
+        inspHeadersWrapToggle.setGraphic(headersWrapIcon);
+        inspHeadersWrapToggle.setTooltip(new Tooltip("Soft-wrap headers"));
+        inspHeadersWrapToggle.setMinWidth(Region.USE_PREF_SIZE);
+        inspHeadersWrapToggle.setFocusTraversable(false);
+        inspHeadersWrapToggle.setSelected(true);
+        inspHeadersWrapToggle.selectedProperty().addListener((obs, oldV, newV) -> applyHeadersWrap());
+
+        inspCopyHeadersButton = new Button();
+        inspCopyHeadersButton.getStyleClass().addAll("icon-button", "icon-button-sm");
+        Region copyHeadersIcon = new Region();
+        copyHeadersIcon.getStyleClass().addAll("icon", "icon-copy");
+        inspCopyHeadersButton.setGraphic(copyHeadersIcon);
+        inspCopyHeadersButton.setTooltip(new Tooltip("Copy headers"));
+        inspCopyHeadersButton.setMinWidth(Region.USE_PREF_SIZE);
+        inspCopyHeadersButton.setFocusTraversable(false);
+        inspCopyHeadersButton.setDisable(true);
+        inspCopyHeadersButton.setOnAction(event -> {
+            if (headersCopyable && lastHeadersText != null && !lastHeadersText.isBlank()) {
+                copyText(lastHeadersText, "Copied headers");
+                flashButton(inspCopyHeadersButton, "Copied");
+            }
+        });
+
+        inspHeadersChevron = new Region();
+        inspHeadersChevron.getStyleClass().addAll("icon", "icon-muted", "icon-chevron-right");
+        StackPane headersChevronWrap = new StackPane(inspHeadersChevron);
+        headersChevronWrap.getStyleClass().add("history-headers-chevron");
+        headersChevronWrap.setMinWidth(Region.USE_PREF_SIZE);
+
+        HBox headersActions = new HBox(4, inspHeadersWrapToggle, inspCopyHeadersButton);
+        headersActions.setAlignment(Pos.CENTER_RIGHT);
+        headersActions.setMinWidth(Region.USE_PREF_SIZE);
+
+        HBox headersHeaderRow = new HBox(6, headersChevronWrap, headersHeading, inspHeadersCountLabel, headersSpacer, headersActions);
+        headersHeaderRow.setAlignment(Pos.CENTER_LEFT);
+        headersHeaderRow.getStyleClass().add("history-headers-toggle");
+        Tooltip.install(headersHeaderRow, new Tooltip("Click to expand or collapse headers"));
+        headersHeaderRow.setOnMouseClicked(event -> {
+            if (event.getButton() == MouseButton.PRIMARY && !isInside(event.getTarget(), headersActions)) {
+                setHeadersExpanded(!inspHeadersExpanded);
+            }
+        });
+
+        HttpHeadersLanguage.ensureRegistered();
+        inspHeadersEditor = new CodeEditor();
+        EditorStyle.applyInset(inspHeadersEditor);
+        inspHeadersEditor.setEditable(false);
+        inspHeadersEditor.setShowLineNumbers(false);
+        inspHeadersEditor.setLanguage(HttpHeadersLanguage.ID);
+        inspHeadersEditor.getStyleClass().addAll("step-response-body", "history-inspector-editor", "history-headers-editor");
+        inspHeadersEditor.setMinSize(0, 88);
+        inspHeadersEditor.setPrefHeight(124);
+        inspHeadersEditor.setMaxHeight(180);
+        inspHeadersEditor.skinProperty().addListener((obs, oldSkin, newSkin) -> Platform.runLater(this::applyHeadersWrap));
+        applyHeadersExpandedState(false);
+
+        inspBodyHeading = new Label("Response body");
+        inspBodyHeading.getStyleClass().add("settings-field-label");
+        inspBodyHeading.setMinWidth(Region.USE_PREF_SIZE);
+
+        inspBodyFormatLabel = new Label();
+        inspBodyFormatLabel.getStyleClass().add("mock-rule-meta");
+        inspBodyFormatLabel.setMinWidth(Region.USE_PREF_SIZE);
+
+        Region bodySpacer = new Region();
+        HBox.setHgrow(bodySpacer, Priority.ALWAYS);
+
+        inspWrapToggle = new ToggleButton();
+        inspWrapToggle.getStyleClass().add("icon-toggle");
+        Region wrapIcon = new Region();
+        wrapIcon.getStyleClass().addAll("icon", "icon-wrap");
+        inspWrapToggle.setGraphic(wrapIcon);
+        inspWrapToggle.setTooltip(new Tooltip("Soft-wrap long lines"));
+        inspWrapToggle.setMinWidth(Region.USE_PREF_SIZE);
+        inspWrapToggle.setFocusTraversable(false);
+        inspWrapToggle.selectedProperty().addListener((obs, oldV, newV) -> applyBodyWrap());
+
+        inspTreeToggle = new ToggleButton();
+        inspTreeToggle.getStyleClass().add("icon-toggle");
+        Region treeIcon = new Region();
+        treeIcon.getStyleClass().addAll("icon", "icon-tree");
+        inspTreeToggle.setGraphic(treeIcon);
+        inspTreeToggle.setTooltip(new Tooltip("Inspect JSON body as an interactive path tree"));
+        inspTreeToggle.setMinWidth(Region.USE_PREF_SIZE);
+        inspTreeToggle.setFocusTraversable(false);
+        inspTreeToggle.setDisable(true);
+        inspTreeToggle.selectedProperty().addListener((obs, oldV, newV) -> renderBodyMode());
+
+        inspCopyBodyButton = new Button();
+        inspCopyBodyButton.getStyleClass().addAll("icon-button", "icon-button-sm");
+        Region copyBodyIcon = new Region();
+        copyBodyIcon.getStyleClass().addAll("icon", "icon-copy");
+        inspCopyBodyButton.setGraphic(copyBodyIcon);
+        inspCopyBodyButton.setTooltip(new Tooltip("Copy body"));
+        inspCopyBodyButton.setMinWidth(Region.USE_PREF_SIZE);
+        inspCopyBodyButton.setFocusTraversable(false);
+        inspCopyBodyButton.setDisable(true);
+        inspCopyBodyButton.setOnAction(event -> {
+            if (bodyCopyable && lastBodyText != null && !lastBodyText.isBlank()) {
+                copyText(lastBodyText, "Copied body");
+                flashButton(inspCopyBodyButton, "Copied");
+            }
+        });
+
+        HBox bodyActions = new HBox(4, inspWrapToggle, inspTreeToggle, inspCopyBodyButton);
+        bodyActions.setAlignment(Pos.CENTER_RIGHT);
+        bodyActions.setMinWidth(Region.USE_PREF_SIZE);
+
+        HBox bodyHeaderRow = new HBox(6, inspBodyHeading, inspBodyFormatLabel, bodySpacer, bodyActions);
+        bodyHeaderRow.setAlignment(Pos.CENTER_LEFT);
+
+        inspBodyEditor = new CodeEditor();
+        EditorStyle.applyInset(inspBodyEditor);
+        inspBodyEditor.setEditable(false);
+        inspBodyEditor.setShowLineNumbers(false);
+        inspBodyEditor.setMinSize(0, 160);
+        inspBodyEditor.setPrefHeight(240);
+        inspBodyEditor.setMaxHeight(Double.MAX_VALUE);
+        inspBodyEditor.getStyleClass().addAll("step-response-body", "history-inspector-editor");
+        inspBodyEditor.skinProperty().addListener((obs, oldSkin, newSkin) -> Platform.runLater(this::applyBodyWrap));
+
+        initJsonTree();
+
+        inspBodyStack = new StackPane(inspBodyEditor, inspJsonTreePane);
+        inspBodyStack.setMinSize(0, 160);
+        VBox.setVgrow(inspBodyStack, Priority.ALWAYS);
+
+        inspPayloadBox = new VBox(6, urlRow, tabRow, headersHeaderRow, inspHeadersEditor, bodyHeaderRow, inspBodyStack);
+        inspPayloadBox.setMinHeight(0);
         inspPayloadBox.getStyleClass().add("history-inspector-body");
         VBox.setVgrow(inspPayloadBox, Priority.ALWAYS);
 
@@ -861,21 +1045,73 @@ public class HistoryController implements Routable {
         }
         Map<String, HistoryPayload> payloads = loadPayloadsIfNeeded();
         HistoryPayload payload = payloads.get(inspectedItem.entryId());
+        boolean showResponse = inspResponseTab.isSelected();
+        inspBodyHeading.setText(showResponse ? "Response body" : "Request body");
         if (payload == null) {
-            inspUrlLabel.setText(inspectedItem.detail());
-            inspHeadersArea.setText("No saved headers for this entry.");
-            inspBodyArea.setText("No saved payload snapshot for this entry.");
-            inspCopyBodyButton.setDisable(true);
+            String url = inspectedItem.detail();
+            inspUrlLabel.setText(url);
+            inspCopyUrlButton.setDisable(url == null || url.isBlank());
+            inspHeadersCountLabel.setText("");
+            inspBodyFormatLabel.setText("");
+            showHeaders(HttpHeadersLanguage.ID, "No saved headers for this entry.", false);
+            updateJsonPayload(null);
+            showBody("plaintext", "No saved payload snapshot for this entry.", false);
+            renderBodyMode();
             return;
         }
         String url = !payload.resolvedUrl().isBlank() ? payload.resolvedUrl() : payload.urlTemplate();
-        inspUrlLabel.setText(url.isBlank() ? inspectedItem.detail() : url);
-        boolean showResponse = inspResponseTab.isSelected();
+        String shownUrl = url.isBlank() ? inspectedItem.detail() : url;
+        inspUrlLabel.setText(shownUrl);
+        inspCopyUrlButton.setDisable(shownUrl == null || shownUrl.isBlank());
+
         List<KeyValue> headers = showResponse ? payload.responseHeaders() : payload.requestHeaders();
-        inspHeadersArea.setText(formatHeaders(headers));
-        String body = showResponse ? payload.responseBodySnippet() : formatRequestBody(payload);
-        inspBodyArea.setText(body.isEmpty() ? "(empty body)" : body);
-        inspCopyBodyButton.setDisable(body.isEmpty());
+        int headerCount = HttpHeadersLanguage.enabledCount(headers);
+        inspHeadersCountLabel.setText(headerCount > 0 ? "(" + headerCount + ")" : "(none)");
+        showHeaders(HttpHeadersLanguage.ID, HttpHeadersLanguage.format(headers), headerCount > 0);
+
+        if (showResponse) {
+            String body = payload.responseBodySnippet();
+            if (body.isEmpty()) {
+                inspBodyFormatLabel.setText("");
+                updateJsonPayload(null);
+                showBody("plaintext", "(empty body)", false);
+            } else {
+                String lang = detectBodyLanguage(headers, null, body);
+                if ("json".equals(lang)) {
+                    inspBodyFormatLabel.setText("JSON");
+                    updateJsonPayload(body);
+                    showBody("json", formatJsonCached(body), true);
+                } else {
+                    inspBodyFormatLabel.setText(formatBadge(lang));
+                    updateJsonPayload(null);
+                    showBody(lang, body, true);
+                }
+            }
+        } else {
+            RequestBody reqBody = payload.requestBody();
+            if (reqBody != null && !reqBody.text().isBlank()) {
+                String body = reqBody.text();
+                String lang = detectBodyLanguage(headers, reqBody.effectiveContentType(), body);
+                if ("json".equals(lang)) {
+                    inspBodyFormatLabel.setText("JSON");
+                    updateJsonPayload(body);
+                    showBody("json", formatJsonCached(body), true);
+                } else {
+                    inspBodyFormatLabel.setText(formatBadge(lang));
+                    updateJsonPayload(null);
+                    showBody(lang, body, true);
+                }
+            } else if (reqBody != null && !reqBody.form().isEmpty()) {
+                inspBodyFormatLabel.setText("Form");
+                updateJsonPayload(null);
+                showBody(HttpHeadersLanguage.ID, HttpHeadersLanguage.format(reqBody.form()), true);
+            } else {
+                inspBodyFormatLabel.setText("");
+                updateJsonPayload(null);
+                showBody("plaintext", "(empty body)", false);
+            }
+        }
+        renderBodyMode();
     }
 
     private Map<String, HistoryPayload> loadPayloadsIfNeeded() {
@@ -890,34 +1126,462 @@ public class HistoryController implements Routable {
         return cachedPayloads;
     }
 
-    private static String formatHeaders(List<KeyValue> headers) {
-        if (headers == null || headers.isEmpty()) {
-            return "(none)";
+    private String formatJsonCached(String payload) {
+        if (Objects.equals(lastFormattedRaw, payload) && lastFormattedJson != null) {
+            return lastFormattedJson;
         }
-        StringBuilder sb = new StringBuilder();
-        for (KeyValue kv : headers) {
-            if (!kv.enabled()) {
-                continue;
-            }
-            if (sb.length() > 0) {
-                sb.append('\n');
-            }
-            sb.append(kv.key()).append(": ").append(kv.value());
-        }
-        return sb.length() == 0 ? "(none)" : sb.toString();
+        lastFormattedRaw = payload;
+        lastFormattedJson = JsonPretty.format(payload).orElse(payload);
+        return lastFormattedJson;
     }
 
-    private static String formatRequestBody(HistoryPayload payload) {
-        if (payload == null || payload.requestBody() == null) {
+    private void setHeadersExpanded(boolean expanded) {
+        if (inspHeadersExpanded == expanded) {
+            return;
+        }
+        inspHeadersExpanded = expanded;
+        applyHeadersExpandedState(expanded);
+    }
+
+    private void applyHeadersExpandedState(boolean reapplyEditor) {
+        if (inspHeadersChevron != null) {
+            inspHeadersChevron.getStyleClass().removeAll("icon-chevron-right", "icon-chevron-down");
+            inspHeadersChevron.getStyleClass().add(inspHeadersExpanded ? "icon-chevron-down" : "icon-chevron-right");
+        }
+        if (inspHeadersWrapToggle != null) {
+            inspHeadersWrapToggle.setVisible(inspHeadersExpanded);
+            inspHeadersWrapToggle.setManaged(inspHeadersExpanded);
+        }
+        if (inspHeadersEditor != null) {
+            inspHeadersEditor.setVisible(inspHeadersExpanded);
+            inspHeadersEditor.setManaged(inspHeadersExpanded);
+            if (reapplyEditor) {
+                String currentLanguage = lastHeadersLanguage;
+                String currentText = lastHeadersText;
+                Platform.runLater(() -> {
+                    if (!inspHeadersExpanded || inspHeadersEditor == null) {
+                        return;
+                    }
+                    if (currentText != null) {
+                        inspHeadersEditor.setLanguage(currentLanguage == null ? HttpHeadersLanguage.ID : currentLanguage);
+                        inspHeadersEditor.setText("");
+                        inspHeadersEditor.setText(currentText);
+                    }
+                    applyHeadersWrap();
+                    inspHeadersEditor.requestLayout();
+                });
+            }
+        }
+    }
+
+    private void showHeaders(String language, String text, boolean copyable) {
+        String nextLanguage = language == null ? HttpHeadersLanguage.ID : language;
+        String nextText = text == null ? "" : text;
+        headersCopyable = copyable && !nextText.isBlank();
+        inspCopyHeadersButton.setDisable(!headersCopyable);
+        boolean languageChanged = !Objects.equals(lastHeadersLanguage, nextLanguage);
+        boolean textChanged = !Objects.equals(lastHeadersText, nextText);
+        if (!languageChanged && !textChanged) {
+            return;
+        }
+        lastHeadersLanguage = nextLanguage;
+        lastHeadersText = nextText;
+        if (languageChanged) {
+            inspHeadersEditor.setLanguage(nextLanguage);
+        }
+        if (textChanged) {
+            inspHeadersEditor.setText(nextText);
+        } else if (languageChanged && !nextText.isEmpty()) {
+            inspHeadersEditor.setText("");
+            inspHeadersEditor.setText(nextText);
+        }
+    }
+
+    private void showBody(String language, String text, boolean copyable) {
+        String nextLanguage = language == null ? "plaintext" : language;
+        String nextText = text == null ? "" : text;
+        bodyCopyable = copyable && !nextText.isBlank();
+        inspCopyBodyButton.setDisable(!bodyCopyable);
+        boolean languageChanged = !Objects.equals(lastBodyLanguage, nextLanguage);
+        boolean textChanged = !Objects.equals(lastBodyText, nextText);
+        if (!languageChanged && !textChanged) {
+            return;
+        }
+        lastBodyLanguage = nextLanguage;
+        lastBodyText = nextText;
+        if (languageChanged) {
+            inspBodyEditor.setLanguage(nextLanguage);
+        }
+        if (textChanged) {
+            inspBodyEditor.setText(nextText);
+        } else if (languageChanged && !nextText.isEmpty()) {
+            inspBodyEditor.setText("");
+            inspBodyEditor.setText(nextText);
+        }
+    }
+
+    private void initJsonTree() {
+        inspJsonTreePane.getStyleClass().addAll("json-tree-pane", "step-json-tree");
+        inspJsonTreePane.setVisible(false);
+        inspJsonTreePane.setManaged(false);
+        inspJsonTreePane.setMinSize(0, 160);
+        inspJsonTreePane.setPrefHeight(240);
+        inspJsonTreePane.setMaxHeight(Double.MAX_VALUE);
+
+        Region searchIcon = new Region();
+        searchIcon.getStyleClass().addAll("icon", "icon-muted", "icon-search", "icon-sm");
+        inspTreeFilterField.setPromptText("Filter JSON keys, values, or $.path...");
+        inspTreeFilterField.getStyleClass().add("tree-search-field");
+        inspTreeFilterField.setMinWidth(0);
+        HBox.setHgrow(inspTreeFilterField, Priority.ALWAYS);
+
+        Region clearIcon = new Region();
+        clearIcon.getStyleClass().addAll("icon", "icon-sm", "icon-close");
+        inspClearTreeFilterButton.setGraphic(clearIcon);
+        inspClearTreeFilterButton.getStyleClass().addAll("icon-button", "icon-button-sm", "tree-search-clear");
+        inspClearTreeFilterButton.setFocusTraversable(false);
+        inspClearTreeFilterButton.setVisible(false);
+        inspClearTreeFilterButton.setManaged(false);
+        inspClearTreeFilterButton.setOnAction(event -> inspTreeFilterField.clear());
+
+        HBox searchBar = new HBox(4, searchIcon, inspTreeFilterField, inspClearTreeFilterButton);
+        searchBar.setAlignment(Pos.CENTER_LEFT);
+        searchBar.getStyleClass().add("tree-search-bar");
+        searchBar.setMinWidth(0);
+        HBox.setHgrow(searchBar, Priority.ALWAYS);
+
+        Button expandButton = new Button("Expand");
+        expandButton.getStyleClass().add("resp-action-button");
+        expandButton.setMinWidth(Region.USE_PREF_SIZE);
+        expandButton.setTooltip(new Tooltip("Expand all JSON nodes"));
+        expandButton.setOnAction(event -> setTreeExpanded(inspJsonTreeView.getRoot(), true));
+
+        Button collapseButton = new Button("Collapse");
+        collapseButton.getStyleClass().add("resp-action-button");
+        collapseButton.setMinWidth(Region.USE_PREF_SIZE);
+        collapseButton.setTooltip(new Tooltip("Collapse nested JSON nodes"));
+        collapseButton.setOnAction(event -> collapseJsonTree());
+
+        HBox treeToolbar = new HBox(6, searchBar, expandButton, collapseButton);
+        treeToolbar.setAlignment(Pos.CENTER_LEFT);
+        treeToolbar.getStyleClass().add("json-tree-toolbar");
+
+        inspJsonTreeView.getStyleClass().add("json-tree-view");
+        inspJsonTreeView.setMinSize(0, 0);
+        inspJsonTreeView.setShowRoot(true);
+        VBox.setVgrow(inspJsonTreeView, Priority.ALWAYS);
+
+        inspSelectedPathLabel.getStyleClass().add("json-path-label");
+        inspSelectedPathLabel.setMinWidth(0);
+        inspSelectedPathLabel.setMaxWidth(Double.MAX_VALUE);
+        inspSelectedPathLabel.setTextOverrun(OverrunStyle.CENTER_ELLIPSIS);
+        HBox.setHgrow(inspSelectedPathLabel, Priority.ALWAYS);
+
+        Button copyValueButton = new Button("Copy value");
+        copyValueButton.getStyleClass().add("resp-action-button");
+        copyValueButton.setMinWidth(Region.USE_PREF_SIZE);
+        copyValueButton.setOnAction(event -> copySelectedTreeValue());
+
+        Button copyPathButton = new Button("Copy path");
+        copyPathButton.getStyleClass().add("resp-action-button");
+        copyPathButton.setMinWidth(Region.USE_PREF_SIZE);
+        copyPathButton.setOnAction(event -> copySelectedTreePath());
+
+        inspJsonPathBar.getStyleClass().add("json-path-bar");
+        inspJsonPathBar.setAlignment(Pos.CENTER_LEFT);
+        inspJsonPathBar.setVisible(false);
+        inspJsonPathBar.setManaged(false);
+        inspJsonPathBar.getChildren().addAll(inspSelectedPathLabel, copyValueButton, copyPathButton);
+
+        inspJsonTreePane.getChildren().addAll(treeToolbar, inspJsonTreeView, inspJsonPathBar);
+
+        inspJsonTreeView.getSelectionModel().selectedItemProperty()
+                .addListener((obs, oldItem, newItem) -> updateSelectedPathBar());
+        inspTreeFilterField.textProperty().addListener((obs, oldV, newV) -> {
+            boolean hasText = newV != null && !newV.isEmpty();
+            inspClearTreeFilterButton.setVisible(hasText);
+            inspClearTreeFilterButton.setManaged(hasText);
+            refreshJsonTree();
+        });
+
+        inspJsonTreeView.setCellFactory(tree -> new TreeCell<>() {
+            private final Label keyLabel = new Label();
+            private final Label sepLabel = new Label(":");
+            private final Label valueLabel = new Label();
+            private final HBox row = new HBox(5, keyLabel, sepLabel, valueLabel);
+
+            {
+                keyLabel.getStyleClass().add("json-node-key");
+                sepLabel.getStyleClass().add("json-node-sep");
+                valueLabel.getStyleClass().add("json-node-value");
+                row.getStyleClass().add("json-node-row");
+
+                setOnMouseClicked(event -> {
+                    JsonNodeItem item = getItem();
+                    if (item == null || isEmpty()) {
+                        return;
+                    }
+                    if (event.getButton() == MouseButton.PRIMARY && event.getClickCount() == 2 && !item.isContainer()) {
+                        copyTextAllowEmpty(item.rawValue(), "Copied value");
+                        flashLabel(inspSelectedPathLabel, "Copied value");
+                    }
+                });
+            }
+
+            @Override
+            protected void updateItem(JsonNodeItem item, boolean empty) {
+                super.updateItem(item, empty);
+                valueLabel.getStyleClass().removeAll(
+                        "json-val-string", "json-val-number", "json-val-boolean", "json-val-null", "json-val-container");
+                if (empty || item == null) {
+                    setGraphic(null);
+                    setText(null);
+                    setContextMenu(null);
+                    return;
+                }
+                keyLabel.setText(item.keyLabel());
+                valueLabel.setText(item.valuePreview());
+                String kindStyle = switch (item.kind()) {
+                    case STRING -> "json-val-string";
+                    case NUMBER -> "json-val-number";
+                    case BOOLEAN -> "json-val-boolean";
+                    case NULL -> "json-val-null";
+                    case OBJECT, ARRAY -> "json-val-container";
+                };
+                valueLabel.getStyleClass().add(kindStyle);
+                setGraphic(row);
+                setText(null);
+                setContextMenu(buildNodeContextMenu(item));
+            }
+        });
+    }
+
+    private ContextMenu buildNodeContextMenu(JsonNodeItem item) {
+        ContextMenu menu = new ContextMenu();
+        MenuItem copyVal = new MenuItem("Copy value");
+        copyVal.setOnAction(event -> {
+            copyTextAllowEmpty(item.rawValue(), "Copied value");
+            flashLabel(inspSelectedPathLabel, "Copied value");
+        });
+        MenuItem copyPath = new MenuItem("Copy JSONPath (" + item.jsonPath() + ")");
+        copyPath.setOnAction(event -> {
+            copyTextAllowEmpty(item.jsonPath(), "Copied " + item.jsonPath());
+            flashLabel(inspSelectedPathLabel, "Copied " + item.jsonPath());
+        });
+        menu.getItems().addAll(copyVal, copyPath);
+        return menu;
+    }
+
+    private void updateJsonPayload(String jsonPayload) {
+        if (Objects.equals(lastTreePayload, jsonPayload)) {
+            return;
+        }
+        lastTreePayload = jsonPayload;
+        parsedJsonRoot = jsonPayload == null ? null : JsonPathTreeBuilder.tryBuild(jsonPayload).orElse(null);
+        refreshJsonTree();
+    }
+
+    private void renderBodyMode() {
+        boolean hasJsonTree = parsedJsonRoot != null;
+        boolean showTree = hasJsonTree && inspTreeToggle.isSelected();
+        inspTreeToggle.setDisable(!hasJsonTree);
+        inspWrapToggle.setDisable(showTree);
+
+        inspBodyEditor.setMouseTransparent(showTree);
+        inspBodyEditor.setFocusTraversable(!showTree);
+
+        inspJsonTreePane.setVisible(showTree);
+        inspJsonTreePane.setManaged(showTree);
+        if (showTree) {
+            inspJsonTreePane.toFront();
+        } else {
+            inspBodyEditor.toFront();
+            Platform.runLater(() -> {
+                applyBodyWrap();
+                inspBodyEditor.requestLayout();
+            });
+        }
+        updateSelectedPathBar();
+    }
+
+    private void refreshJsonTree() {
+        if (parsedJsonRoot == null) {
+            inspJsonTreeView.setRoot(null);
+            updateSelectedPathBar();
+            return;
+        }
+        String query = inspTreeFilterField.getText();
+        Optional<JsonNodeItem> filtered = JsonPathTreeBuilder.filterTree(parsedJsonRoot, query);
+        if (filtered.isEmpty()) {
+            inspJsonTreeView.setRoot(null);
+            updateSelectedPathBar();
+            return;
+        }
+        boolean autoExpand = query != null && !query.isBlank();
+        TreeItem<JsonNodeItem> rootItem = toTreeItem(filtered.get(), 0, autoExpand);
+        inspJsonTreeView.setRoot(rootItem);
+        inspJsonTreeView.getSelectionModel().select(rootItem);
+        updateSelectedPathBar();
+    }
+
+    private static TreeItem<JsonNodeItem> toTreeItem(JsonNodeItem node, int depth, boolean expandAll) {
+        TreeItem<JsonNodeItem> item = new TreeItem<>(node);
+        item.setExpanded(expandAll || depth < 2);
+        for (JsonNodeItem child : node.children()) {
+            item.getChildren().add(toTreeItem(child, depth + 1, expandAll));
+        }
+        return item;
+    }
+
+    private void collapseJsonTree() {
+        TreeItem<JsonNodeItem> rootItem = inspJsonTreeView.getRoot();
+        if (rootItem == null) {
+            return;
+        }
+        for (TreeItem<JsonNodeItem> child : rootItem.getChildren()) {
+            setTreeExpanded(child, false);
+        }
+        rootItem.setExpanded(true);
+    }
+
+    private static void setTreeExpanded(TreeItem<?> item, boolean expanded) {
+        if (item == null) {
+            return;
+        }
+        item.setExpanded(expanded);
+        for (TreeItem<?> child : item.getChildren()) {
+            setTreeExpanded(child, expanded);
+        }
+    }
+
+    private void updateSelectedPathBar() {
+        TreeItem<JsonNodeItem> selected = inspJsonTreeView.getSelectionModel().getSelectedItem();
+        JsonNodeItem item = selected == null ? null : selected.getValue();
+        boolean visible = item != null && inspJsonTreePane.isVisible();
+        inspJsonPathBar.setVisible(visible);
+        inspJsonPathBar.setManaged(visible);
+        if (item != null) {
+            inspSelectedPathLabel.setText(item.jsonPath());
+            inspSelectedPathLabel.setTooltip(new Tooltip(item.jsonPath()));
+        }
+    }
+
+    private void copySelectedTreeValue() {
+        TreeItem<JsonNodeItem> selected = inspJsonTreeView.getSelectionModel().getSelectedItem();
+        if (selected != null && selected.getValue() != null) {
+            copyTextAllowEmpty(selected.getValue().rawValue(), "Copied value");
+            flashLabel(inspSelectedPathLabel, "Copied value");
+        }
+    }
+
+    private void copySelectedTreePath() {
+        TreeItem<JsonNodeItem> selected = inspJsonTreeView.getSelectionModel().getSelectedItem();
+        if (selected != null && selected.getValue() != null) {
+            copyTextAllowEmpty(selected.getValue().jsonPath(), "Copied " + selected.getValue().jsonPath());
+            flashLabel(inspSelectedPathLabel, "Copied " + selected.getValue().jsonPath());
+        }
+    }
+
+    private void applyHeadersWrap() {
+        applyEditorWrap(inspHeadersEditor, inspHeadersWrapToggle != null && inspHeadersWrapToggle.isSelected());
+    }
+
+    private void applyBodyWrap() {
+        applyEditorWrap(inspBodyEditor, inspWrapToggle != null && inspWrapToggle.isSelected());
+    }
+
+    private static void applyEditorWrap(CodeEditor editor, boolean on) {
+        if (editor == null) {
+            return;
+        }
+        for (Node node : editor.lookupAll(".code-area")) {
+            if (node instanceof CodeArea area) {
+                area.setWrapText(on);
+            }
+        }
+    }
+
+    private void copyTextAllowEmpty(String text, String confirmation) {
+        ClipboardContent content = new ClipboardContent();
+        content.putString(text == null ? "" : text);
+        Clipboard.getSystemClipboard().setContent(content);
+        if (confirmation != null && !confirmation.isBlank()) {
+            status.show(confirmation);
+        }
+    }
+
+    private static void flashLabel(Label anchor, String message) {
+        Bounds bounds = anchor.localToScreen(anchor.getBoundsInLocal());
+        if (bounds == null) {
+            return;
+        }
+        Tooltip tip = new Tooltip(message);
+        tip.show(anchor, bounds.getMinX(), bounds.getMinY() - 28);
+        PauseTransition pause = new PauseTransition(Duration.millis(900));
+        pause.setOnFinished(event -> tip.hide());
+        pause.play();
+    }
+
+    private static void flashButton(Button anchor, String message) {
+        Bounds bounds = anchor.localToScreen(anchor.getBoundsInLocal());
+        if (bounds == null) {
+            return;
+        }
+        Tooltip tip = new Tooltip(message);
+        tip.show(anchor, bounds.getMinX(), bounds.getMaxY() + 4);
+        PauseTransition pause = new PauseTransition(Duration.millis(900));
+        pause.setOnFinished(event -> tip.hide());
+        pause.play();
+    }
+
+    private static boolean looksLikeJson(String text) {
+        if (text == null) {
+            return false;
+        }
+        String trimmed = text.stripLeading();
+        return trimmed.startsWith("{") || trimmed.startsWith("[");
+    }
+
+    private static String detectBodyLanguage(List<KeyValue> headers, String explicitContentType, String body) {
+        if (looksLikeJson(body)) {
+            return "json";
+        }
+        String ct = explicitContentType == null ? "" : explicitContentType.toLowerCase(Locale.ROOT);
+        if (ct.isBlank() && headers != null) {
+            for (KeyValue header : headers) {
+                if (header != null && header.enabled() && "content-type".equalsIgnoreCase(header.key().trim())) {
+                    ct = header.value() == null ? "" : header.value().toLowerCase(Locale.ROOT);
+                    break;
+                }
+            }
+        }
+        if (ct.contains("json")) {
+            return "json";
+        }
+        if (ct.contains("html")) {
+            return "html";
+        }
+        if (ct.contains("xml")) {
+            return "xml";
+        }
+        String trimmed = body == null ? "" : body.stripLeading();
+        if (trimmed.startsWith("<")) {
+            return trimmed.toLowerCase(Locale.ROOT).contains("<html") ? "html" : "xml";
+        }
+        return "plaintext";
+    }
+
+    private static String formatBadge(String language) {
+        if (language == null) {
             return "";
         }
-        if (!payload.requestBody().text().isBlank()) {
-            return payload.requestBody().text();
-        }
-        if (!payload.requestBody().form().isEmpty()) {
-            return formatHeaders(payload.requestBody().form());
-        }
-        return "";
+        return switch (language) {
+            case "json" -> "JSON";
+            case "xml" -> "XML";
+            case "html" -> "HTML";
+            case HttpHeadersLanguage.ID -> "Form";
+            default -> "";
+        };
     }
 
     private void copyText(String text, String confirmation) {
