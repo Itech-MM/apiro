@@ -83,6 +83,27 @@
                     <Button fx:id="saveSelectedVarButton" text="Save var" styleClass="resp-action-button" onAction="#onSaveSelectedVar" minWidth="-Infinity" />
                 </HBox>
             </VBox>
+            <SplitPane fx:id="historyPane" dividerPositions="0.46" styleClass="resp-history-pane"
+                       visible="false" managed="false" minHeight="0">
+                <VBox minWidth="220" minHeight="0">
+                    <ListView fx:id="historyList" styleClass="resp-history-list" VBox.vgrow="ALWAYS" />
+                </VBox>
+                <VBox fx:id="historyPreviewPane" spacing="6" styleClass="resp-history-preview" minWidth="200" minHeight="0">
+                    <HBox alignment="CENTER_LEFT" spacing="6">
+                        <Label fx:id="historyPreviewMeta" styleClass="resp-history-meta" HBox.hgrow="ALWAYS" maxWidth="Infinity" />
+                        <Button fx:id="historyDiffButton" text="Diff vs Current" styleClass="resp-action-button"
+                                minWidth="-Infinity" onAction="#onDiffSelectedHistory" />
+                        <Button fx:id="historyPinButton" text="Pin" styleClass="resp-action-button"
+                                minWidth="-Infinity" onAction="#onPinSelectedHistory" />
+                        <Button fx:id="historyCopyButton" text="Copy" styleClass="resp-action-button"
+                                minWidth="-Infinity" onAction="#onCopySelectedHistory" />
+                    </HBox>
+                    <Label fx:id="historyTruncatedNote" text="Saved payload is truncated to 64 KB."
+                           styleClass="muted" visible="false" managed="false" />
+                    <TextArea fx:id="historyPreviewArea" editable="false" wrapText="false"
+                              styleClass="resp-history-body" VBox.vgrow="ALWAYS" />
+                </VBox>
+            </SplitPane>
         </StackPane>
     </HBox>
 

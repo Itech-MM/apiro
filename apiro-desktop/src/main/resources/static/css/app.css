@@ -3259,6 +3259,60 @@
     -fx-border-radius: 6;
     -fx-background-radius: 6;
 }
+
+.resp-history-pane {
+    -fx-background-color: -fx-surface;
+    -fx-padding: 0;
+}
+.resp-history-list {
+    -fx-background-color: -fx-surface;
+    -fx-background-insets: 0;
+    -fx-border-width: 0;
+    -fx-padding: 4 0 4 0;
+}
+.resp-history-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 4 8 4 8;
+}
+.resp-history-list .list-cell:filled:hover {
+    -fx-background-color: -fx-row-hover;
+}
+.resp-history-list .list-cell:filled:selected,
+.resp-history-list .list-cell:filled:selected:hover {
+    -fx-background-color: -app-tree-selected;
+}
+.resp-history-row {
+    -fx-padding: 2 0 2 0;
+}
+.resp-history-preview {
+    -fx-background-color: -app-layer;
+    -fx-padding: 8 10 8 10;
+}
+.resp-history-meta {
+    -fx-font-size: 11px;
+    -fx-text-fill: -fx-text-color;
+}
+.resp-history-pin-tag {
+    -fx-background-color: -app-accent-wash;
+    -fx-border-color: -fx-primary;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 1 5 1 5;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-primary;
+}
+.text-area.resp-history-body,
+.text-area.resp-history-body:focused {
+    -fx-background-color: -fx-surface;
+    -fx-background-insets: 0;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-text-fill: -fx-text-color;
+    -fx-font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
+    -fx-font-size: 12px;
+}
 .diff-line-list .list-cell {
     -fx-background-color: transparent;
     -fx-padding: 1 6 1 6;

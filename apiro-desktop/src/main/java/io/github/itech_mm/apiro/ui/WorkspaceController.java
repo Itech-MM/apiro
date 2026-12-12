@@ -39,7 +39,10 @@ import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.Capture;
 import io.github.itech_mm.apiro.model.ComputedVariable;
 import io.github.itech_mm.apiro.model.DatasetConfig;
+import io.github.itech_framework.java_fx.utils.concurrent.BackgroundTaskService;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.HistoryPayload;
+import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.MockRule;
@@ -92,6 +95,7 @@ import io.github.itech_mm.apiro.ui.component.KeyValueRow;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import io.github.itech_mm.apiro.ui.component.MockSaveHelper;
 import io.github.itech_mm.apiro.ui.component.RequestTreeView;
+import io.github.itech_mm.apiro.ui.component.ResponseHistoryEntry;
 import io.github.itech_mm.apiro.ui.component.ResponsePanelView;
 import io.github.itech_mm.apiro.ui.component.SaveResponseVariableDialog;
 import io.github.itech_mm.apiro.ui.component.WelcomePane;
@@ -348,6 +352,8 @@ public class WorkspaceController implements Routable {
 	};
 
 	private final PauseTransition pageLoadTimer = new PauseTransition(Duration.millis(25));
+	private final PauseTransition historyReloadTimer = new PauseTransition(Duration.millis(150));
+	private long historyLoadToken;
 
 	private boolean initialized;
 
@@ -486,6 +492,10 @@ public class WorkspaceController implements Routable {
 			markSaved();
 			refreshScope();
 		});
+		historyReloadTimer.setOnFinished(event -> refreshResponseHistory(active));
+		if (history != null) {
+			subscriptions.on(history.versionProperty(), (obs, oldValue, newValue) -> historyReloadTimer.playFromStart());
+		}
 		subscriptions.on(runService.runningIds(), (SetChangeListener<String>) change -> {
 			String changed = change.wasAdded() ? change.getElementAdded() : change.getElementRemoved();
 			if (active != null && active.id.equals(changed)) {
@@ -527,6 +537,8 @@ public class WorkspaceController implements Routable {
 	@Override
 	public void dispose() {
 		pageLoadTimer.stop();
+		historyReloadTimer.stop();
+		historyLoadToken++;
 		subscriptions.close();
 		if (initialized) {
 			flushDrafts();
@@ -1350,6 +1362,7 @@ public class WorkspaceController implements Routable {
 		setEditable(true);
 		publishRows(next);
 		showResultOf(next);
+		refreshResponseHistory(next);
 		refreshRunning();
 		syncSession(next);
 		refreshUrlPreview();
@@ -1899,7 +1912,10 @@ public class WorkspaceController implements Routable {
 		showRowCount(0);
 		showCaptureCount(0);
 		currentRows.clear();
+		historyReloadTimer.stop();
+		historyLoadToken++;
 		response.clear();
+		response.setRequestHistory("", List.of());
 		setEditable(false);
 		refreshRunning();
 		refreshUrlPreview();
@@ -2141,6 +2157,38 @@ public class WorkspaceController implements Routable {
 			}
 		});
 		return result.join();
+	}
+
+	private void refreshResponseHistory(OpenRequest state) {
+		long token = ++historyLoadToken;
+		if (disposed || response == null) {
+			return;
+		}
+		if (state == null || state.owner == null || history == null) {
+			response.setRequestHistory("", List.of());
+			return;
+		}
+		OpenProject owner = state.owner;
+		String requestId = state.id;
+		response.beginRequest(requestId);
+		BackgroundTaskService.getInstance().executeTask(
+				() -> {
+					List<RequestHistoryEntry> entries = history.entries(owner);
+					Map<String, HistoryPayload> payloads = history.payloads(owner);
+					return ResponseHistoryEntry.forRequest(requestId, entries, payloads);
+				},
+				items -> {
+					if (disposed || token != historyLoadToken || active != state) {
+						return;
+					}
+					response.setRequestHistory(requestId, items);
+				},
+				error -> {
+					if (disposed || token != historyLoadToken || active != state) {
+						return;
+					}
+					response.setRequestHistory(requestId, List.of());
+				});
 	}
 
 	private void showResultOf(OpenRequest state) {

@@ -22,9 +22,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.EnumMap;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -34,13 +40,18 @@ import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.geometry.Bounds;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.SplitPane;
+import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
@@ -53,6 +64,7 @@ import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
@@ -64,9 +76,11 @@ import org.fxmisc.richtext.CodeArea;
 @FxComponent("/views/components/response-panel.fxml")
 public class ResponsePanelView {
     private enum ResponseTab {
-        BODY, HEADERS, SENT, COOKIES, TIMELINE
+        BODY, HEADERS, SENT, COOKIES, TIMELINE, HISTORY
     }
 
+    private static final DateTimeFormatter HIST_TODAY = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final DateTimeFormatter HIST_OTHER = DateTimeFormatter.ofPattern("MMM d, HH:mm");
     private static final double BAR_WIDTH = 120;
     private static final List<String> STATUS_STYLES = List.of("status-ok", "status-redirect", "status-error", "status-info");
 
@@ -110,6 +124,24 @@ public class ResponsePanelView {
     @FXML
     private Button saveSelectedVarButton;
     @FXML
+    private SplitPane historyPane;
+    @FXML
+    private ListView<ResponseHistoryEntry> historyList;
+    @FXML
+    private VBox historyPreviewPane;
+    @FXML
+    private Label historyPreviewMeta;
+    @FXML
+    private Button historyDiffButton;
+    @FXML
+    private Button historyPinButton;
+    @FXML
+    private Button historyCopyButton;
+    @FXML
+    private Label historyTruncatedNote;
+    @FXML
+    private TextArea historyPreviewArea;
+    @FXML
     private ProgressIndicator sendingSpinner;
 
     private static final int PREVIEW_LIMIT = 1_000_000;
@@ -151,6 +183,11 @@ public class ResponsePanelView {
     private final Map<ResponseTab, ToggleButton> tabs = new EnumMap<>(ResponseTab.class);
     private ResponseData data;
     private ResponseData pinnedBaseline;
+    private String pinnedHistoryId = "";
+    private String currentRequestId = "";
+    private boolean syncingPinButton;
+    private List<ResponseHistoryEntry> historyEntries = List.of();
+    private final Label historyPlaceholder = new Label("No past runs recorded for this request yet.");
     private ExchangeResult exchange;
     private List<String> unresolved = List.of();
     private String notice = "";
@@ -190,6 +227,7 @@ public class ResponsePanelView {
         treeToggle.setTooltip(new Tooltip("Inspect JSON body as an interactive path tree"));
 
         initJsonTree();
+        initHistoryPane();
 
         wrapToggle.setTooltip(new Tooltip("Soft-wrap long lines"));
         copyButton.setTooltip(new Tooltip("Copy response"));
@@ -211,6 +249,47 @@ public class ResponsePanelView {
     public void setOnSaveVariable(Consumer<JsonNodeItem> handler) {
         this.onSaveVariable = handler;
         updateSelectedPathBar();
+    }
+
+    public void beginRequest(String requestId) {
+        String nextId = requestId == null ? "" : requestId;
+        if (Objects.equals(currentRequestId, nextId)) {
+            return;
+        }
+        currentRequestId = nextId;
+        clearPinnedBaseline();
+        historyEntries = List.of();
+        if (historyList != null) {
+            historyList.getItems().clear();
+        }
+        updateTabLabels();
+        updateHistoryPreview();
+        updateActions();
+    }
+
+    public void setRequestHistory(String requestId, List<ResponseHistoryEntry> entries) {
+        String nextId = requestId == null ? "" : requestId;
+        boolean switchedRequest = !Objects.equals(currentRequestId, nextId);
+        currentRequestId = nextId;
+        if (switchedRequest) {
+            clearPinnedBaseline();
+        }
+        historyEntries = entries == null ? List.of() : List.copyOf(entries);
+        if (historyList != null) {
+            ResponseHistoryEntry previous = historyList.getSelectionModel().getSelectedItem();
+            String keepId = !switchedRequest && previous != null ? previous.id() : "";
+            historyList.getItems().setAll(historyEntries);
+            if (!keepId.isEmpty()) {
+                historyEntries.stream().filter(e -> keepId.equals(e.id())).findFirst()
+                        .ifPresent(e -> historyList.getSelectionModel().select(e));
+            } else if (!historyEntries.isEmpty()) {
+                historyList.getSelectionModel().select(0);
+            }
+            historyList.refresh();
+        }
+        updateTabLabels();
+        updateHistoryPreview();
+        updateActions();
     }
 
     public void showResult(ExchangeResult result, List<String> undefined) {
@@ -418,12 +497,14 @@ public class ResponsePanelView {
         tabs.get(ResponseTab.SENT).setText("Sent");
         tabs.get(ResponseTab.COOKIES).setText(withCount("Cookies", data == null ? 0 : data.cookies().size()));
         tabs.get(ResponseTab.TIMELINE).setText("Timeline");
+        tabs.get(ResponseTab.HISTORY).setText(withCount("History", historyEntries.size()));
     }
 
     private void renderContent() {
         boolean truncated = false;
         ResponseTab tab = selectedTab();
         boolean isBodyTab = tab == ResponseTab.BODY;
+        boolean showHistory = tab == ResponseTab.HISTORY;
         boolean hasJsonTree = isBodyTab && data != null && parsedJsonRoot != null;
         boolean showTree = hasJsonTree && treeToggle.isSelected();
 
@@ -431,36 +512,48 @@ public class ResponsePanelView {
         show(prettyToggle, isBodyTab && !showTree);
 
         // Keep CodeEditor visible and managed in contentStack so its skin, JSON formatting, and syntax spans
-        // are never torn down when toggling Tree mode on and off.
-        viewer.setMouseTransparent(showTree);
-        viewer.setFocusTraversable(!showTree);
+        // are never torn down when toggling Tree or History tabs.
+        boolean overlayActive = showTree || showHistory;
+        viewer.setMouseTransparent(overlayActive);
+        viewer.setFocusTraversable(!overlayActive);
 
-        String viewerKey = data == null
-                ? "notice:" + tab + ":" + (isBodyTab ? notice : "")
-                : "data:" + dataVersion + ":" + tab + ":" + prettyToggle.isSelected() + ":" + fullBody;
+        if (!showHistory) {
+            String viewerKey = data == null
+                    ? "notice:" + tab + ":" + (isBodyTab ? notice : "")
+                    : "data:" + dataVersion + ":" + tab + ":" + prettyToggle.isSelected() + ":" + fullBody;
 
-        if (!viewerKey.equals(lastViewerKey)) {
-            lastViewerKey = viewerKey;
-            if (data == null) {
-                display("plaintext", isBodyTab ? notice : "");
-            } else {
-                switch (tab) {
-                    case BODY -> truncated = displayBody(data.body());
-                    case HEADERS -> display("plaintext", lines(data.headers(), ": "));
-                    case SENT -> display("plaintext", sentText());
-                    case COOKIES -> display("plaintext", lines(data.cookies(), "="));
-                    case TIMELINE -> display("plaintext", timelineText());
+            if (!viewerKey.equals(lastViewerKey)) {
+                lastViewerKey = viewerKey;
+                if (data == null) {
+                    display("plaintext", isBodyTab ? notice : "");
+                } else {
+                    switch (tab) {
+                        case BODY -> truncated = displayBody(data.body());
+                        case HEADERS -> display("plaintext", lines(data.headers(), ": "));
+                        case SENT -> display("plaintext", sentText());
+                        case COOKIES -> display("plaintext", lines(data.cookies(), "="));
+                        case TIMELINE -> display("plaintext", timelineText());
+                        case HISTORY -> {
+                        }
+                    }
                 }
+            } else if (data != null && tab == ResponseTab.BODY) {
+                truncated = !fullBody && data.body().length() > PREVIEW_LIMIT;
             }
-        } else if (data != null && tab == ResponseTab.BODY) {
-            truncated = !fullBody && data.body().length() > PREVIEW_LIMIT;
         }
 
         if (showTree) {
             refreshJsonTree();
         }
+        if (showHistory) {
+            refreshHistoryList();
+            updateHistoryPreview();
+        }
         show(jsonTreePane, showTree);
-        if (showTree) {
+        show(historyPane, showHistory);
+        if (showHistory) {
+            historyPane.toFront();
+        } else if (showTree) {
             jsonTreePane.toFront();
         } else {
             viewer.toFront();
@@ -469,7 +562,7 @@ public class ResponsePanelView {
                 viewer.requestLayout();
             });
         }
-        show(fullBodyButton, !showTree && truncated);
+        show(fullBodyButton, !overlayActive && truncated);
         updateActions();
     }
 
@@ -591,20 +684,272 @@ public class ResponsePanelView {
     }
 
     private void onPinToggled(boolean selected) {
+        if (syncingPinButton) {
+            return;
+        }
         if (selected) {
             if (data == null) {
                 pinButton.setSelected(false);
                 return;
             }
             pinnedBaseline = data;
+            pinnedHistoryId = "";
             pinButton.setText("Pinned");
             pinTip.setText("Baseline pinned (" + pinnedBaseline.status() + ") \u2014 click to unpin");
         } else {
             pinnedBaseline = null;
+            pinnedHistoryId = "";
             pinButton.setText("Pin");
             pinTip.setText("Pin current response as baseline for Diff");
         }
         updateDiffButton();
+        refreshHistoryList();
+        updateHistoryPreview();
+    }
+
+    private void clearPinnedBaseline() {
+        pinnedBaseline = null;
+        pinnedHistoryId = "";
+        syncingPinButton = true;
+        try {
+            if (pinButton != null) {
+                pinButton.setSelected(false);
+                pinButton.setText("Pin");
+            }
+        } finally {
+            syncingPinButton = false;
+        }
+        pinTip.setText("Pin current response as baseline for Diff");
+        updateDiffButton();
+    }
+
+    private void pinFromHistory(ResponseHistoryEntry entry) {
+        if (entry == null || !entry.hasPayload() || entry.responseData() == null) {
+            return;
+        }
+        if (entry.id().equals(pinnedHistoryId)) {
+            clearPinnedBaseline();
+            refreshHistoryList();
+            updateHistoryPreview();
+            return;
+        }
+        pinnedBaseline = entry.responseData();
+        pinnedHistoryId = entry.id();
+        syncingPinButton = true;
+        try {
+            pinButton.setSelected(true);
+            pinButton.setText("Pinned");
+        } finally {
+            syncingPinButton = false;
+        }
+        pinTip.setText("Baseline pinned from history (" + entry.status() + " \u00b7 "
+                + formatHistoryTime(entry.sentAtMillis()) + ") \u2014 click to unpin");
+        updateActions();
+        refreshHistoryList();
+        updateHistoryPreview();
+    }
+
+    private void diffAgainstHistory(ResponseHistoryEntry entry) {
+        if (entry == null || !entry.hasPayload() || entry.responseData() == null || data == null) {
+            return;
+        }
+        ResponseDiffDialog.show(owner(), entry.responseData(), data);
+    }
+
+    private void initHistoryPane() {
+        if (historyList == null) {
+            return;
+        }
+        historyPlaceholder.getStyleClass().add("muted");
+        historyList.setPlaceholder(historyPlaceholder);
+        historyList.setCellFactory(view -> new HistoryEntryCell());
+        historyList.getSelectionModel().selectedItemProperty()
+                .addListener((obs, oldItem, newItem) -> updateHistoryPreview());
+        updateHistoryPreview();
+    }
+
+    private void refreshHistoryList() {
+        if (historyList != null) {
+            historyList.refresh();
+        }
+    }
+
+    private void updateHistoryPreview() {
+        if (historyPreviewArea == null || historyList == null) {
+            return;
+        }
+        ResponseHistoryEntry selected = historyList.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            historyPreviewMeta.setText("Select a past run to preview or diff");
+            historyDiffButton.setDisable(true);
+            historyPinButton.setDisable(true);
+            historyPinButton.setText("Pin");
+            historyCopyButton.setDisable(true);
+            show(historyTruncatedNote, false);
+            historyPreviewArea.setText("");
+            return;
+        }
+        StringBuilder meta = new StringBuilder();
+        if (!selected.failure().isBlank()) {
+            meta.append("Failed (").append(selected.failure()).append(")");
+        } else if (selected.status() > 0) {
+            meta.append("HTTP ").append(selected.status());
+        } else {
+            meta.append("Run");
+        }
+        meta.append(" \u00b7 ").append(selected.durationMillis()).append(" ms");
+        if (selected.sizeBytes() > 0) {
+            meta.append(" \u00b7 ").append(formatSize(selected.sizeBytes()));
+        }
+        if (!selected.environmentName().isBlank()) {
+            meta.append(" \u00b7 ").append(selected.environmentName());
+        }
+        meta.append(" \u00b7 ").append(formatHistoryTime(selected.sentAtMillis()));
+        historyPreviewMeta.setText(meta.toString());
+
+        boolean hasPayload = selected.hasPayload() && selected.responseData() != null;
+        boolean canDiff = hasPayload && data != null && !sending;
+        historyDiffButton.setDisable(!canDiff);
+        if (canDiff) {
+            String summary = ResponseHistoryEntry.diffSummary(selected.responseData(), data);
+            historyDiffButton.setText("Diff (" + summary + ")");
+        } else {
+            historyDiffButton.setText("Diff vs Current");
+        }
+        boolean isPinned = selected.id().equals(pinnedHistoryId);
+        historyPinButton.setDisable(!hasPayload);
+        historyPinButton.setText(isPinned ? "Unpin" : "Pin");
+        show(historyTruncatedNote, selected.truncatedPayload());
+
+        if (!hasPayload) {
+            historyPreviewArea.setText(!selected.failure().isBlank()
+                    ? "Request failed: " + selected.failure()
+                    : "No saved response payload for this run.");
+            historyCopyButton.setDisable(true);
+            updateActions();
+            return;
+        }
+        ResponseData snap = selected.responseData();
+        String body = snap.body();
+        String formattedBody = looksLikeJson(body) ? JsonPretty.format(body).orElse(body) : body;
+        StringBuilder content = new StringBuilder();
+        if (!snap.headers().isEmpty()) {
+            content.append("--- Response Headers (").append(snap.headers().size()).append(") ---\n");
+            content.append(lines(snap.headers(), ": ")).append("\n\n");
+        }
+        content.append("--- Body ---\n");
+        content.append(formattedBody.isEmpty() ? "(empty body)" : formattedBody);
+        historyPreviewArea.setText(content.toString());
+        historyCopyButton.setDisable(body.isEmpty());
+        updateActions();
+    }
+
+    @FXML
+    private void onDiffSelectedHistory() {
+        diffAgainstHistory(historyList.getSelectionModel().getSelectedItem());
+    }
+
+    @FXML
+    private void onPinSelectedHistory() {
+        pinFromHistory(historyList.getSelectionModel().getSelectedItem());
+    }
+
+    @FXML
+    private void onCopySelectedHistory() {
+        ResponseHistoryEntry selected = historyList.getSelectionModel().getSelectedItem();
+        if (selected != null && selected.hasPayload() && selected.responseData() != null) {
+            copyText(selected.responseData().body());
+            flash(historyCopyButton, "Copied body");
+        }
+    }
+
+    private static String formatHistoryTime(long millis) {
+        ZonedDateTime when = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault());
+        return (when.toLocalDate().equals(LocalDate.now()) ? HIST_TODAY : HIST_OTHER).format(when);
+    }
+
+    private final class HistoryEntryCell extends ListCell<ResponseHistoryEntry> {
+        private final Label statusTag = new Label();
+        private final Label timeLabel = new Label();
+        private final Label metaLabel = new Label();
+        private final Label pinnedTag = new Label("Pinned");
+        private final Region spacer = new Region();
+        private final Button diffBtn = new Button("Diff");
+        private final Button pinBtn = new Button("Pin");
+        private final HBox row = new HBox(6);
+
+        private HistoryEntryCell() {
+            statusTag.getStyleClass().add("status-text");
+            statusTag.setMinWidth(Region.USE_PREF_SIZE);
+            timeLabel.getStyleClass().add("resp-history-meta");
+            timeLabel.setMinWidth(Region.USE_PREF_SIZE);
+            metaLabel.getStyleClass().add("muted");
+            metaLabel.setMinWidth(0);
+            metaLabel.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(spacer, Priority.ALWAYS);
+
+            pinnedTag.getStyleClass().add("resp-history-pin-tag");
+            pinnedTag.setMinWidth(Region.USE_PREF_SIZE);
+
+            diffBtn.getStyleClass().add("resp-action-button");
+            diffBtn.setMinWidth(Region.USE_PREF_SIZE);
+            diffBtn.setFocusTraversable(false);
+            diffBtn.setOnAction(event -> {
+                event.consume();
+                diffAgainstHistory(getItem());
+            });
+
+            pinBtn.getStyleClass().add("resp-action-button");
+            pinBtn.setMinWidth(Region.USE_PREF_SIZE);
+            pinBtn.setFocusTraversable(false);
+            pinBtn.setOnAction(event -> {
+                event.consume();
+                pinFromHistory(getItem());
+            });
+
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.getStyleClass().add("resp-history-row");
+            row.getChildren().addAll(statusTag, timeLabel, metaLabel, spacer, pinnedTag, diffBtn, pinBtn);
+        }
+
+        @Override
+        protected void updateItem(ResponseHistoryEntry item, boolean empty) {
+            super.updateItem(item, empty);
+            if (empty || item == null) {
+                setGraphic(null);
+                setText(null);
+                return;
+            }
+            if (!item.failure().isBlank()) {
+                statusTag.setText("ERR");
+                applyStyle(statusTag, "status-error");
+            } else if (item.status() > 0) {
+                statusTag.setText(String.valueOf(item.status()));
+                applyStyle(statusTag, styleFor(item.status()));
+            } else {
+                statusTag.setText("\u2014");
+                applyStyle(statusTag, "status-info");
+            }
+            timeLabel.setText(formatHistoryTime(item.sentAtMillis()));
+            StringBuilder info = new StringBuilder();
+            info.append(item.durationMillis()).append(" ms");
+            if (!item.environmentName().isBlank()) {
+                info.append(" \u00b7 ").append(item.environmentName());
+            }
+            if (item.mocked()) {
+                info.append(" \u00b7 MOCK");
+            }
+            metaLabel.setText(info.toString());
+
+            boolean isPinned = item.id().equals(pinnedHistoryId);
+            show(pinnedTag, isPinned);
+            boolean hasPayload = item.hasPayload() && item.responseData() != null;
+            diffBtn.setDisable(!hasPayload || data == null || sending);
+            pinBtn.setDisable(!hasPayload);
+            pinBtn.setText(isPinned ? "Unpin" : "Pin");
+            setGraphic(row);
+            setText(null);
+        }
     }
 
     private void updateDiffButton() {
@@ -634,8 +979,9 @@ public class ResponsePanelView {
 
     private void updateActions() {
         boolean content = !sending && (data != null || !notice.isEmpty());
-        copyButton.setDisable(!content);
-        saveButton.setDisable(!content);
+        boolean historyContent = selectedTab() == ResponseTab.HISTORY && !currentText().isEmpty();
+        copyButton.setDisable(!content && !historyContent);
+        saveButton.setDisable(!content && !historyContent);
         clearButton.setDisable(!content);
         pinButton.setDisable(sending || (data == null && pinnedBaseline == null));
         updateDiffButton();
@@ -781,10 +1127,25 @@ public class ResponsePanelView {
     }
 
     private String currentText() {
+        if (selectedTab() == ResponseTab.HISTORY && historyList != null) {
+            ResponseHistoryEntry selected = historyList.getSelectionModel().getSelectedItem();
+            if (selected != null && selected.hasPayload() && selected.responseData() != null) {
+                return selected.responseData().body();
+            }
+            return historyPreviewArea == null ? "" : historyPreviewArea.getText();
+        }
         return previewing() ? data.body() : viewer.getText();
     }
 
     private String suggestedName() {
+        if (selectedTab() == ResponseTab.HISTORY) {
+            ResponseHistoryEntry selected = historyList == null ? null : historyList.getSelectionModel().getSelectedItem();
+            if (selected != null && selected.hasPayload() && selected.responseData() != null
+                    && looksLikeJson(selected.responseData().body())) {
+                return "response-history.json";
+            }
+            return "response-history.txt";
+        }
         if (data == null) {
             return "response.txt";
         }
@@ -794,6 +1155,7 @@ public class ResponsePanelView {
             case SENT -> "request-sent.txt";
             case COOKIES -> "response-cookies.txt";
             case TIMELINE -> "response-timeline.txt";
+            case HISTORY -> "response-history.txt";
         };
     }
 
