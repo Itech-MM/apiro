@@ -22,6 +22,8 @@ import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.scene.Scene;
+import javafx.scene.paint.Color;
+import javafx.scene.paint.Paint;
 import javafx.stage.Window;
 
 public final class ThemeManager {
@@ -227,10 +229,15 @@ public final class ThemeManager {
         install(window.getScene());
     }
 
+    public void applyTo(Scene scene) {
+        install(scene);
+    }
+
     private void install(Scene scene) {
         if (scene == null) {
             return;
         }
+        scene.setFill(resolveBackgroundPaint(current));
         ObservableList<String> sheets = scene.getStylesheets();
         if (!sheets.contains(stylesheet)) {
             sheets.add(stylesheet);
@@ -238,17 +245,39 @@ public final class ThemeManager {
     }
 
     private void replace(String previous, String next) {
+        Paint background = resolveBackgroundPaint(current);
         for (Window window : Window.getWindows()) {
             Scene scene = window.getScene();
             if (scene == null) {
                 continue;
             }
+            scene.setFill(background);
             ObservableList<String> sheets = scene.getStylesheets();
             sheets.remove(previous);
             if (!sheets.contains(next)) {
                 sheets.add(next);
             }
         }
+    }
+
+    private Paint resolveBackgroundPaint(ThemeDefinition theme) {
+        if (theme == null) {
+            return Color.WHITE;
+        }
+        String value = theme.ui().get("-fx-background");
+        if (value == null || value.isBlank()) {
+            ThemeDefinition fallback = catalog.fallback(theme.base());
+            if (fallback != null) {
+                value = fallback.ui().get("-fx-background");
+            }
+        }
+        if (value != null && !value.isBlank()) {
+            try {
+                return Paint.valueOf(value.trim());
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return theme.base().dark() ? Color.web("#1E1E2E") : Color.WHITE;
     }
 
     private static void runOnFx(Runnable action) {

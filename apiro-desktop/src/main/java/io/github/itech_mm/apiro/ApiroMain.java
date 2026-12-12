@@ -16,7 +16,11 @@ import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsController;
 import io.github.itech_mm.apiro.ui.page.history.HistoryController;
 import io.github.itech_mm.apiro.ui.page.mocks.MocksController;
 import io.github.itech_mm.apiro.ui.theme.ThemeManager;
+import javafx.application.Platform;
+import javafx.geometry.Rectangle2D;
+import javafx.scene.Scene;
 import javafx.scene.image.Image;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 
 @ComponentScan(basePackage = "io.github.itech_mm.apiro")
@@ -47,20 +51,41 @@ public class ApiroMain extends ITechJavaFxApplication {
         primaryStage.setTitle(appName);
         primaryStage.setMinWidth(900);
         primaryStage.setMinHeight(600);
-        router.initialize(ApiroMain.class, primaryStage);
-        router.getConfig().addStyleSheets(MonoFont.stylesheet());
-        router.to(Pages.WORKSPACE);
-        primaryStage.setMaximized(true);
+        Rectangle2D visualBounds = Screen.getPrimary().getVisualBounds();
+        if (visualBounds.getWidth() > 0 && visualBounds.getHeight() > 0) {
+            primaryStage.setX(visualBounds.getMinX());
+            primaryStage.setY(visualBounds.getMinY());
+            primaryStage.setWidth(Math.max(900, visualBounds.getWidth()));
+            primaryStage.setHeight(Math.max(600, visualBounds.getHeight()));
+        }
 
         primaryStage.getIcons().addAll(
-        	    new Image(getClass().getResourceAsStream("/static/logo/logo-24.png")),
-        	    new Image(getClass().getResourceAsStream("/static/logo/logo-32.png")),
-        	    new Image(getClass().getResourceAsStream("/static/logo/logo-48.png")),
-        	    new Image(getClass().getResourceAsStream("/static/logo/logo-80.png")),
-        	    new Image(getClass().getResourceAsStream("/static/logo/logo-128.png"))
-        	);
-        
+                new Image(getClass().getResourceAsStream("/static/logo/logo-24.png")),
+                new Image(getClass().getResourceAsStream("/static/logo/logo-32.png")),
+                new Image(getClass().getResourceAsStream("/static/logo/logo-48.png")),
+                new Image(getClass().getResourceAsStream("/static/logo/logo-80.png")),
+                new Image(getClass().getResourceAsStream("/static/logo/logo-128.png"))
+        );
+
+        router.getConfig().addStyleSheets(MonoFont.stylesheet());
+        router.initialize(ApiroMain.class, primaryStage);
+        router.to(Pages.WORKSPACE);
+
+        Scene scene = primaryStage.getScene();
+        if (scene != null) {
+            ThemeManager.get().applyTo(scene);
+            if (scene.getRoot() != null) {
+                scene.getRoot().applyCss();
+                scene.getRoot().layout();
+            }
+        }
+
         primaryStage.show();
+        Platform.runLater(() -> {
+            if (!primaryStage.isMaximized()) {
+                primaryStage.setMaximized(true);
+            }
+        });
     }
 
     public static void main(String[] args) throws Exception {
