@@ -16,6 +16,7 @@ import io.github.itech_mm.apiro.repository.RecentProjects;
 import io.github.itech_mm.apiro.service.http.RequestRunService;
 import io.github.itech_mm.apiro.service.project.ProjectDoctor;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
+import io.github.itech_mm.apiro.service.theme.ThemeDefinition;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.session.ProjectSlot;
 import io.github.itech_mm.apiro.ui.AppCommands.Command;
@@ -32,6 +33,8 @@ import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsDraft;
 import io.github.itech_mm.apiro.ui.search.SearchDialog;
+import io.github.itech_mm.apiro.ui.search.SearchDialog.PaletteCommand;
+import io.github.itech_mm.apiro.ui.theme.ThemeManager;
 import io.github.itech_mm.apiro.ui.component.CurlImportDialog;
 import io.github.itech_mm.apiro.ui.settings.AppSettingsDialog;
 import io.github.itech_mm.apiro.ui.settings.DoctorDialog;
@@ -41,6 +44,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.HashSet;
 import java.util.Optional;
@@ -191,6 +195,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@FXML
 	private MenuItem findItem;
 
+	@FXML
+	private MenuItem commandPaletteItem;
+
 	@Use
 	private Router router;
 
@@ -242,6 +249,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private final Runnable openProjectCommand = this::onOpenProject;
 	private final Runnable saveCommand = this::onSave;
 	private final Runnable searchCommand = this::onSearch;
+	private final Runnable commandPaletteCommand = this::onCommandPalette;
 	private final Runnable toggleSidebarCommand = this::onToggleSidebar;
 	private final Runnable toggleSplitCommand = this::onToggleSplitLayout;
 	private final Runnable beforeSendOpener = this::openBeforeSend;
@@ -279,7 +287,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		stopButton.setDisable(true);
 		runButton.setTooltip(new Tooltip("Run request (Ctrl+Enter)"));
 		stopButton.setTooltip(new Tooltip("Stop"));
-		searchButton.setTooltip(new Tooltip("Find (Ctrl+K)"));
+		searchButton.setTooltip(new Tooltip("Search & Command Palette (Ctrl+K / Ctrl+Shift+P)"));
 		settingsButton.setTooltip(new Tooltip("Settings"));
 		requestsRailButton.setTooltip(new Tooltip("Requests"));
 		historyRailButton.setTooltip(new Tooltip("History"));
@@ -290,6 +298,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		statusLabel.textProperty().bind(status.messageProperty());
 		subscriptions.on(session.treeVersionProperty(), (obs, oldValue, newValue) -> syncEnvironments(session.project()));
 		subscriptions.on(session.activeProperty(), (obs, oldValue, newValue) -> syncEnvironments(session.project()));
+		subscriptions.on(session.environmentIdProperty(), (obs, oldValue, newValue) -> syncEnvironments(session.project()));
 		subscriptions.on(runService.runningIds(), (SetChangeListener<String>) change -> refreshRunState());
 		subscriptions.on(session.selectedRequestIdProperty(), (obs, oldId, newId) -> refreshRunState());
 		viewState.treeVisibleProperty().set(appSettings.isSidebarVisible());
@@ -331,6 +340,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		commands.unregister(Command.OPEN_PROJECT, openProjectCommand);
 		commands.unregister(Command.SAVE, saveCommand);
 		commands.unregister(Command.SEARCH, searchCommand);
+		commands.unregister(Command.COMMAND_PALETTE, commandPaletteCommand);
 		commands.unregister(Command.TOGGLE_SIDEBAR, toggleSidebarCommand);
 		commands.unregister(Command.TOGGLE_SPLIT, toggleSplitCommand);
 	}
@@ -340,6 +350,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		commands.register(Command.OPEN_PROJECT, openProjectCommand);
 		commands.register(Command.SAVE, saveCommand);
 		commands.register(Command.SEARCH, searchCommand);
+		commands.register(Command.COMMAND_PALETTE, commandPaletteCommand);
 		commands.register(Command.TOGGLE_SIDEBAR, toggleSidebarCommand);
 		commands.register(Command.TOGGLE_SPLIT, toggleSplitCommand);
 		newProjectItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Shift+N"));
@@ -349,6 +360,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		toggleSidebarItem.setAccelerator(Command.TOGGLE_SIDEBAR.keyCombination());
 		toggleSplitItem.setAccelerator(Command.TOGGLE_SPLIT.keyCombination());
 		findItem.setAccelerator(KeyCombination.keyCombination("Shortcut+K"));
+		commandPaletteItem.setAccelerator(Command.COMMAND_PALETTE.keyCombination());
 		runItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Enter"));
 		exitItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Q"));
 		BooleanBinding noProject = session.projectProperty().isNull();
@@ -858,7 +870,251 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private void onSearch() {
-		SearchDialog.open(rootPane.getScene().getWindow(), session, viewState, environmentsDraft, navigation, status);
+		openSearchPalette("");
+	}
+
+	@FXML
+	private void onCommandPalette() {
+		openSearchPalette(">");
+	}
+
+	private void openSearchPalette(String initialQuery) {
+		SearchDialog.open(rootPane.getScene().getWindow(), session, viewState, environmentsDraft, navigation, status,
+				buildPaletteCommands(), initialQuery);
+	}
+
+	private List<PaletteCommand> buildPaletteCommands() {
+		List<PaletteCommand> list = new ArrayList<>();
+		boolean open = session.isOpen();
+		boolean horizontal = appSettings.isWorkspaceSplitHorizontal();
+		boolean sidebarShown = viewState.treeVisibleProperty().get();
+		boolean quickShown = appSettings.isQuickPanelVisible();
+		boolean running = runService.isRunning(session.selectedRequestIdProperty().get());
+
+		// Layout & View commands
+		list.add(new PaletteCommand(
+				"cmd:toggle-split", "VIEW", "search-badge-cmd",
+				"Toggle Split Layout",
+				horizontal ? "Switch to Top / Bottom layout" : "Switch to Side-by-side layout",
+				Command.TOGGLE_SPLIT.shortcutText(),
+				"layout split pane horizontal vertical side by side top bottom",
+				this::onToggleSplitLayout));
+		list.add(new PaletteCommand(
+				"cmd:toggle-sidebar", "VIEW", "search-badge-cmd",
+				"Toggle Requests Sidebar",
+				sidebarShown ? "Hide the project tree sidebar" : "Show the project tree sidebar",
+				Command.TOGGLE_SIDEBAR.shortcutText(),
+				"sidebar tree explorer requests panel hide show",
+				this::onToggleSidebar));
+		list.add(new PaletteCommand(
+				"cmd:toggle-quick-settings", "VIEW", "search-badge-cmd",
+				"Toggle Quick Settings",
+				quickShown ? "Hide Quick Settings panel" : "Show Quick Settings panel",
+				KeyCombination.keyCombination("Shortcut+J").getDisplayText(),
+				"quick settings drawer right panel hooks",
+				this::onToggleQuickSettings));
+		if (open) {
+			list.add(new PaletteCommand(
+					"cmd:collapse-all", "VIEW", "search-badge-cmd",
+					"Collapse All Folders",
+					"Collapse all expanded folders in the project tree",
+					"",
+					"tree collapse fold folders",
+					this::onCollapseAll));
+		}
+
+		// Request & Run commands
+		if (open) {
+			list.add(new PaletteCommand(
+					"cmd:run", "RUN", "search-badge-env",
+					"Run Active Request",
+					"Send the currently selected request or scenario",
+					KeyCombination.keyCombination("Shortcut+Enter").getDisplayText(),
+					"run send execute request scenario",
+					this::onRun));
+			if (running) {
+				list.add(new PaletteCommand(
+						"cmd:stop", "RUN", "search-badge-var",
+						"Stop Running Request",
+						"Cancel the in-flight request execution",
+						"",
+						"stop cancel abort request",
+						this::onStop));
+			}
+			list.add(new PaletteCommand(
+					"cmd:new-request", "CMD", "search-badge-cmd",
+					"New Request",
+					"Create a new HTTP request in the active project",
+					Command.NEW_REQUEST.shortcutText(),
+					"create add http request endpoint",
+					this::onNewRequest));
+			list.add(new PaletteCommand(
+					"cmd:new-folder", "CMD", "search-badge-cmd",
+					"New Folder",
+					"Create a folder in the active project",
+					"",
+					"create add folder group directory",
+					this::onNewFolder));
+			list.add(new PaletteCommand(
+					"cmd:import-curl", "CMD", "search-badge-cmd",
+					"Import from cURL...",
+					"Create a request by pasting a cURL command",
+					"",
+					"curl import paste convert request",
+					this::onImportCurl));
+			list.add(new PaletteCommand(
+					"cmd:save", "CMD", "search-badge-cmd",
+					"Save Project",
+					"Write active project changes to disk",
+					Command.SAVE.shortcutText(),
+					"save write persist project",
+					this::onSave));
+		}
+
+		// Quick Environment Switching
+		Project project = session.project();
+		if (project != null) {
+			String activeEnvId = session.environmentIdProperty().get();
+			String currentEnvId = activeEnvId == null ? "" : activeEnvId;
+			for (Environment env : project.environments()) {
+				boolean activeEnv = env.id().equals(currentEnvId);
+				String envName = env.name().isBlank() ? "Untitled environment" : env.name();
+				int varCount = env.variables().size();
+				String detail = (env.mock() ? "Mock environment · " : "")
+						+ varCount + (varCount == 1 ? " variable" : " variables");
+				list.add(new PaletteCommand(
+						"cmd:env:" + env.id(), "ENV", "search-badge-env",
+						"Switch Environment: " + envName,
+						detail,
+						activeEnv ? "Active" : "",
+						"environment switch env select " + envName + (env.mock() ? " mock" : ""),
+						() -> {
+							session.selectEnvironment(env.id());
+							syncEnvironments(session.project());
+							status.show("Switched environment to " + envName);
+						}));
+			}
+			if (!project.environments().isEmpty()) {
+				boolean noneActive = currentEnvId.isEmpty();
+				list.add(new PaletteCommand(
+						"cmd:env:none", "ENV", "search-badge-env",
+						"Switch Environment: No environment",
+						"Clear the active environment selection",
+						noneActive ? "Active" : "",
+						"environment switch env none clear disable",
+						() -> {
+							session.selectEnvironment("");
+							syncEnvironments(session.project());
+							status.show("Cleared active environment");
+						}));
+			}
+		}
+
+		// Navigation commands
+		list.add(new PaletteCommand(
+				"cmd:go-workspace", "GO", "search-badge-project",
+				"Go to Requests",
+				"Open the Requests & Scenarios workspace",
+				"",
+				"navigate page workspace requests scenarios",
+				() -> navigation.go(Pages.WORKSPACE)));
+		list.add(new PaletteCommand(
+				"cmd:go-history", "GO", "search-badge-project",
+				"Go to History",
+				"Inspect past request and scenario runs",
+				"",
+				"navigate page history runs logs",
+				() -> navigation.go(Pages.HISTORY)));
+		list.add(new PaletteCommand(
+				"cmd:go-environments", "GO", "search-badge-project",
+				"Go to Environments",
+				"Manage environments, variables, and secrets",
+				"",
+				"navigate page environments variables secrets",
+				() -> navigation.go(Pages.ENVIRONMENTS)));
+		list.add(new PaletteCommand(
+				"cmd:go-mocks", "GO", "search-badge-project",
+				"Go to Mocks",
+				"Configure local mock rules and responses",
+				"",
+				"navigate page mocks rules server stubs",
+				() -> navigation.go(Pages.MOCKS)));
+
+		// Project & Diagnostics
+		list.add(new PaletteCommand(
+				"cmd:new-project", "PRJ", "search-badge-project",
+				"New Project...",
+				"Create a new Apiro project file",
+				Command.NEW_PROJECT.shortcutText(),
+				"project create new file",
+				this::onNewProject));
+		list.add(new PaletteCommand(
+				"cmd:open-project", "PRJ", "search-badge-project",
+				"Open Project...",
+				"Open an existing .apiro project file",
+				Command.OPEN_PROJECT.shortcutText(),
+				"project open load file",
+				this::onOpenProject));
+		if (open) {
+			list.add(new PaletteCommand(
+					"cmd:doctor", "CMD", "search-badge-cmd",
+					"Project Doctor...",
+					"Diagnose base URLs, auth secrets, and configuration issues",
+					"",
+					"doctor health diagnostics check issues",
+					this::onDoctor));
+		}
+		list.add(new PaletteCommand(
+				"cmd:settings", "CMD", "search-badge-cmd",
+				"App Settings...",
+				"Configure themes, icon packs, HTTP defaults, and plugins",
+				"",
+				"settings preferences options config",
+				this::onSettings));
+
+		// Runtime & Theme toggles
+		boolean tlsOn = appSettings.isSslVerification();
+		list.add(new PaletteCommand(
+				"cmd:toggle-tls", "CMD", "search-badge-var",
+				"Toggle TLS Verification",
+				tlsOn ? "Currently ON — disable certificate verification" : "Currently OFF — enable certificate verification",
+				"",
+				"tls ssl https certificate verify insecure security",
+				this::onTlsClicked));
+		boolean cookiesOn = appSettings.isCookiesEnabled();
+		list.add(new PaletteCommand(
+				"cmd:toggle-cookies", "CMD", "search-badge-var",
+				"Toggle Session Cookies",
+				cookiesOn ? "Currently ON — disable automatic cookie jar" : "Currently OFF — enable automatic cookie jar",
+				"",
+				"cookies jar session http header",
+				this::onCookiesClicked));
+
+		ThemeDefinition activeTheme = appSettings.theme();
+		list.add(new PaletteCommand(
+				"cmd:toggle-theme", "THM", "search-badge-cmd",
+				"Toggle Light / Dark Theme",
+				"Current theme: " + activeTheme.name(),
+				"",
+				"theme dark light mode appearance color",
+				() -> {
+					appSettings.toggleTheme();
+					status.show("Theme switched to " + appSettings.theme().name());
+				}));
+		for (ThemeDefinition theme : ThemeManager.get().catalog().all()) {
+			boolean isCurrent = theme.id().equals(activeTheme.id());
+			list.add(new PaletteCommand(
+					"cmd:theme:" + theme.id(), "THM", "search-badge-cmd",
+					"Theme: " + theme.name(),
+					theme.base().dark() ? "Dark theme" : "Light theme",
+					isCurrent ? "Active" : "",
+					"theme color appearance " + theme.name() + " " + (theme.base().dark() ? "dark" : "light"),
+					() -> {
+						appSettings.setTheme(theme.id());
+						status.show("Theme switched to " + theme.name());
+					}));
+		}
+		return List.copyOf(list);
 	}
 
 	@FXML

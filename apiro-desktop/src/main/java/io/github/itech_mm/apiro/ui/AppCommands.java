@@ -19,7 +19,8 @@ public class AppCommands {
         TOGGLE_SIDEBAR(new KeyCodeCombination(KeyCode.BACK_SLASH, KeyCombination.SHORTCUT_DOWN)),
         TOGGLE_SPLIT(new KeyCodeCombination(KeyCode.L, KeyCombination.SHORTCUT_DOWN, KeyCombination.ALT_DOWN)),
         SAVE("Shortcut+S"),
-        SEARCH("Shortcut+K");
+        SEARCH("Shortcut+K"),
+        COMMAND_PALETTE("Shortcut+Shift+P");
 
         private final KeyCombination combination;
 

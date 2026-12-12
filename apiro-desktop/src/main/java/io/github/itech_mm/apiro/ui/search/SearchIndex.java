@@ -10,13 +10,16 @@ import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class SearchIndex {
 
     public enum Category {
         ALL("All"),
+        COMMAND("Commands"),
         REQUEST("Requests"),
         SCENARIO("Scenarios"),
         FOLDER("Folders"),
@@ -39,10 +42,18 @@ public final class SearchIndex {
         PROJECT,
         FOLDER,
         ENVIRONMENT,
-        SCENARIO
+        SCENARIO,
+        COMMAND
     }
 
     public record ProjectSource(Project project, String activeEnvironmentId) {
+    }
+
+    public record CommandSpec(String id, String badge, String badgeStyle, String title, String detail,
+                              String shortcut, String keywords) {
+    }
+
+    public record ParsedQuery(Category category, String query, String prefix, boolean prefixed) {
     }
 
     public record Range(int start, int end) {
@@ -61,55 +72,129 @@ public final class SearchIndex {
     private SearchIndex() {
     }
 
+    public static ParsedQuery parseQuery(String rawQuery, Category fallbackCategory) {
+        Category base = fallbackCategory == null ? Category.ALL : fallbackCategory;
+        String trimmed = rawQuery == null ? "" : rawQuery.trim();
+        if (trimmed.startsWith(">")) {
+            return new ParsedQuery(Category.COMMAND, trimmed.substring(1).trim(), ">", true);
+        }
+        if (trimmed.startsWith("@")) {
+            return new ParsedQuery(Category.ENVIRONMENT, trimmed.substring(1).trim(), "@", true);
+        }
+        if (trimmed.startsWith("$")) {
+            return new ParsedQuery(Category.VARIABLE, trimmed.substring(1).trim(), "$", true);
+        }
+        if (trimmed.startsWith("#")) {
+            return new ParsedQuery(Category.REQUEST, trimmed.substring(1).trim(), "#", true);
+        }
+        return new ParsedQuery(base, trimmed, "", false);
+    }
+
+    public static String entryKey(Entry entry) {
+        if (entry == null) {
+            return "";
+        }
+        return entry.category().name() + "|" + entry.projectId() + "|" + entry.itemId() + "|"
+                + entry.environmentId() + "|" + entry.title();
+    }
+
     public static List<Entry> index(List<ProjectSource> sources) {
-        if (sources == null || sources.isEmpty()) {
+        return index(sources, List.of());
+    }
+
+    public static List<Entry> index(List<ProjectSource> sources, List<CommandSpec> commands) {
+        boolean hasSources = sources != null && !sources.isEmpty();
+        boolean hasCommands = commands != null && !commands.isEmpty();
+        if (!hasSources && !hasCommands) {
             return List.of();
         }
         List<Entry> entries = new ArrayList<>();
         int[] order = {0};
-        for (ProjectSource source : sources) {
-            if (source == null || source.project() == null) {
-                continue;
-            }
-            Project project = source.project();
-            String projectName = displayName(project);
-            entries.add(new Entry(
-                    Category.PROJECT,
-                    project.id(),
-                    projectName,
-                    project.id(),
-                    "",
-                    ScopeKind.PROJECT,
-                    "PRJ",
-                    "search-badge-project",
-                    projectName,
-                    projectSummary(project),
-                    "Project",
-                    (projectName + " " + project.description()).toLowerCase(Locale.ROOT),
-                    order[0]++));
+        if (hasSources) {
+            for (ProjectSource source : sources) {
+                if (source == null || source.project() == null) {
+                    continue;
+                }
+                Project project = source.project();
+                String projectName = displayName(project);
+                entries.add(new Entry(
+                        Category.PROJECT,
+                        project.id(),
+                        projectName,
+                        project.id(),
+                        "",
+                        ScopeKind.PROJECT,
+                        "PRJ",
+                        "search-badge-project",
+                        projectName,
+                        projectSummary(project),
+                        "Project",
+                        (projectName + " " + project.description()).toLowerCase(Locale.ROOT),
+                        order[0]++));
 
-            indexVariables(entries, project.id(), projectName, project.id(), "", ScopeKind.PROJECT,
-                    projectName + " › Project", project.variables(), order);
-            indexItems(entries, project.id(), projectName, "", project.items(), order);
-            indexEnvironments(entries, project, projectName,
-                    source.activeEnvironmentId() == null ? "" : source.activeEnvironmentId(), order);
+                indexVariables(entries, project.id(), projectName, project.id(), "", ScopeKind.PROJECT,
+                        projectName + " › Project", project.variables(), order);
+                indexItems(entries, project.id(), projectName, "", project.items(), order);
+                indexEnvironments(entries, project, projectName,
+                        source.activeEnvironmentId() == null ? "" : source.activeEnvironmentId(), order);
+            }
+        }
+        if (hasCommands) {
+            indexCommands(entries, commands, order);
         }
         return List.copyOf(entries);
     }
 
+    private static void indexCommands(List<Entry> entries, List<CommandSpec> commands, int[] order) {
+        for (CommandSpec spec : commands) {
+            if (spec == null || spec.id() == null || spec.id().isBlank() || spec.title() == null || spec.title().isBlank()) {
+                continue;
+            }
+            String badge = spec.badge() == null || spec.badge().isBlank() ? "CMD" : spec.badge();
+            String badgeStyle = spec.badgeStyle() == null || spec.badgeStyle().isBlank()
+                    ? "search-badge-cmd" : spec.badgeStyle();
+            String detail = spec.detail() == null ? "" : spec.detail();
+            String shortcut = spec.shortcut() == null ? "" : spec.shortcut();
+            String keywords = spec.keywords() == null ? "" : spec.keywords();
+            entries.add(new Entry(
+                    Category.COMMAND,
+                    "",
+                    "",
+                    spec.id(),
+                    "",
+                    ScopeKind.COMMAND,
+                    badge,
+                    badgeStyle,
+                    spec.title(),
+                    detail,
+                    shortcut,
+                    ("command " + spec.title() + " " + detail + " " + keywords + " " + shortcut)
+                            .toLowerCase(Locale.ROOT),
+                    order[0]++));
+        }
+    }
+
     public static List<Match> search(List<Entry> entries, Category filter, String query, String activeProjectId,
                                      int limit) {
+        return search(entries, filter, query, activeProjectId, List.of(), limit);
+    }
+
+    public static List<Match> search(List<Entry> entries, Category filter, String query, String activeProjectId,
+                                     List<String> recentKeys, int limit) {
         if (entries == null || entries.isEmpty() || limit <= 0) {
             return List.of();
         }
-        Category category = filter == null ? Category.ALL : filter;
-        String trimmed = query == null ? "" : query.trim();
+        ParsedQuery parsed = parseQuery(query, filter);
+        Category category = parsed.category();
+        String trimmed = parsed.query();
         String activeId = activeProjectId == null ? "" : activeProjectId;
+        Map<String, Integer> recentRanks = indexRecentKeys(recentKeys);
         if (trimmed.isEmpty()) {
             return entries.stream()
                     .filter(entry -> category == Category.ALL || entry.category() == category)
                     .sorted(Comparator
-                            .<Entry>comparingInt(entry -> entry.projectId().equals(activeId) ? 0 : 1)
+                            .<Entry>comparingInt(entry -> recentRank(entry, recentRanks))
+                            .thenComparingInt(entry -> isActiveProject(entry, activeId) ? 0 : 1)
                             .thenComparingInt(entry -> categoryRank(entry.category()))
                             .thenComparingInt(Entry::order))
                     .limit(limit)
@@ -125,15 +210,45 @@ public final class SearchIndex {
             }
             Match match = matchEntry(entry, trimmed, tokens, activeId);
             if (match != null) {
+                int rank = recentRank(entry, recentRanks);
+                if (rank < Integer.MAX_VALUE) {
+                    int bonus = Math.max(20, 140 - rank * 15);
+                    match = new Match(match.entry(), match.score() + bonus, match.titleRanges());
+                }
                 matches.add(match);
             }
         }
         matches.sort(Comparator
                 .comparingInt(Match::score).reversed()
-                .thenComparingInt(match -> match.entry().projectId().equals(activeId) ? 0 : 1)
+                .thenComparingInt(match -> isActiveProject(match.entry(), activeId) ? 0 : 1)
                 .thenComparingInt(match -> categoryRank(match.entry().category()))
                 .thenComparingInt(match -> match.entry().order()));
         return matches.size() > limit ? List.copyOf(matches.subList(0, limit)) : List.copyOf(matches);
+    }
+
+    private static Map<String, Integer> indexRecentKeys(List<String> recentKeys) {
+        if (recentKeys == null || recentKeys.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Integer> ranks = new HashMap<>();
+        int idx = 0;
+        for (String key : recentKeys) {
+            if (key != null && !key.isBlank()) {
+                ranks.putIfAbsent(key, idx++);
+            }
+        }
+        return ranks;
+    }
+
+    private static int recentRank(Entry entry, Map<String, Integer> recentRanks) {
+        if (recentRanks.isEmpty()) {
+            return Integer.MAX_VALUE;
+        }
+        return recentRanks.getOrDefault(entryKey(entry), Integer.MAX_VALUE);
+    }
+
+    private static boolean isActiveProject(Entry entry, String activeId) {
+        return !activeId.isEmpty() && entry.projectId().equals(activeId);
     }
 
     private static void indexItems(List<Entry> entries, String projectId, String projectName, String folderPath,
@@ -339,7 +454,7 @@ public final class SearchIndex {
             bestTitleScore = sum;
         }
 
-        int score = bestTitleScore + (entry.projectId().equals(activeProjectId) ? 200 : 0);
+        int score = bestTitleScore + (isActiveProject(entry, activeProjectId) ? 200 : 0);
         return new Match(entry, score, mergeRanges(ranges));
     }
 
@@ -470,7 +585,9 @@ public final class SearchIndex {
             case FOLDER -> 2;
             case ENVIRONMENT -> 3;
             case VARIABLE -> 4;
-            case PROJECT, ALL -> 5;
+            case PROJECT -> 5;
+            case COMMAND -> 6;
+            case ALL -> 7;
         };
     }
 

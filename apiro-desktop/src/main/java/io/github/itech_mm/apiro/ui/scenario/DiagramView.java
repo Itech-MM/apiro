@@ -603,7 +603,8 @@ final class DiagramView extends StackPane {
 
     void setRightInset(double inset) {
         this.rightInset = Math.max(0, inset);
-        StackPane.setMargin(zoomTools, new Insets(10, 10 + inset, 10, 10));
+        StackPane.setMargin(zoomTools, new Insets(10, 10 + this.rightInset, 10, 10));
+        requestLayout();
     }
 
     boolean isFollowSelected() {

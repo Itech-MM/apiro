@@ -13,8 +13,10 @@ import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.ui.search.SearchIndex.Category;
+import io.github.itech_mm.apiro.ui.search.SearchIndex.CommandSpec;
 import io.github.itech_mm.apiro.ui.search.SearchIndex.Entry;
 import io.github.itech_mm.apiro.ui.search.SearchIndex.Match;
+import io.github.itech_mm.apiro.ui.search.SearchIndex.ParsedQuery;
 import io.github.itech_mm.apiro.ui.search.SearchIndex.ProjectSource;
 import io.github.itech_mm.apiro.ui.search.SearchIndex.ScopeKind;
 import java.util.List;
@@ -95,5 +97,79 @@ class SearchIndexTest {
         List<Match> multiTerm = SearchIndex.search(index, Category.REQUEST, "post auth", "p-shop", 20);
         assertFalse(multiTerm.isEmpty());
         assertEquals("Login", multiTerm.get(0).entry().title());
+    }
+
+    @Test
+    void indexesCommandsAndFiltersViaCommandPrefix() {
+        List<CommandSpec> commands = List.of(
+                new CommandSpec("cmd:toggle-split", "VIEW", "search-badge-cmd",
+                        "Toggle Split Layout", "Switch to Side-by-side layout", "Ctrl+Alt+L",
+                        "layout split horizontal vertical"),
+                new CommandSpec("cmd:env:prod", "ENV", "search-badge-env",
+                        "Switch Environment: Production", "2 variables", "Active",
+                        "environment switch prod"));
+
+        List<Entry> commandOnly = SearchIndex.index(List.of(), commands);
+        assertEquals(2, commandOnly.size());
+        assertEquals(Category.COMMAND, commandOnly.get(0).category());
+        assertEquals(ScopeKind.COMMAND, commandOnly.get(0).scopeKind());
+
+        List<Entry> combined = SearchIndex.index(sampleProjects(), commands);
+        List<Match> allCommands = SearchIndex.search(combined, Category.ALL, ">", "p-shop", 20);
+        assertEquals(2, allCommands.size());
+        assertTrue(allCommands.stream().allMatch(m -> m.entry().category() == Category.COMMAND));
+
+        List<Match> splitHits = SearchIndex.search(combined, Category.ALL, ">split", "p-shop", 20);
+        assertEquals(1, splitHits.size());
+        assertEquals("cmd:toggle-split", splitHits.get(0).entry().itemId());
+        assertEquals("Ctrl+Alt+L", splitHits.get(0).entry().location());
+        assertFalse(splitHits.get(0).titleRanges().isEmpty());
+    }
+
+    @Test
+    void parsesModePrefixesForCommandsEnvironmentsVariablesAndRequests() {
+        ParsedQuery cmd = SearchIndex.parseQuery("> toggle split", Category.ALL);
+        assertEquals(Category.COMMAND, cmd.category());
+        assertEquals("toggle split", cmd.query());
+        assertTrue(cmd.prefixed());
+
+        List<Entry> index = SearchIndex.index(sampleProjects());
+
+        List<Match> envHits = SearchIndex.search(index, Category.ALL, "@prod", "p-shop", 20);
+        assertEquals(1, envHits.size());
+        assertEquals(Category.ENVIRONMENT, envHits.get(0).entry().category());
+
+        List<Match> varHits = SearchIndex.search(index, Category.ALL, "$apiSecret", "p-shop", 20);
+        assertEquals(1, varHits.size());
+        assertEquals(Category.VARIABLE, varHits.get(0).entry().category());
+
+        List<Match> reqHits = SearchIndex.search(index, Category.ALL, "#login", "p-shop", 20);
+        assertEquals(1, reqHits.size());
+        assertEquals(Category.REQUEST, reqHits.get(0).entry().category());
+        assertEquals("r-login", reqHits.get(0).entry().itemId());
+    }
+
+    @Test
+    void ordersRecentEntriesFirstWhenQueryIsEmpty() {
+        List<CommandSpec> commands = List.of(
+                new CommandSpec("cmd:settings", "CMD", "search-badge-cmd",
+                        "App Settings...", "Configure app preferences", "", "settings preferences"));
+        List<Entry> index = SearchIndex.index(sampleProjects(), commands);
+
+        Entry settingsEntry = index.stream()
+                .filter(e -> e.itemId().equals("cmd:settings"))
+                .findFirst()
+                .orElseThrow();
+        Entry billingHealth = index.stream()
+                .filter(e -> e.itemId().equals("r-health"))
+                .findFirst()
+                .orElseThrow();
+
+        List<String> recents = List.of(SearchIndex.entryKey(settingsEntry), SearchIndex.entryKey(billingHealth));
+        List<Match> results = SearchIndex.search(index, Category.ALL, "", "p-shop", recents, 10);
+
+        assertTrue(results.size() >= 2);
+        assertEquals("cmd:settings", results.get(0).entry().itemId());
+        assertEquals("r-health", results.get(1).entry().itemId());
     }
 }

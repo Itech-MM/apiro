@@ -173,7 +173,10 @@ public final class ScenarioPane extends BorderPane {
     private final StepInspector inspector;
     private final StepFloat stepFloat;
     private boolean floatOpen;
+    private double floatWidth = StepFloat.WIDTH;
+    private boolean adjustingFloatSplit;
     private final DiagramView diagram;
+    private final SplitPane diagramSplit;
     private final CodeEditor log = new CodeEditor();
     private ScenarioItem current;
     private ScenarioItem shownScenario;
@@ -342,7 +345,19 @@ public final class ScenarioPane extends BorderPane {
             }
         });
         Tab diagramTab = tab("Diagram");
-        diagramTab.setContent(new StackPane(diagram, stepFloat));
+        diagram.setMinWidth(0);
+        diagramSplit = new SplitPane(diagram);
+        diagramSplit.setMinWidth(0);
+        diagramSplit.getStyleClass().add("main-split");
+        SplitPane.setResizableWithParent(stepFloat, false);
+        stepFloat.widthProperty().addListener((obs, oldW, newW) -> {
+            double width = newW.doubleValue();
+            if (!adjustingFloatSplit && floatOpen && diagramShown
+                    && diagramSplit.getItems().contains(stepFloat) && width >= StepFloat.MIN_WIDTH) {
+                floatWidth = width;
+            }
+        });
+        diagramTab.setContent(diagramSplit);
         Tab listTab = tab("List");
         listTab.setContent(list);
         iterationStatus.getStyleClass().add("dataset-bar-status");
@@ -453,8 +468,8 @@ public final class ScenarioPane extends BorderPane {
             stepFloat.attach();
             syncFloat(floatOpen);
         } else {
-            stepFloat.detach();
             syncFloat(false);
+            stepFloat.detach();
             if (!horizontal.getItems().contains(inspector)) {
                 horizontal.getItems().add(inspector);
             }
@@ -463,18 +478,48 @@ public final class ScenarioPane extends BorderPane {
 
     private void syncFloat(boolean open) {
         boolean shown = open && diagramShown;
-        stepFloat.setOpen(shown);
-        diagram.setRightInset(shown ? StepFloat.WIDTH : 0);
+        if (shown) {
+            horizontal.getItems().remove(inspector);
+            stepFloat.attach();
+            stepFloat.setOpen(true);
+            if (!diagramSplit.getItems().contains(stepFloat)) {
+                diagramSplit.getItems().add(stepFloat);
+                applyFloatSplit();
+            }
+        } else {
+            stepFloat.setOpen(false);
+            diagramSplit.getItems().remove(stepFloat);
+        }
+        diagram.setRightInset(0);
+    }
+
+    private void applyFloatSplit() {
+        double pos = StepFloat.dividerPosition(diagramSplit.getWidth(), floatWidth);
+        adjustingFloatSplit = true;
+        diagramSplit.setDividerPositions(pos);
+        Platform.runLater(() -> {
+            if (floatOpen && diagramShown && diagramSplit.getItems().contains(stepFloat)) {
+                diagramSplit.setDividerPositions(StepFloat.dividerPosition(diagramSplit.getWidth(), floatWidth));
+            }
+            adjustingFloatSplit = false;
+        });
     }
 
     private void openFloat() {
         if (!diagramShown) {
             return;
         }
+        if (selectedEdgeId == null && inspector.step() == null && list.getSelectionModel().getSelectedItem() != null) {
+            inspectSelected();
+        }
         floatOpen = true;
         syncFloat(true);
         if (selectedEdgeId == null) {
-            Platform.runLater(inspector::focusName);
+            Platform.runLater(() -> {
+                if (floatOpen && diagramShown && selectedEdgeId == null) {
+                    inspector.focusName();
+                }
+            });
         }
     }
 

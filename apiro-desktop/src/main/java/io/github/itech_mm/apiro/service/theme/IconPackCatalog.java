@@ -90,6 +90,9 @@ public final class IconPackCatalog {
         map.put("folder-badge-gear", List.of(".icon-folder-badge-gear"));
         map.put("folder-badge-pulse", List.of(".icon-folder-badge-pulse"));
         map.put("folder-badge-file", List.of(".icon-folder-badge-file"));
+        map.put("sidebar", List.of(".icon-sidebar"));
+        map.put("split-h", List.of(".icon-split-h"));
+        map.put("split-v", List.of(".icon-split-v"));
         return Map.copyOf(map);
     }
 

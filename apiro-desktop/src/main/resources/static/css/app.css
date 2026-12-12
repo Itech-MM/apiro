@@ -2451,9 +2451,6 @@
 
 .step-float {
     -fx-background-color: -fx-surface;
-    -fx-border-color: transparent transparent transparent -fx-border-base;
-    -fx-border-width: 0 0 0 1;
-    -fx-effect: dropshadow(gaussian, -dg-shadow, 10, 0, -2, 0);
 }
 
 .step-float-head {
@@ -2861,6 +2858,62 @@
 
 .method-text.search-badge-var {
     -fx-text-fill: -app-var-ref;
+}
+
+.method-text.search-badge-cmd {
+    -fx-text-fill: -fx-primary;
+}
+
+.search-mode-chip {
+    -fx-background-color: -app-tree-selected;
+    -fx-background-radius: 4;
+    -fx-padding: 2 7 2 7;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-primary;
+}
+
+.search-mode-chip.search-mode-env {
+    -fx-text-fill: -fx-success;
+}
+
+.search-mode-chip.search-mode-var {
+    -fx-text-fill: -app-var-ref;
+}
+
+.search-recent-tag {
+    -fx-background-color: -app-chrome;
+    -fx-background-radius: 3;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 3;
+    -fx-border-width: 1;
+    -fx-padding: 1 5 1 5;
+    -fx-font-size: 10px;
+    -fx-text-fill: -app-muted;
+}
+
+.search-shortcut-pill {
+    -fx-background-color: -app-chrome;
+    -fx-background-radius: 4;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+    -fx-padding: 2 6 2 6;
+    -fx-font-size: 11px;
+    -fx-font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
+    -fx-text-fill: -app-muted;
+}
+
+.search-active-pill {
+    -fx-background-color: -app-chrome;
+    -fx-background-radius: 4;
+    -fx-border-color: -fx-success;
+    -fx-border-radius: 4;
+    -fx-border-width: 1;
+    -fx-padding: 2 6 2 6;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-success;
 }
 
 .search-title-flow {
@@ -3303,7 +3356,6 @@
 
 /* UI/UX Step 2: Workspace Layout & Variable Ergonomics */
 .icon-sidebar {
-    -fx-shape: "M3 4C3 2.9 3.9 2 5 2H19C20.1 2 21 2.9 21 4V20C21 21.1 20.1 22 19 22H5C3.9 22 3 21.1 3 20V4ZM5 4V20H9V4H5ZM11 4V20H19V4H11Z";
     -fx-min-width: 14;
     -fx-pref-width: 14;
     -fx-max-width: 14;
@@ -3312,7 +3364,6 @@
     -fx-max-height: 13;
 }
 .icon-split-h {
-    -fx-shape: "M3 4C3 2.9 3.9 2 5 2H19C20.1 2 21 2.9 21 4V20C21 21.1 20.1 22 19 22H5C3.9 22 3 21.1 3 20V4ZM5 4V20H11V4H5ZM13 4V20H19V4H13Z";
     -fx-min-width: 14;
     -fx-pref-width: 14;
     -fx-max-width: 14;
@@ -3321,7 +3372,6 @@
     -fx-max-height: 13;
 }
 .icon-split-v {
-    -fx-shape: "M3 4C3 2.9 3.9 2 5 2H19C20.1 2 21 2.9 21 4V20C21 21.1 20.1 22 19 22H5C3.9 22 3 21.1 3 20V4ZM5 4V11H19V4H5ZM5 13V20H19V13H5Z";
     -fx-min-width: 14;
     -fx-pref-width: 14;
     -fx-max-width: 14;
