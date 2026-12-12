@@ -307,6 +307,15 @@
     -fx-max-height: 13.2;
 }
 
+.icon-tree {
+    -fx-min-width: 14;
+    -fx-pref-width: 14;
+    -fx-max-width: 14;
+    -fx-min-height: 12.6;
+    -fx-pref-height: 12.6;
+    -fx-max-height: 12.6;
+}
+
 .toggle-button.icon-toggle,
 .toggle-button.icon-toggle:focused {
     -fx-background-color: transparent;
@@ -341,6 +350,10 @@
 
 .toggle-button.icon-toggle:selected .icon {
     -fx-background-color: -fx-primary;
+}
+
+.toggle-button.icon-toggle:disabled {
+    -fx-opacity: 0.4;
 }
 
 .menu-icon {

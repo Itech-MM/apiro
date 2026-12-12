@@ -68,6 +68,7 @@ public final class IconPackCatalog {
         map.put("trash", List.of(".icon-trash"));
         map.put("save", List.of(".icon-save"));
         map.put("wrap", List.of(".icon-wrap"));
+        map.put("tree", List.of(".icon-tree"));
         map.put("history", List.of(".icon-history"));
         map.put("globe", List.of(".icon-globe"));
         map.put("mock", List.of(".icon-mock"));

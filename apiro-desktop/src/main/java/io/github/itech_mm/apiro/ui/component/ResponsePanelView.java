@@ -508,7 +508,7 @@ public class ResponsePanelView {
         boolean hasJsonTree = isBodyTab && data != null && parsedJsonRoot != null;
         boolean showTree = hasJsonTree && treeToggle.isSelected();
 
-        show(treeToggle, hasJsonTree);
+        treeToggle.setDisable(sending || !hasJsonTree);
         show(prettyToggle, isBodyTab && !showTree);
 
         // Keep CodeEditor visible and managed in contentStack so its skin, JSON formatting, and syntax spans
@@ -983,6 +983,7 @@ public class ResponsePanelView {
         copyButton.setDisable(!content && !historyContent);
         saveButton.setDisable(!content && !historyContent);
         clearButton.setDisable(!content);
+        treeToggle.setDisable(sending || selectedTab() != ResponseTab.BODY || data == null || parsedJsonRoot == null);
         pinButton.setDisable(sending || (data == null && pinnedBaseline == null));
         updateDiffButton();
         boolean canSaveMock = !sending && data != null && onSaveMock != null && (exchange == null || !exchange.mocked());
