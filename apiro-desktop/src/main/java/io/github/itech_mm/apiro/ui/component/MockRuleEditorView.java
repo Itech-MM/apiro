@@ -34,6 +34,9 @@ import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import io.github.itech_mm.apiro.ui.editor.VariableStyler;
+import io.github.itech_mm.apiro.ui.page.mocks.MockFilter;
+import io.github.itech_mm.apiro.ui.page.mocks.MockFilter.RuleFilter;
+import io.github.itech_mm.apiro.ui.page.mocks.MockFilter.RuleSummary;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.collections.FXCollections;
@@ -50,6 +53,7 @@ import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
@@ -80,6 +84,12 @@ public class MockRuleEditorView {
 
     @FXML
     private Button clearSearchButton;
+
+    @FXML
+    private HBox ruleFilterBar;
+
+    @FXML
+    private Label ruleSummaryLabel;
 
     @FXML
     private ListView<EndpointGroup> list;
@@ -241,6 +251,8 @@ public class MockRuleEditorView {
     private int responseIndex;
     private final Label listPlaceholder = new Label("No mock rules yet");
     private String filterText = "";
+    private final ToggleGroup ruleFilterGroup = new ToggleGroup();
+    private ToggleButton issuesFilterChip;
     private boolean loading;
     private boolean updatingList;
     private boolean updatingTabs;
@@ -317,6 +329,7 @@ public class MockRuleEditorView {
                 event.consume();
             }
         });
+        setupRuleFilterChips();
         updateListPlaceholder("");
 
         wireListeners();
@@ -460,13 +473,33 @@ public class MockRuleEditorView {
     }
 
     public void clearFilter() {
+        boolean resetChip = selectedRuleFilter() != RuleFilter.ALL;
+        if (resetChip && !ruleFilterGroup.getToggles().isEmpty()) {
+            ruleFilterGroup.selectToggle(ruleFilterGroup.getToggles().get(0));
+        }
         if (searchField != null && searchField.getText() != null && !searchField.getText().isEmpty()) {
             searchField.clear();
             return;
         }
-        if (!filterText.isEmpty()) {
-            setFilter("");
+        if (!filterText.isEmpty() || resetChip) {
+            filterText = "";
+            updateListPlaceholder("");
+            applyFilter(selectedId.get());
         }
+    }
+
+    public void addRuleFromHit(String rawMethod, String rawPath) {
+        clearFilter();
+        HttpMethod method = MockFilter.parseMethod(rawMethod);
+        String path = MockFilter.normalizeHitPath(rawPath);
+        String name = MockFilter.defaultRuleNameForHit(rawMethod, rawPath);
+        MockRule created = MockRule.of(name, MockMatch.of(method, path), MockResponse.of(200, "{}"));
+        Entry entry = Entry.from(created);
+        allEntries.add(entry);
+        applyFilter(entry.id);
+        nameField.requestFocus();
+        nameField.selectAll();
+        onChange.run();
     }
 
     @FXML
@@ -475,11 +508,72 @@ public class MockRuleEditorView {
         searchField.requestFocus();
     }
 
+    private void setupRuleFilterChips() {
+        if (ruleFilterBar == null) {
+            return;
+        }
+        ruleFilterBar.getChildren().clear();
+        for (RuleFilter filter : RuleFilter.values()) {
+            ToggleButton chip = new ToggleButton(filter.label());
+            chip.getStyleClass().add("filter-chip");
+            chip.setMinWidth(Region.USE_PREF_SIZE);
+            chip.setToggleGroup(ruleFilterGroup);
+            chip.setUserData(filter);
+            chip.setFocusTraversable(false);
+            chip.setOnAction(event -> {
+                chip.setSelected(true);
+                updateListPlaceholder(searchField == null ? "" : searchField.getText().trim());
+                applyFilter(selectedId.get());
+            });
+            if (filter == RuleFilter.ISSUES) {
+                issuesFilterChip = chip;
+            }
+            ruleFilterBar.getChildren().add(chip);
+        }
+        if (!ruleFilterGroup.getToggles().isEmpty()) {
+            ruleFilterGroup.selectToggle(ruleFilterGroup.getToggles().get(0));
+        }
+    }
+
+    private RuleFilter selectedRuleFilter() {
+        Toggle selected = ruleFilterGroup.getSelectedToggle();
+        return selected != null && selected.getUserData() instanceof RuleFilter filter ? filter : RuleFilter.ALL;
+    }
+
+    private void updateRuleSummary() {
+        List<MockRule> rules = allEntries.stream().map(Entry::toRule).toList();
+        RuleSummary summary = MockFilter.summarizeRules(rules, shadowedRules.keySet());
+        if (issuesFilterChip != null) {
+            issuesFilterChip.setText(summary.issueRules() > 0
+                    ? "Issues (" + summary.issueRules() + ")"
+                    : "Issues");
+            issuesFilterChip.getStyleClass().remove("filter-chip-warning");
+            if (summary.issueRules() > 0) {
+                issuesFilterChip.getStyleClass().add("filter-chip-warning");
+            }
+        }
+        if (ruleSummaryLabel != null) {
+            if (summary.totalRules() == 0) {
+                ruleSummaryLabel.setText("0 rules");
+            } else {
+                String base = summary.totalRules() + (summary.totalRules() == 1 ? " rule" : " rules")
+                        + " · " + summary.enabledRules() + " enabled";
+                String issues = summary.issueRules() > 0
+                        ? " · " + summary.issueRules() + (summary.issueRules() == 1 ? " issue" : " issues")
+                        : "";
+                ruleSummaryLabel.setText(base + issues);
+            }
+        }
+    }
+
     private void updateListPlaceholder(String rawQuery) {
-        if (rawQuery == null || rawQuery.isBlank()) {
+        RuleFilter chipFilter = selectedRuleFilter();
+        if ((rawQuery == null || rawQuery.isBlank()) && chipFilter == RuleFilter.ALL) {
             listPlaceholder.setText("No mock rules yet");
-        } else {
+        } else if (rawQuery != null && !rawQuery.isBlank()) {
             listPlaceholder.setText("No rules match \"" + rawQuery + "\"");
+        } else {
+            listPlaceholder.setText("No " + chipFilter.label().toLowerCase(Locale.ROOT) + " rules");
         }
     }
 
@@ -913,6 +1007,7 @@ public class MockRuleEditorView {
             updatingList = false;
         }
         selectGroup(targetGroup, targetCase);
+        updateRuleSummary();
     }
 
     private void onGroupSelected(EndpointGroup nextGroup) {
@@ -1054,6 +1149,13 @@ public class MockRuleEditorView {
     }
 
     private boolean matchesGroupFilter(EndpointGroup group) {
+        RuleFilter chipFilter = selectedRuleFilter();
+        boolean matchesChip = chipFilter == RuleFilter.ALL || group.cases().stream()
+                .anyMatch(entry -> MockFilter.matchesRuleFilter(entry.toRule(),
+                        shadowedRules.containsKey(entry.id), chipFilter));
+        if (!matchesChip) {
+            return false;
+        }
         if (filterText.isEmpty()) {
             return true;
         }
@@ -1395,6 +1497,7 @@ public class MockRuleEditorView {
         shadowedRules = MockRules.shadowedBy(allEntries.stream().map(Entry::toRule).toList());
         updateShadowWarning();
         refreshActiveCaseVisuals();
+        updateRuleSummary();
     }
 
     private void updateShadowWarning() {

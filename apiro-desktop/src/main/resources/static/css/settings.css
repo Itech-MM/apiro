@@ -690,3 +690,77 @@
     -fx-background-color: -fx-surface;
     -fx-border-color: -fx-primary;
 }
+
+/* ---- History & Mocks filter chips, inspector & log status pills ---- */
+
+.filter-chip-bar {
+    -fx-padding: 2 0 2 0;
+}
+
+.toggle-button.filter-chip,
+.toggle-button.filter-chip:focused {
+    -fx-background-color: -fx-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 5;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 5;
+    -fx-border-width: 1;
+    -fx-padding: 3 8 3 8;
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+    -fx-cursor: hand;
+}
+
+.toggle-button.filter-chip:hover {
+    -fx-background-color: -fx-control-hover;
+    -fx-text-fill: -fx-text-color;
+}
+
+.toggle-button.filter-chip:selected,
+.toggle-button.filter-chip:selected:focused,
+.toggle-button.filter-chip:selected:hover {
+    -fx-background-color: -app-accent-wash;
+    -fx-border-color: -fx-primary;
+    -fx-text-fill: -fx-text-color;
+    -fx-font-weight: bold;
+}
+
+.toggle-button.filter-chip-warning {
+    -fx-border-color: -fx-warning;
+    -fx-text-fill: -fx-warning;
+}
+
+.history-inspector-panel {
+    -fx-background-color: -app-layer;
+}
+
+.history-inspector-body {
+    -fx-padding: 8 12 10 12;
+}
+
+.history-inspector-url {
+    -fx-font-size: 11px;
+    -fx-font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
+    -fx-text-fill: -fx-text-color;
+}
+
+.mock-log-filter-bar {
+    -fx-padding: 6 10 6 10;
+    -fx-border-color: transparent transparent -fx-grid-line transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.mock-status-pill.mock-log-status-ok {
+    -fx-text-fill: -fx-success;
+    -fx-border-color: -fx-success;
+}
+
+.mock-status-pill.mock-log-status-miss {
+    -fx-text-fill: -fx-warning;
+    -fx-border-color: -fx-warning;
+}
+
+.mock-status-pill.mock-log-status-err {
+    -fx-text-fill: -fx-danger;
+    -fx-border-color: -fx-danger;
+}

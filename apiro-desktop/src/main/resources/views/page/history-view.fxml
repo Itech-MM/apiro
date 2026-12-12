@@ -5,19 +5,37 @@
 
 <StackPane xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
            fx:id="root" fx:controller="io.github.itech_mm.apiro.ui.page.history.HistoryController" styleClass="page">
-    <VBox fx:id="content" spacing="12" styleClass="settings-content">
+    <VBox fx:id="content" spacing="10" styleClass="settings-content">
         <HBox alignment="CENTER_LEFT" spacing="8">
-            <Label text="History" styleClass="settings-page-title" />
-            <ComboBox fx:id="projectCombo" prefWidth="220" />
+            <Label text="History" styleClass="settings-page-title" minWidth="-Infinity" />
+            <ComboBox fx:id="projectCombo" prefWidth="200" />
             <Region HBox.hgrow="ALWAYS" />
-            <TextField fx:id="filterField" promptText="Filter" prefWidth="220" />
+            <TextField fx:id="filterField" promptText="Filter URL, name, status, env..." prefWidth="220" />
+            <Button fx:id="compareButton" text="Compare (2)" styleClass="settings-browse-button"
+                    visible="false" managed="false" onAction="#onCompareSelected" />
             <Button fx:id="clearSelectionButton" text="Clear selection" styleClass="link-button"
                     visible="false" managed="false" onAction="#onClearSelection" />
             <Button fx:id="createScenarioButton" text="Create Scenario" styleClass="settings-browse-button"
                     disable="true" onAction="#onCreateScenario" />
-            <Button fx:id="clearButton" text="Clear history" styleClass="link-button" onAction="#onClear" />
+            <Button fx:id="inspectorButton" text="Inspector" styleClass="link-button"
+                    minWidth="-Infinity" onAction="#onToggleInspector" />
+            <Button fx:id="clearButton" text="Clear history" styleClass="link-button"
+                    minWidth="-Infinity" onAction="#onClear" />
         </HBox>
-        <ListView fx:id="list" styleClass="history-list" VBox.vgrow="ALWAYS" />
+        <HBox fx:id="filterBar" alignment="CENTER_LEFT" spacing="8" styleClass="filter-chip-bar">
+            <HBox fx:id="kindFilterBox" alignment="CENTER_LEFT" spacing="4" />
+            <Separator orientation="VERTICAL" />
+            <HBox fx:id="statusFilterBox" alignment="CENTER_LEFT" spacing="4" />
+            <Separator orientation="VERTICAL" />
+            <ComboBox fx:id="methodCombo" prefWidth="116" styleClass="field-combo" />
+            <Region HBox.hgrow="ALWAYS" />
+            <Label fx:id="summaryLabel" styleClass="mock-rule-meta" minWidth="-Infinity" />
+            <Button fx:id="resetFiltersButton" text="Reset" styleClass="link-button"
+                    visible="false" managed="false" minWidth="-Infinity" onAction="#onResetFilters" />
+        </HBox>
+        <StackPane fx:id="listHost" VBox.vgrow="ALWAYS">
+            <ListView fx:id="list" styleClass="history-list" />
+        </StackPane>
     </VBox>
     <VBox fx:id="emptyState" alignment="CENTER" spacing="8" maxWidth="480" visible="false" managed="false">
         <Label text="History" styleClass="welcome-title" />

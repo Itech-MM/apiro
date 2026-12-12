@@ -18,6 +18,8 @@
                 </graphic>
             </Button>
         </HBox>
+        <HBox fx:id="ruleFilterBar" spacing="4" alignment="CENTER_LEFT" />
+        <Label fx:id="ruleSummaryLabel" styleClass="mock-rule-meta" />
         <ListView fx:id="list" styleClass="settings-env-list, mock-endpoint-list" VBox.vgrow="ALWAYS" />
         <HBox spacing="4" alignment="CENTER_LEFT">
             <Button text="Add" styleClass="link-button" onAction="#onAdd" />

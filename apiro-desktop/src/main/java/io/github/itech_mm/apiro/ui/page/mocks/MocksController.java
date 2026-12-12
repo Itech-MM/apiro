@@ -35,6 +35,8 @@ import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.Subscriptions;
 import io.github.itech_mm.apiro.ui.component.BusyOverlay;
 import io.github.itech_mm.apiro.ui.component.MockRuleEditorView;
+import io.github.itech_mm.apiro.ui.page.mocks.MockFilter.LogFilter;
+import io.github.itech_mm.apiro.ui.page.mocks.MockFilter.LogSummary;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
@@ -43,13 +45,21 @@ import javafx.fxml.FXML;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.collections.FXCollections;
+import javafx.collections.ListChangeListener;
+import javafx.collections.ObservableList;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Toggle;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
@@ -154,6 +164,10 @@ public class MocksController implements Routable {
     private Label serverLogStatusLabel;
     private Button serverClearLogsButton;
     private ListView<MockServerLog> serverLogList;
+    private final ObservableList<MockServerLog> filteredServerLogs = FXCollections.observableArrayList();
+    private final ToggleGroup logFilterGroup = new ToggleGroup();
+    private ToggleButton unmatchedLogChip;
+    private TextField serverLogSearchField;
     private boolean logsVisible;
     private double logPanelWidth = MockServerService.DEFAULT_LOG_PANEL_WIDTH;
     private boolean placingLogDivider;
@@ -658,9 +672,11 @@ public class MocksController implements Routable {
         subscriptions.on(serverService.baseUrlProperty(), (obs, oldVal, newVal) -> refreshServerBar());
         subscriptions.on(serverService.hitCountProperty(), (obs, oldVal, newVal) -> refreshServerHits());
         subscriptions.on(serverService.projectNameProperty(), (obs, oldVal, newVal) -> refreshServerBar());
+        subscriptions.on(serverService.recentLogs(), (ListChangeListener<MockServerLog>) change -> refreshFilteredLogs());
         syncLogPanel();
         refreshServerBar();
         refreshServerHits();
+        refreshFilteredLogs();
     }
 
     private void buildLogPanel() {
@@ -705,10 +721,40 @@ public class MocksController implements Routable {
         statusRow.getStyleClass().add("mock-server-log-status");
         HBox.setHgrow(serverLogStatusLabel, Priority.ALWAYS);
 
+        HBox chipRow = new HBox(4);
+        chipRow.setAlignment(Pos.CENTER_LEFT);
+        for (LogFilter filter : LogFilter.values()) {
+            ToggleButton chip = new ToggleButton(filter.label());
+            chip.getStyleClass().add("filter-chip");
+            chip.setMinWidth(Region.USE_PREF_SIZE);
+            chip.setToggleGroup(logFilterGroup);
+            chip.setUserData(filter);
+            chip.setFocusTraversable(false);
+            chip.setOnAction(event -> {
+                chip.setSelected(true);
+                refreshFilteredLogs();
+            });
+            if (filter == LogFilter.UNMATCHED) {
+                unmatchedLogChip = chip;
+            }
+            chipRow.getChildren().add(chip);
+        }
+        if (!logFilterGroup.getToggles().isEmpty()) {
+            logFilterGroup.selectToggle(logFilterGroup.getToggles().get(0));
+        }
+
+        serverLogSearchField = new TextField();
+        serverLogSearchField.setPromptText("Filter path, method, rule...");
+        serverLogSearchField.getStyleClass().add("kv-field");
+        serverLogSearchField.textProperty().addListener((obs, oldVal, newVal) -> refreshFilteredLogs());
+
+        VBox filterWrap = new VBox(6, chipRow, serverLogSearchField);
+        filterWrap.getStyleClass().add("mock-log-filter-bar");
+
         serverLogList = new ListView<>();
         serverLogList.getStyleClass().addAll("mock-endpoint-list", "mock-server-log");
         VBox.setVgrow(serverLogList, Priority.ALWAYS);
-        serverLogList.setItems(serverService.recentLogs());
+        serverLogList.setItems(filteredServerLogs);
         Label placeholder = new Label("No HTTP requests received yet.");
         placeholder.getStyleClass().add("settings-page-hint");
         placeholder.setWrapText(true);
@@ -721,7 +767,7 @@ public class MocksController implements Routable {
             }
         });
 
-        serverLogPanel.getChildren().addAll(header, statusRow, serverLogList);
+        serverLogPanel.getChildren().addAll(header, statusRow, filterWrap, serverLogList);
     }
 
     private void syncLogPanel() {
@@ -830,6 +876,47 @@ public class MocksController implements Routable {
 
     private void onClearServerLogs() {
         serverService.clearLogs();
+        refreshFilteredLogs();
+    }
+
+    private LogFilter selectedLogFilter() {
+        Toggle selected = logFilterGroup.getSelectedToggle();
+        return selected != null && selected.getUserData() instanceof LogFilter filter ? filter : LogFilter.ALL;
+    }
+
+    private void refreshFilteredLogs() {
+        List<MockServerLog> allLogs = List.copyOf(serverService.recentLogs());
+        LogSummary summary = MockFilter.summarizeLogs(allLogs);
+        if (unmatchedLogChip != null) {
+            unmatchedLogChip.setText(summary.unmatchedLogs() > 0
+                    ? "Miss (" + summary.unmatchedLogs() + ")"
+                    : "Miss");
+            unmatchedLogChip.getStyleClass().remove("filter-chip-warning");
+            if (summary.unmatchedLogs() > 0) {
+                unmatchedLogChip.getStyleClass().add("filter-chip-warning");
+            }
+        }
+        String query = serverLogSearchField == null ? "" : serverLogSearchField.getText();
+        filteredServerLogs.setAll(MockFilter.filterLogs(allLogs, selectedLogFilter(), query));
+    }
+
+    private void createRuleFromHit(MockServerLog log) {
+        if (log == null || editor == null || target == null) {
+            return;
+        }
+        editor.addRuleFromHit(log.method(), log.path());
+        status.show("Created draft mock rule for " + MockFilter.defaultRuleNameForHit(log.method(), log.path())
+                + " — click Save to persist");
+    }
+
+    private void copyHitPath(MockServerLog log) {
+        if (log == null || log.path().isBlank()) {
+            return;
+        }
+        ClipboardContent clip = new ClipboardContent();
+        clip.putString(log.path());
+        Clipboard.getSystemClipboard().setContent(clip);
+        status.show("Copied " + log.path());
     }
 
     private void jumpToRuleByName(String ruleName) {
@@ -896,12 +983,18 @@ public class MocksController implements Routable {
         return content.getScene() != null && content.getScene().getWindow() instanceof Stage stage ? stage : null;
     }
 
-    private static final class MockLogCell extends ListCell<MockServerLog> {
+    private final class MockLogCell extends ListCell<MockServerLog> {
         private final Label methodLabel = new Label();
         private final Label pathLabel = new Label();
+        private final Label statusPill = new Label();
         private final Label timeLabel = new Label();
         private final Label detailLabel = new Label();
-        private final VBox box = new VBox(2);
+        private final Button createRuleButton = new Button("+ Rule");
+        private final VBox box = new VBox(3);
+        private final ContextMenu cellMenu = new ContextMenu();
+        private final MenuItem jumpItem = new MenuItem("Jump to matched rule");
+        private final MenuItem createItem = new MenuItem("Create mock rule from hit");
+        private final MenuItem copyPathItem = new MenuItem("Copy path");
 
         private MockLogCell() {
             methodLabel.getStyleClass().add("method-tag");
@@ -910,17 +1003,44 @@ public class MocksController implements Routable {
             pathLabel.setMinWidth(0);
             pathLabel.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(pathLabel, Priority.ALWAYS);
+            statusPill.getStyleClass().add("mock-status-pill");
+            statusPill.setMinWidth(Region.USE_PREF_SIZE);
             timeLabel.getStyleClass().add("mock-rule-meta");
             timeLabel.setMinWidth(Region.USE_PREF_SIZE);
-            HBox top = new HBox(6, methodLabel, pathLabel, timeLabel);
+            HBox top = new HBox(6, methodLabel, pathLabel, statusPill, timeLabel);
             top.setAlignment(Pos.CENTER_LEFT);
+
             detailLabel.getStyleClass().add("mock-rule-meta");
             detailLabel.setMinWidth(0);
             detailLabel.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(detailLabel, Priority.ALWAYS);
+
+            createRuleButton.getStyleClass().add("link-button");
+            createRuleButton.setMinWidth(Region.USE_PREF_SIZE);
+            createRuleButton.setFocusTraversable(false);
+            createRuleButton.setTooltip(new Tooltip("Create a new mock rule for this endpoint"));
+            createRuleButton.setOnAction(event -> {
+                event.consume();
+                createRuleFromHit(getItem());
+            });
+
+            HBox bottom = new HBox(6, detailLabel, createRuleButton);
+            bottom.setAlignment(Pos.CENTER_LEFT);
+
             box.getStyleClass().add("mock-server-log-row");
             box.setMinWidth(0);
             box.setPrefWidth(0);
-            box.getChildren().addAll(top, detailLabel);
+            box.getChildren().addAll(top, bottom);
+
+            jumpItem.setOnAction(event -> {
+                MockServerLog log = getItem();
+                if (log != null && log.matched() && !log.ruleName().isBlank()) {
+                    jumpToRuleByName(log.ruleName());
+                }
+            });
+            createItem.setOnAction(event -> createRuleFromHit(getItem()));
+            copyPathItem.setOnAction(event -> copyHitPath(getItem()));
+            cellMenu.getItems().addAll(jumpItem, createItem, copyPathItem);
         }
 
         @Override
@@ -928,6 +1048,7 @@ public class MocksController implements Routable {
             super.updateItem(item, empty);
             if (empty || item == null) {
                 setGraphic(null);
+                setContextMenu(null);
                 return;
             }
             String method = item.method().isBlank() ? "ANY" : item.method().toUpperCase(Locale.ROOT);
@@ -947,15 +1068,30 @@ public class MocksController implements Routable {
             methodLabel.setText(method);
             pathLabel.setText(item.path());
             timeLabel.setText(HIT_TIME.format(Instant.ofEpochMilli(item.timestampMillis())));
+
+            statusPill.getStyleClass().removeAll("mock-log-status-ok", "mock-log-status-miss", "mock-log-status-err");
             if (!item.failure().isBlank()) {
+                statusPill.setText("ERR");
+                statusPill.getStyleClass().add("mock-log-status-err");
                 detailLabel.setText("failed (" + item.failure() + ")");
             } else if (item.matched()) {
-                detailLabel.setText(item.status() + " · matched: " + item.ruleName() + " · " + item.millis() + " ms");
-            } else if (!item.ruleName().isBlank()) {
-                detailLabel.setText(item.status() + " · " + item.ruleName() + " · " + item.millis() + " ms");
+                statusPill.setText(String.valueOf(item.status()));
+                statusPill.getStyleClass().add(item.status() >= 400 ? "mock-log-status-err" : "mock-log-status-ok");
+                detailLabel.setText("matched: " + item.ruleName() + " · " + item.millis() + " ms");
             } else {
-                detailLabel.setText(item.status() + " · no rule matched · " + item.millis() + " ms");
+                statusPill.setText("MISS");
+                statusPill.getStyleClass().add("mock-log-status-miss");
+                String reason = item.ruleName().isBlank() ? "no rule matched" : item.ruleName();
+                detailLabel.setText(item.status() + " · " + reason + " · " + item.millis() + " ms");
             }
+
+            boolean showCreate = !item.matched() && item.failure().isBlank() && editor != null;
+            createRuleButton.setVisible(showCreate);
+            createRuleButton.setManaged(showCreate);
+
+            jumpItem.setVisible(item.matched() && !item.ruleName().isBlank());
+            createItem.setVisible(editor != null);
+            setContextMenu(cellMenu);
             setGraphic(box);
         }
     }
