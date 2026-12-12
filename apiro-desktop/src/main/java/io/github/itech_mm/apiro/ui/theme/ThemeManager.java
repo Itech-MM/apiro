@@ -24,9 +24,13 @@ import javafx.collections.ObservableList;
 import javafx.scene.Scene;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.Paint;
+import javafx.stage.PopupWindow;
+import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 import javafx.stage.Window;
 
 public final class ThemeManager {
+    public static final String SKIP_THEME_KEY = "apiro.theme.skip";
     private static final String TRACKED_KEY = "apiro.theme.tracked";
     private static final ThemeManager INSTANCE = new ThemeManager(
             ThemeCatalog.builtIn(), IconPackCatalog.builtIn(), PluginPaths.pluginsDirectory());
@@ -223,6 +227,9 @@ public final class ThemeManager {
     }
 
     private void track(Window window) {
+        if (shouldSkipTheme(window)) {
+            return;
+        }
         if (window.getProperties().putIfAbsent(TRACKED_KEY, Boolean.TRUE) == null) {
             window.sceneProperty().addListener((observable, previous, scene) -> install(scene));
         }
@@ -234,10 +241,12 @@ public final class ThemeManager {
     }
 
     private void install(Scene scene) {
-        if (scene == null) {
+        if (scene == null || shouldSkipTheme(scene.getWindow())) {
             return;
         }
-        scene.setFill(resolveBackgroundPaint(current));
+        if (shouldApplySceneFill(scene)) {
+            scene.setFill(resolveBackgroundPaint(current));
+        }
         ObservableList<String> sheets = scene.getStylesheets();
         if (!sheets.contains(stylesheet)) {
             sheets.add(stylesheet);
@@ -247,17 +256,37 @@ public final class ThemeManager {
     private void replace(String previous, String next) {
         Paint background = resolveBackgroundPaint(current);
         for (Window window : Window.getWindows()) {
+            if (shouldSkipTheme(window)) {
+                continue;
+            }
             Scene scene = window.getScene();
             if (scene == null) {
                 continue;
             }
-            scene.setFill(background);
+            if (shouldApplySceneFill(scene)) {
+                scene.setFill(background);
+            }
             ObservableList<String> sheets = scene.getStylesheets();
             sheets.remove(previous);
             if (!sheets.contains(next)) {
                 sheets.add(next);
             }
         }
+    }
+
+    private static boolean shouldSkipTheme(Window window) {
+        return window != null && Boolean.TRUE.equals(window.getProperties().get(SKIP_THEME_KEY));
+    }
+
+    private static boolean shouldApplySceneFill(Scene scene) {
+        Window window = scene.getWindow();
+        if (window instanceof PopupWindow || !(window instanceof Stage stage)) {
+            return false;
+        }
+        if (stage.getStyle() == StageStyle.TRANSPARENT) {
+            return false;
+        }
+        return !Color.TRANSPARENT.equals(scene.getFill());
     }
 
     private Paint resolveBackgroundPaint(ThemeDefinition theme) {
