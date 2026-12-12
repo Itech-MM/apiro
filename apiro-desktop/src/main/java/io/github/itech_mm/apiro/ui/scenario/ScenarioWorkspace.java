@@ -78,6 +78,11 @@ public class ScenarioWorkspace {
         }
 
         @Override
+        public AppSettings appSettings() {
+            return appSettings;
+        }
+
+        @Override
         public RunStore runStore() {
             RunStore store = delegate == null ? RunStore.NONE : delegate.runStore();
             return store == RunStore.NONE ? store : observed(store);

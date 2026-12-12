@@ -8,6 +8,8 @@ import io.github.itech_mm.apiro.service.scenario.ScenarioGraph;
 import io.github.itech_mm.apiro.service.scenario.StepResult;
 import io.github.itech_mm.apiro.service.scenario.StepSummary;
 import io.github.itech_mm.apiro.service.scenario.VariableUsage;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
+import io.github.itech_mm.apiro.service.settings.GridUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,6 +28,7 @@ import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.beans.property.DoubleProperty;
+import javafx.beans.InvalidationListener;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
@@ -148,10 +151,14 @@ final class DiagramView extends StackPane {
 
     private static final String GRID_KEY = "diagramGrid";
     private static final String FOLLOW_KEY = "diagramFollowStep";
-    private static final double GRID_SIZE = 20;
-    private static final Color GRID_DOT = Color.rgb(128, 128, 128, 0.42);
+    private static final Color GRID_DOT = Color.rgb(128, 128, 128, 0.40);
+    private static final Color GRID_DOT_MAJOR = Color.rgb(128, 128, 128, 0.65);
     private static final Color GRID_LINE = Color.rgb(128, 128, 128, 0.16);
     private static final Color GRID_LINE_MAJOR = Color.rgb(128, 128, 128, 0.28);
+    private GridUnit gridUnit = GridUnit.PX;
+    private double gridSize = GridUnit.PX.defaultSpacing();
+    private int gridDpi = GridUnit.DEFAULT_DPI;
+    private int gridMajorEvery = GridUnit.DEFAULT_MAJOR_EVERY;
     private VariableUsage.Result usage = VariableUsage.Result.EMPTY;
     private String selectedId;
     private String selectedEdgeId;
@@ -198,7 +205,7 @@ final class DiagramView extends StackPane {
         grid.heightProperty().addListener((obs, oldValue, newValue) -> drawGrid());
         viewport.getChildren().addAll(grid, world);
         gridButton.setText(gridMode.label);
-        gridButton.setTooltip(new Tooltip("Background grid: click to switch between dots, lines and off"));
+        updateGridTooltip();
         gridButton.setOnAction(event -> {
             gridMode = GridMode.values()[(gridMode.ordinal() + 1) % GridMode.values().length];
             gridButton.setText(gridMode.label);
@@ -892,6 +899,38 @@ final class DiagramView extends StackPane {
         }
     }
 
+    void bindGridSettings(AppSettings settings) {
+        if (settings == null) {
+            return;
+        }
+        Runnable sync = () -> applyGridMeasurement(
+                settings.diagramGridUnit(),
+                settings.diagramGridSize(),
+                settings.diagramGridDpi(),
+                settings.diagramGridMajorEvery());
+        InvalidationListener listener = obs -> sync.run();
+        settings.diagramGridUnitProperty().addListener(listener);
+        settings.diagramGridSizeProperty().addListener(listener);
+        settings.diagramGridDpiProperty().addListener(listener);
+        settings.diagramGridMajorEveryProperty().addListener(listener);
+        sync.run();
+    }
+
+    void applyGridMeasurement(GridUnit unit, double spacing, int dpi, int majorEvery) {
+        this.gridUnit = unit == null ? GridUnit.PX : unit;
+        this.gridDpi = Math.max(GridUnit.MIN_DPI, Math.min(GridUnit.MAX_DPI, dpi));
+        this.gridSize = Double.isFinite(spacing) && spacing > 0 ? spacing : this.gridUnit.defaultSpacing();
+        this.gridMajorEvery = Math.max(GridUnit.MIN_MAJOR_EVERY, Math.min(GridUnit.MAX_MAJOR_EVERY, majorEvery));
+        updateGridTooltip();
+        drawGrid();
+    }
+
+    private void updateGridTooltip() {
+        gridButton.setTooltip(new Tooltip(
+                "Background grid (" + gridUnit.describe(gridSize, gridDpi, gridMajorEvery)
+                        + "): click to switch between dots, lines and off"));
+    }
+
     private void drawGrid() {
         GraphicsContext g = grid.getGraphicsContext2D();
         double width = grid.getWidth();
@@ -900,36 +939,95 @@ final class DiagramView extends StackPane {
         if (gridMode == GridMode.OFF || width <= 0 || height <= 0) {
             return;
         }
-        int factor = 1;
-        while (GRID_SIZE * zoom * factor < 12) {
-            factor *= 5;
+        // Grid spacing scales strictly with zoom (no automatic step jumps) so cells stay a true measurement unit.
+        double spacing = gridUnit.scaledPixels(gridSize, gridDpi, zoom);
+        if (!Double.isFinite(spacing) || spacing < 1.0) {
+            return;
         }
-        double spacing = GRID_SIZE * zoom * factor;
+        int major = gridMajorEvery;
+        boolean hasMajor = major > 1;
         int firstCol = (int) Math.floor(-panX / spacing);
         int firstRow = (int) Math.floor(-panY / spacing);
         int cols = (int) Math.ceil(width / spacing) + 2;
         int rows = (int) Math.ceil(height / spacing) + 2;
+
         if (gridMode == GridMode.DOTS) {
+            double minorDot = Math.max(1.25, Math.min(2.6, 2.0 * zoom));
+            double majorDot = Math.max(2.0, Math.min(4.0, 3.0 * zoom));
+            if (spacing < 3.0 && hasMajor) {
+                double majorSpacing = spacing * major;
+                int mFirstCol = (int) Math.floor(-panX / majorSpacing);
+                int mFirstRow = (int) Math.floor(-panY / majorSpacing);
+                int mCols = (int) Math.ceil(width / majorSpacing) + 2;
+                int mRows = (int) Math.ceil(height / majorSpacing) + 2;
+                double half = majorDot / 2.0;
+                g.setFill(GRID_DOT_MAJOR);
+                for (int c = 0; c < mCols; c++) {
+                    double x = panX + (mFirstCol + c) * majorSpacing;
+                    for (int r = 0; r < mRows; r++) {
+                        double y = panY + (mFirstRow + r) * majorSpacing;
+                        g.fillRect(x - half, y - half, majorDot, majorDot);
+                    }
+                }
+                return;
+            }
+            double minorHalf = minorDot / 2.0;
+            double majorHalf = majorDot / 2.0;
             g.setFill(GRID_DOT);
             for (int c = 0; c < cols; c++) {
-                double x = panX + (firstCol + c) * spacing;
+                int colIdx = firstCol + c;
+                double x = panX + colIdx * spacing;
+                boolean majorCol = hasMajor && Math.floorMod(colIdx, major) == 0;
                 for (int r = 0; r < rows; r++) {
-                    double y = panY + (firstRow + r) * spacing;
-                    g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+                    int rowIdx = firstRow + r;
+                    if (majorCol && Math.floorMod(rowIdx, major) == 0) {
+                        continue;
+                    }
+                    double y = panY + rowIdx * spacing;
+                    g.fillRect(x - minorHalf, y - minorHalf, minorDot, minorDot);
+                }
+            }
+            if (hasMajor) {
+                double majorSpacing = spacing * major;
+                int mFirstCol = (int) Math.floor(-panX / majorSpacing);
+                int mFirstRow = (int) Math.floor(-panY / majorSpacing);
+                int mCols = (int) Math.ceil(width / majorSpacing) + 2;
+                int mRows = (int) Math.ceil(height / majorSpacing) + 2;
+                g.setFill(GRID_DOT_MAJOR);
+                for (int c = 0; c < mCols; c++) {
+                    double x = panX + (mFirstCol + c) * majorSpacing;
+                    for (int r = 0; r < mRows; r++) {
+                        double y = panY + (mFirstRow + r) * majorSpacing;
+                        g.fillRect(x - majorHalf, y - majorHalf, majorDot, majorDot);
+                    }
                 }
             }
             return;
         }
+
         g.setLineWidth(1);
+        double minorFade = spacing < 4.0 ? Math.max(0.0, (spacing - 2.0) / 2.0) : 1.0;
+        Color minorColor = minorFade >= 0.999
+                ? GRID_LINE
+                : Color.color(GRID_LINE.getRed(), GRID_LINE.getGreen(), GRID_LINE.getBlue(),
+                        GRID_LINE.getOpacity() * minorFade);
         for (int c = 0; c < cols; c++) {
             int index = firstCol + c;
-            g.setStroke(index % 5 == 0 ? GRID_LINE_MAJOR : GRID_LINE);
+            boolean isMajor = hasMajor && Math.floorMod(index, major) == 0;
+            if (!isMajor && minorFade <= 0.01) {
+                continue;
+            }
+            g.setStroke(isMajor ? GRID_LINE_MAJOR : minorColor);
             double x = Math.round(panX + index * spacing) + 0.5;
             g.strokeLine(x, 0, x, height);
         }
         for (int r = 0; r < rows; r++) {
             int index = firstRow + r;
-            g.setStroke(index % 5 == 0 ? GRID_LINE_MAJOR : GRID_LINE);
+            boolean isMajor = hasMajor && Math.floorMod(index, major) == 0;
+            if (!isMajor && minorFade <= 0.01) {
+                continue;
+            }
+            g.setStroke(isMajor ? GRID_LINE_MAJOR : minorColor);
             double y = Math.round(panY + index * spacing) + 0.5;
             g.strokeLine(0, y, width, y);
         }

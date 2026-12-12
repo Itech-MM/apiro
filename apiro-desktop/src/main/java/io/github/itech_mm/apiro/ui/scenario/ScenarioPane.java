@@ -46,6 +46,7 @@ import io.github.itech_mm.apiro.service.scenario.StepResult;
 import io.github.itech_mm.apiro.service.scenario.StepSender;
 import io.github.itech_mm.apiro.service.scenario.StepSummary;
 import io.github.itech_mm.apiro.service.scenario.VariableUsage;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.service.variables.VariableScope;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.editor.ScenarioLogLanguage;
@@ -95,6 +96,10 @@ public final class ScenarioPane extends BorderPane {
         RunStore runStore();
 
         default AuthEditorView authEditor() {
+            return null;
+        }
+
+        default AppSettings appSettings() {
             return null;
         }
     }
@@ -279,6 +284,7 @@ public final class ScenarioPane extends BorderPane {
                 ScenarioPane.this.selectEdge(edgeId);
             }
         });
+        diagram.bindGridSettings(host.appSettings());
 
         title.getStyleClass().add("scenario-title");
         summary.getStyleClass().add("muted");

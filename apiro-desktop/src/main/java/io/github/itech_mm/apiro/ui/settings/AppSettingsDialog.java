@@ -8,6 +8,7 @@ import io.github.itech_mm.apiro.service.plugin.PluginInstaller.InstallResult;
 import io.github.itech_mm.apiro.service.plugin.PluginRecord;
 import io.github.itech_mm.apiro.service.plugin.PluginScanResult;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
+import io.github.itech_mm.apiro.service.settings.GridUnit;
 import io.github.itech_mm.apiro.service.theme.ThemeBase;
 import io.github.itech_mm.apiro.service.theme.ThemeCatalog;
 import io.github.itech_mm.apiro.service.theme.IconPackCatalog;
@@ -68,8 +69,10 @@ public final class AppSettingsDialog {
         GeneralPage general = new GeneralPage(owner, initial);
         RequestsPage requests = new RequestsPage(initial);
         HistoryPage history = new HistoryPage(initial);
+        DiagramPage diagram = new DiagramPage(initial);
         PluginsPage plugins = new PluginsPage(owner, router, status);
-        List<SettingsPage> pages = List.of(general.page(), requests.page(), history.page(), plugins.page());
+        List<SettingsPage> pages = List.of(general.page(), requests.page(), history.page(), diagram.page(),
+                plugins.page());
         SettingsShell shell = new SettingsShell("Settings", "Application preferences", "PREFERENCES", pages);
         ChangeListener<PluginScanResult> pluginListener = (obs, previous, next) -> {
             general.refreshThemes();
@@ -82,7 +85,7 @@ public final class AppSettingsDialog {
                     List.of(AppSettingsDialog.class.getResource(APP_STYLESHEET).toExternalForm(),
                             AppSettingsDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm(),
                             AppSettingsDialog.class.getResource(STYLESHEET).toExternalForm()),
-                    shell, "Save", () -> save(settings, router, status, pages, shell, general, requests, history),
+                    shell, "Save", () -> save(settings, router, status, pages, shell, general, requests, history, diagram),
                     "Close").show();
         } finally {
             ThemeManager.get().pluginsProperty().removeListener(pluginListener);
@@ -90,7 +93,8 @@ public final class AppSettingsDialog {
     }
 
     private static void save(AppSettings settings, Router router, AppStatus status, List<SettingsPage> pages,
-                             SettingsShell shell, GeneralPage general, RequestsPage requests, HistoryPage history) {
+                             SettingsShell shell, GeneralPage general, RequestsPage requests, HistoryPage history,
+                             DiagramPage diagram) {
         for (SettingsPage page : pages) {
             if (!page.problem().get().isEmpty()) {
                 shell.select(page);
@@ -106,7 +110,11 @@ public final class AppSettingsDialog {
                 general.defaultLocation(),
                 requests.sslVerification(),
                 requests.cookiesEnabled(),
-                general.iconPackId());
+                general.iconPackId(),
+                diagram.gridUnit(),
+                diagram.gridSize(),
+                diagram.gridDpi(),
+                diagram.gridMajorEvery());
         boolean themeChanged = !next.themeId().equals(settings.theme().id());
         settings.save(next);
         closeCurrent();
@@ -416,6 +424,168 @@ public final class AppSettingsDialog {
 
         private int historyLimit() {
             return Integer.parseInt(historyLimit.getText().trim());
+        }
+    }
+
+    private static final class DiagramPage {
+        private final ComboBox<GridUnit> unit = new ComboBox<>();
+        private final TextField spacing = new TextField();
+        private final Label unitSuffix = new Label();
+        private final TextField dpi = new TextField();
+        private final Label dpiHint = new Label();
+        private final TextField majorEvery = new TextField();
+        private final Label preview = new Label();
+        private final Label error = errorLabel();
+        private final VBox root;
+
+        private DiagramPage(Values initial) {
+            unit.getItems().setAll(GridUnit.values());
+            unit.setMaxWidth(FIELD_WIDTH);
+            unit.setPrefWidth(FIELD_WIDTH);
+            GridUnit initialUnit = initial.diagramGridUnit() == null
+                    ? AppSettingsValidator.DEFAULT_DIAGRAM_GRID_UNIT
+                    : initial.diagramGridUnit();
+            unit.getSelectionModel().select(initialUnit);
+
+            spacing.setText(GridUnit.formatNumber(initial.diagramGridSize()));
+            spacing.setPrefWidth(120);
+            spacing.setMaxWidth(120);
+            unitSuffix.getStyleClass().add("muted");
+            HBox spacingRow = new HBox(8, spacing, unitSuffix);
+            spacingRow.setAlignment(Pos.CENTER_LEFT);
+
+            dpi.setText(String.valueOf(initial.diagramGridDpi()));
+            dpi.setPromptText(String.valueOf(GridUnit.DEFAULT_DPI));
+            dpi.setPrefWidth(120);
+            dpi.setMaxWidth(120);
+            dpiHint.getStyleClass().add("muted");
+            dpiHint.setWrapText(true);
+            HBox dpiRow = new HBox(8, dpi, dpiHint);
+            dpiRow.setAlignment(Pos.CENTER_LEFT);
+
+            majorEvery.setText(String.valueOf(initial.diagramGridMajorEvery()));
+            majorEvery.setPromptText(String.valueOf(GridUnit.DEFAULT_MAJOR_EVERY));
+            majorEvery.setPrefWidth(120);
+            majorEvery.setMaxWidth(120);
+            Label cellsHint = new Label("cells (1 = uniform grid)");
+            cellsHint.getStyleClass().add("muted");
+            HBox majorRow = new HBox(8, majorEvery, cellsHint);
+            majorRow.setAlignment(Pos.CENTER_LEFT);
+
+            Button resetButton = new Button("Reset defaults");
+            resetButton.setOnAction(event -> {
+                unit.getSelectionModel().select(AppSettingsValidator.DEFAULT_DIAGRAM_GRID_UNIT);
+                spacing.setText(GridUnit.formatNumber(AppSettingsValidator.DEFAULT_DIAGRAM_GRID_SIZE));
+                dpi.setText(String.valueOf(AppSettingsValidator.DEFAULT_DIAGRAM_GRID_DPI));
+                majorEvery.setText(String.valueOf(AppSettingsValidator.DEFAULT_DIAGRAM_GRID_MAJOR_EVERY));
+            });
+
+            GridPane form = formGrid();
+            addRow(form, 0, "Measurement unit", unit, true);
+            addRow(form, 1, "Grid spacing", spacingRow, false);
+            addRow(form, 2, "Reference DPI", dpiRow, false);
+            addRow(form, 3, "Major grid interval", majorRow, false);
+
+            preview.getStyleClass().add("muted");
+            preview.setWrapText(true);
+
+            HBox footer = new HBox(10, preview, resetButton);
+            footer.setAlignment(Pos.CENTER_LEFT);
+            HBox.setHgrow(preview, Priority.ALWAYS);
+
+            root = new VBox(14,
+                    hint("Configure the measurement unit and cell spacing for the Scenario Diagram grid. "
+                            + "Grid lines and dots scale strictly with zoom without automatic spacing jumps."),
+                    form,
+                    footer,
+                    error);
+
+            unit.valueProperty().addListener((obs, previous, next) -> {
+                if (next == null) {
+                    return;
+                }
+                if (previous != null && matchesNumber(spacing.getText(), previous.defaultSpacing())) {
+                    spacing.setText(GridUnit.formatNumber(next.defaultSpacing()));
+                }
+                if (previous != null && matchesInt(majorEvery.getText(), previous.defaultMajorEvery())) {
+                    majorEvery.setText(String.valueOf(next.defaultMajorEvery()));
+                }
+                syncUi();
+            });
+            InvalidationListener refresh = observable -> syncUi();
+            spacing.textProperty().addListener(refresh);
+            dpi.textProperty().addListener(refresh);
+            majorEvery.textProperty().addListener(refresh);
+            syncUi();
+        }
+
+        private void syncUi() {
+            GridUnit selected = gridUnit();
+            unitSuffix.setText(selected.key());
+            dpi.setDisable(!selected.physical());
+            dpiHint.setText(selected.physical()
+                    ? "96 = CSS standard · 72 = print · 144 / 192 = HiDPI"
+                    : "Used for physical units (cm, mm, in, pt)");
+            String issue = problem();
+            updateError(error, () -> issue);
+            if (issue.isEmpty()) {
+                preview.setText("Grid: " + selected.describe(gridSize(), gridDpi(), gridMajorEvery()));
+            } else {
+                preview.setText("Grid: enter a valid measurement");
+            }
+        }
+
+        private SettingsPage page() {
+            return new SettingsPage("Diagram", root, () -> {
+            }, this::problem);
+        }
+
+        private String problem() {
+            String gridIssue = AppSettingsValidator.validateGridSpacing(gridUnit(), spacing.getText(), dpi.getText());
+            if (!gridIssue.isEmpty()) {
+                return gridIssue;
+            }
+            return AppSettingsValidator.validateRange("Major grid interval", majorEvery.getText(),
+                    GridUnit.MIN_MAJOR_EVERY, GridUnit.MAX_MAJOR_EVERY);
+        }
+
+        private GridUnit gridUnit() {
+            GridUnit selected = unit.getValue();
+            return selected == null ? AppSettingsValidator.DEFAULT_DIAGRAM_GRID_UNIT : selected;
+        }
+
+        private double gridSize() {
+            return Double.parseDouble(spacing.getText().trim());
+        }
+
+        private int gridDpi() {
+            return Integer.parseInt(dpi.getText().trim());
+        }
+
+        private int gridMajorEvery() {
+            return Integer.parseInt(majorEvery.getText().trim());
+        }
+
+        private static boolean matchesNumber(String text, double target) {
+            if (text == null || text.isBlank()) {
+                return false;
+            }
+            try {
+                return Math.abs(Double.parseDouble(text.trim()) - target) < 1e-6;
+            } catch (NumberFormatException error) {
+                return false;
+            }
+        }
+
+        private static boolean matchesInt(String text, int target) {
+            if (text == null || text.isBlank()) {
+                return false;
+            }
+            try {
+                return Integer.parseInt(text.trim()) == target;
+            } catch (NumberFormatException error) {
+                return false;
+            }
         }
     }
 
