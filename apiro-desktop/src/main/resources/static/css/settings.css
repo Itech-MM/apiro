@@ -787,3 +787,32 @@
     -fx-text-fill: -fx-danger;
     -fx-border-color: -fx-danger;
 }
+
+/* --- Project Export / Import Dialogs --- */
+.transfer-summary-chip {
+    -fx-background-color: -app-accent-wash;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 7 10 7 10;
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-text-color;
+}
+
+.transfer-progress-bar > .track {
+    -fx-background-color: -fx-grid-line;
+    -fx-background-radius: 5;
+}
+
+.transfer-progress-bar > .bar {
+    -fx-background-color: -fx-primary;
+    -fx-background-radius: 5;
+    -fx-background-insets: 0;
+}
+
+.export-env-list {
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-background-color: -fx-surface;
+}

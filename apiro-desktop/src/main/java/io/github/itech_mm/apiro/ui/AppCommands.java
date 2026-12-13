@@ -13,6 +13,8 @@ public class AppCommands {
     public enum Command {
         NEW_PROJECT("Shortcut+Shift+N"),
         OPEN_PROJECT("Shortcut+O"),
+        IMPORT_PROJECT,
+        EXPORT_PROJECT,
         NEW_REQUEST("Shortcut+N"),
         NEW_FOLDER,
         COLLAPSE_ALL,

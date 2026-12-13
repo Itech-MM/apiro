@@ -17,6 +17,8 @@
                         <Menu text="File">
                             <MenuItem fx:id="newProjectItem" text="New Project..." onAction="#onNewProject" />
                             <MenuItem fx:id="openProjectItem" text="Open Project..." onAction="#onOpenProject" />
+                            <MenuItem fx:id="importProjectItem" text="Import Project..." onAction="#onImportProject" />
+                            <MenuItem fx:id="exportProjectItem" text="Export Project..." onAction="#onExportProject" />
                             <SeparatorMenuItem />
                             <MenuItem fx:id="newRequestItem" text="New Request" onAction="#onNewRequest" />
                             <MenuItem fx:id="newFolderItem" text="New Folder" onAction="#onNewFolder" />

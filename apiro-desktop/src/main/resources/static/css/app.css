@@ -3524,3 +3524,26 @@
     -fx-font-size: 11px;
     -fx-padding: 1 6 1 6;
 }
+
+/* --- Drag-and-Drop Project Import Overlay --- */
+.import-drop-overlay {
+    -fx-background-color: rgba(15, 23, 42, 0.42);
+    -fx-padding: 28;
+}
+
+.import-drop-card {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-primary;
+    -fx-border-width: 2;
+    -fx-border-style: segments(8, 6);
+    -fx-border-radius: 12;
+    -fx-background-radius: 12;
+    -fx-padding: 24 36 24 36;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.28), 20, 0.1, 0, 6);
+}
+
+.import-drop-title {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}

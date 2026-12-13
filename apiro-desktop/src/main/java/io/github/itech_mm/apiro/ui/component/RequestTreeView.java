@@ -1135,6 +1135,10 @@ public class RequestTreeView {
         openProj.setGraphic(menuIconItem("icon-folder"));
         openProj.setOnAction(event -> commands.run(Command.OPEN_PROJECT));
 
+        MenuItem importProj = new MenuItem("Import project...");
+        importProj.setGraphic(menuIconItem("icon-folder-plus"));
+        importProj.setOnAction(event -> commands.run(Command.IMPORT_PROJECT));
+
         menu.getItems().addAll(
                 newReq, newFold, newScn, curlImport,
                 new SeparatorMenuItem(),
@@ -1142,7 +1146,7 @@ public class RequestTreeView {
                 new SeparatorMenuItem(),
                 expandAll, collapseAll, locateActive,
                 new SeparatorMenuItem(),
-                newProj, openProj);
+                newProj, openProj, importProj);
         moreMenu = menu;
         return menu;
     }
@@ -1333,6 +1337,7 @@ public class RequestTreeView {
         private final MenuItem mockRequest = new MenuItem("Mock this request");
         private final SeparatorMenuItem settingsSeparator = new SeparatorMenuItem();
         private final MenuItem importEndpoints = new MenuItem("Import endpoints...");
+        private final MenuItem exportProject = new MenuItem("Export project...");
         private final MenuItem projectSettings = new MenuItem("Project settings");
         private final MenuItem projectDoctor = new MenuItem("Project doctor...");
         private final MenuItem folderSettings = new MenuItem("Folder settings");
@@ -1395,6 +1400,10 @@ public class RequestTreeView {
             projectDoctor.setOnAction(event -> openDoctor(getTreeItem()));
             folderSettings.setOnAction(event -> openFolderSettings(getTreeItem()));
             importEndpoints.setOnAction(event -> importFromManifest(getTreeItem()));
+            exportProject.setOnAction(event -> {
+                activateOwner(getTreeItem());
+                commands.run(Command.EXPORT_PROJECT);
+            });
             closeProjectItem.setOnAction(event -> closeProjectItem(getTreeItem()));
             delete.setOnAction(event -> deleteItem(getTreeItem()));
             deleteProject.setOnAction(event -> deleteProject(getTreeItem()));
@@ -1418,6 +1427,7 @@ public class RequestTreeView {
             projectDoctor.setGraphic(menuIcon("icon-tune"));
             folderSettings.setGraphic(menuIcon("icon-settings"));
             importEndpoints.setGraphic(menuIcon("icon-folder-plus"));
+            exportProject.setGraphic(menuIcon("icon-save"));
             closeProjectItem.setGraphic(menuIcon("icon-close"));
             delete.setGraphic(menuIcon("icon-trash"));
             deleteProject.setGraphic(menuIcon("icon-trash"));
@@ -1431,7 +1441,7 @@ public class RequestTreeView {
                     branchSeparator, expandBranch, collapseBranch,
                     separator, rename, duplicate,
                     copySeparator, copyName, copyUrl, copyPath, copyFilePath, copyCurl, mockRequest,
-                    settingsSeparator, importEndpoints, projectSettings, projectDoctor, folderSettings,
+                    settingsSeparator, importEndpoints, exportProject, projectSettings, projectDoctor, folderSettings,
                     deleteSeparator, closeProjectItem, delete, deleteProject, removeFromWorkspace);
             setOnDragDetected(this::onDragDetected);
             setOnDragOver(this::onDragOver);
@@ -1488,6 +1498,7 @@ public class RequestTreeView {
             mockRequest.setVisible(isRequest);
             settingsSeparator.setVisible(root || isFolder);
             importEndpoints.setVisible(root);
+            exportProject.setVisible(root);
             projectSettings.setVisible(root);
             projectDoctor.setVisible(root);
             folderSettings.setVisible(isFolder);

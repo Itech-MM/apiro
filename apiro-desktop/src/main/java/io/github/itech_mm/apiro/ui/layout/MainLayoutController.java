@@ -1,54 +1,58 @@
 package io.github.itech_mm.apiro.ui.layout;
 
-import io.github.itech_framework.core.annotations.dependency.Use;
-import io.github.itech_framework.java_fx.annotations.FxController;
-import io.github.itech_framework.java_fx.annotations.FxUse;
-import io.github.itech_framework.java_fx.annotations.components.FxScope;
-import io.github.itech_framework.java_fx.loader.FxProvider;
-import io.github.itech_mm.apiro.ui.CurrentRequestRows;
-import io.github.itech_framework.java_fx.router.Router;
-import io.github.itech_framework.java_fx.router.core.Routable;
-import io.github.itech_framework.java_fx.ui.layout.LayoutController;
-import io.github.itech_mm.apiro.model.Environment;
-import io.github.itech_framework.code_editor.CodeEditor;
-import io.github.itech_mm.apiro.model.Project;
-import io.github.itech_mm.apiro.repository.RecentProjects;
-import io.github.itech_mm.apiro.service.http.RequestRunService;
-import io.github.itech_mm.apiro.service.project.ProjectDoctor;
-import io.github.itech_mm.apiro.service.settings.AppSettings;
-import io.github.itech_mm.apiro.service.theme.ThemeDefinition;
-import io.github.itech_mm.apiro.session.ProjectSession;
-import io.github.itech_mm.apiro.session.ProjectSlot;
-import io.github.itech_mm.apiro.ui.AppCommands.Command;
-import io.github.itech_mm.apiro.ui.AppCommands;
-import io.github.itech_mm.apiro.ui.AppStatus;
-import io.github.itech_mm.apiro.ui.EditorCursor;
-import io.github.itech_mm.apiro.ui.RunCommand;
-import io.github.itech_mm.apiro.ui.Navigation;
-import io.github.itech_mm.apiro.ui.Pages;
-import io.github.itech_mm.apiro.ui.WorkspaceViewState;
-import io.github.itech_mm.apiro.ui.Subscriptions;
-import io.github.itech_mm.apiro.ui.component.AuthEditorView;
-import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
-import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
-import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsDraft;
-import io.github.itech_mm.apiro.ui.search.SearchDialog;
-import io.github.itech_mm.apiro.ui.search.SearchDialog.PaletteCommand;
-import io.github.itech_mm.apiro.ui.theme.ThemeManager;
-import io.github.itech_mm.apiro.ui.component.CurlImportDialog;
-import io.github.itech_mm.apiro.ui.settings.AppSettingsDialog;
-import io.github.itech_mm.apiro.ui.settings.DoctorDialog;
-import io.github.itech_mm.apiro.ui.editor.VariableField;
-import io.github.itech_mm.apiro.ui.settings.NewProjectDialog;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+
+import io.github.itech_framework.code_editor.CodeEditor;
+import io.github.itech_framework.core.annotations.dependency.Use;
+import io.github.itech_framework.java_fx.annotations.FxController;
+import io.github.itech_framework.java_fx.annotations.FxUse;
+import io.github.itech_framework.java_fx.annotations.components.FxScope;
+import io.github.itech_framework.java_fx.loader.FxProvider;
+import io.github.itech_framework.java_fx.router.Router;
+import io.github.itech_framework.java_fx.router.core.Routable;
+import io.github.itech_framework.java_fx.ui.layout.LayoutController;
+import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.repository.RecentProjects;
+import io.github.itech_mm.apiro.service.http.RequestRunService;
+import io.github.itech_mm.apiro.service.project.ProjectDoctor;
+import io.github.itech_mm.apiro.service.project.ProjectImporter;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
+import io.github.itech_mm.apiro.service.theme.ThemeDefinition;
+import io.github.itech_mm.apiro.session.ProjectSession;
+import io.github.itech_mm.apiro.session.ProjectSlot;
+import io.github.itech_mm.apiro.ui.AppCommands;
+import io.github.itech_mm.apiro.ui.AppCommands.Command;
+import io.github.itech_mm.apiro.ui.AppStatus;
+import io.github.itech_mm.apiro.ui.CurrentRequestRows;
+import io.github.itech_mm.apiro.ui.EditorCursor;
+import io.github.itech_mm.apiro.ui.Navigation;
+import io.github.itech_mm.apiro.ui.Pages;
+import io.github.itech_mm.apiro.ui.RunCommand;
+import io.github.itech_mm.apiro.ui.Subscriptions;
+import io.github.itech_mm.apiro.ui.WorkspaceViewState;
+import io.github.itech_mm.apiro.ui.component.AuthEditorView;
+import io.github.itech_mm.apiro.ui.component.CurlImportDialog;
+import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
+import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
+import io.github.itech_mm.apiro.ui.editor.VariableField;
+import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsDraft;
+import io.github.itech_mm.apiro.ui.search.SearchDialog;
+import io.github.itech_mm.apiro.ui.search.SearchDialog.PaletteCommand;
+import io.github.itech_mm.apiro.ui.settings.AppSettingsDialog;
+import io.github.itech_mm.apiro.ui.settings.DoctorDialog;
+import io.github.itech_mm.apiro.ui.settings.ExportProjectDialog;
+import io.github.itech_mm.apiro.ui.settings.NewProjectDialog;
+import io.github.itech_mm.apiro.ui.settings.ProjectImportProgressDialog;
+import io.github.itech_mm.apiro.ui.theme.ThemeManager;
 import javafx.application.Platform;
 import javafx.beans.binding.BooleanBinding;
 import javafx.beans.value.ChangeListener;
@@ -57,6 +61,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ListChangeListener;
 import javafx.collections.SetChangeListener;
 import javafx.fxml.FXML;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
@@ -68,10 +73,14 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.DragEvent;
+import javafx.scene.input.Dragboard;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
 import javafx.stage.WindowEvent;
@@ -158,6 +167,12 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private MenuItem openProjectItem;
+
+	@FXML
+	private MenuItem importProjectItem;
+
+	@FXML
+	private MenuItem exportProjectItem;
 
 	@FXML
 	private MenuItem newRequestItem;
@@ -247,6 +262,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private final Set<String> doctorPromptedProjects = new HashSet<>();
 	private final Runnable newProjectCommand = this::onNewProject;
 	private final Runnable openProjectCommand = this::onOpenProject;
+	private final Runnable importProjectCommand = this::onImportProject;
+	private final Runnable exportProjectCommand = this::onExportProject;
+	private StackPane dropOverlay;
 	private final Runnable saveCommand = this::onSave;
 	private final Runnable searchCommand = this::onSearch;
 	private final Runnable commandPaletteCommand = this::onCommandPalette;
@@ -274,6 +292,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@Override
 	public void setContent(Parent content) {
 		contentContainer.getChildren().setAll(content);
+		if (dropOverlay != null) {
+			contentContainer.getChildren().add(dropOverlay);
+		}
 	}
 
 	@Override
@@ -311,6 +332,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		setupStatusToggles();
 		setupQuickPanel();
 		setupCursorTracker();
+		setupFileDrop();
 
 		subscriptions.on(recents.items(), (ListChangeListener<Path>) change -> rebuildRecentMenu());
 		rebuildRecentMenu();
@@ -338,6 +360,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 		statusLabel.textProperty().unbind();
 		commands.unregister(Command.NEW_PROJECT, newProjectCommand);
 		commands.unregister(Command.OPEN_PROJECT, openProjectCommand);
+		commands.unregister(Command.IMPORT_PROJECT, importProjectCommand);
+		commands.unregister(Command.EXPORT_PROJECT, exportProjectCommand);
 		commands.unregister(Command.SAVE, saveCommand);
 		commands.unregister(Command.SEARCH, searchCommand);
 		commands.unregister(Command.COMMAND_PALETTE, commandPaletteCommand);
@@ -348,6 +372,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private void setupMenu() {
 		commands.register(Command.NEW_PROJECT, newProjectCommand);
 		commands.register(Command.OPEN_PROJECT, openProjectCommand);
+		commands.register(Command.IMPORT_PROJECT, importProjectCommand);
+		commands.register(Command.EXPORT_PROJECT, exportProjectCommand);
 		commands.register(Command.SAVE, saveCommand);
 		commands.register(Command.SEARCH, searchCommand);
 		commands.register(Command.COMMAND_PALETTE, commandPaletteCommand);
@@ -369,6 +395,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		newFolderItem.disableProperty().bind(noProject);
 		importCurlItem.disableProperty().bind(noProject);
 		doctorItem.disableProperty().bind(noProject);
+		exportProjectItem.disableProperty().bind(noProject);
 		subscriptions.on(session.projectProperty(), (obs, oldValue, newValue) -> refreshProjectTitle());
 		subscriptions.on(session.selectedRequestIdProperty(), (obs, oldValue, newValue) -> refreshProjectTitle());
 		subscriptions.on(session.structureProperty(), (obs, oldValue, newValue) -> refreshProjectTitle());
@@ -825,6 +852,121 @@ public class MainLayoutController extends LayoutController implements Routable {
 		openPath(path);
 	}
 
+	@FXML
+	private void onImportProject() {
+		FileChooser dialog = new FileChooser();
+		dialog.setTitle("Import project");
+		dialog.getExtensionFilters().addAll(
+				new FileChooser.ExtensionFilter("Project & API files (*.apiro.json, *.json)", "*.apiro.json", "*.json"),
+				new FileChooser.ExtensionFilter("Apiro projects (*.apiro.json)", "*.apiro.json"),
+				new FileChooser.ExtensionFilter("All files", "*.*"));
+		Path initial = defaultProjectLocation();
+		if (Files.isDirectory(initial)) {
+			dialog.setInitialDirectory(initial.toFile());
+		}
+		Path path = toPath(dialog.showOpenDialog(rootPane.getScene().getWindow()));
+		if (path == null) {
+			return;
+		}
+		importProjectFile(path);
+	}
+
+	private void importProjectFile(Path file) {
+		if (file == null || rootPane.getScene() == null) {
+			return;
+		}
+		Window owner = rootPane.getScene().getWindow();
+		ProjectImportProgressDialog.run(owner, file, imported -> {
+			NewProjectDialog.openImported(owner, defaultProjectLocation(), imported, authEditors, keyValueTables,
+					environmentEditors,
+					(targetFile, project) -> {
+						session.create(targetFile, project);
+						status.show("Imported " + session.project().name());
+					});
+		});
+	}
+
+	@FXML
+	private void onExportProject() {
+		List<io.github.itech_mm.apiro.session.OpenProject> projects = List.copyOf(session.projects());
+		if (projects.isEmpty() || rootPane.getScene() == null) {
+			status.show("Open a project before exporting");
+			return;
+		}
+		ExportProjectDialog.open(rootPane.getScene().getWindow(), projects, session.activeProperty().get(),
+				defaultProjectLocation(),
+				(project, file) -> status.show("Exported " + project.name() + " to " + file.getFileName()));
+	}
+
+	private void setupFileDrop() {
+		Label title = new Label("Drop project file to import");
+		title.getStyleClass().add("import-drop-title");
+		Label subtitle = new Label("Supports .apiro.json, Postman v2.1, OpenAPI 3.0, and Apiro Manifest JSON");
+		subtitle.getStyleClass().add("muted");
+		VBox card = new VBox(6, title, subtitle);
+		card.setAlignment(Pos.CENTER);
+		card.getStyleClass().add("import-drop-card");
+		card.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+
+		dropOverlay = new StackPane(card);
+		dropOverlay.getStyleClass().add("import-drop-overlay");
+		dropOverlay.setMouseTransparent(true);
+		dropOverlay.setVisible(false);
+		dropOverlay.setManaged(false);
+		contentContainer.getChildren().add(dropOverlay);
+
+		rootPane.addEventFilter(DragEvent.DRAG_OVER, event -> {
+			if (extractImportableFile(event.getDragboard()).isPresent()) {
+				event.acceptTransferModes(TransferMode.COPY);
+				setDropOverlayVisible(true);
+				event.consume();
+			}
+		});
+		rootPane.addEventFilter(DragEvent.DRAG_EXITED, event -> {
+			if (event.getTarget() == rootPane) {
+				setDropOverlayVisible(false);
+			}
+		});
+		rootPane.addEventFilter(DragEvent.DRAG_DROPPED, event -> {
+			Optional<Path> file = extractImportableFile(event.getDragboard());
+			setDropOverlayVisible(false);
+			if (file.isPresent()) {
+				event.setDropCompleted(true);
+				event.consume();
+				Path dropped = file.get();
+				Platform.runLater(() -> importProjectFile(dropped));
+			}
+		});
+		rootPane.addEventFilter(DragEvent.DRAG_DONE, event -> setDropOverlayVisible(false));
+	}
+
+	private void setDropOverlayVisible(boolean visible) {
+		if (dropOverlay == null) {
+			return;
+		}
+		dropOverlay.setVisible(visible);
+		dropOverlay.setManaged(visible);
+		if (visible) {
+			dropOverlay.toFront();
+		}
+	}
+
+	private static Optional<Path> extractImportableFile(Dragboard board) {
+		if (board == null || !board.hasFiles()) {
+			return Optional.empty();
+		}
+		for (File file : board.getFiles()) {
+			if (file == null) {
+				continue;
+			}
+			Path path = file.toPath();
+			if (Files.isRegularFile(path) && ProjectImporter.isSupportedFileName(path)) {
+				return Optional.of(path);
+			}
+		}
+		return Optional.empty();
+	}
+
 	private void openPath(Path path) {
 		status.show("Opening " + path.getFileName() + "...");
 		session.open(path, slot -> {
@@ -1055,7 +1197,21 @@ public class MainLayoutController extends LayoutController implements Routable {
 				Command.OPEN_PROJECT.shortcutText(),
 				"project open load file",
 				this::onOpenProject));
+		list.add(new PaletteCommand(
+				"cmd:import-project", "PRJ", "search-badge-project",
+				"Import Project...",
+				"Import .apiro.json, Postman v2.1, OpenAPI 3.0, or Manifest into a new project",
+				"",
+				"project import postman openapi swagger manifest json",
+				this::onImportProject));
 		if (open) {
+			list.add(new PaletteCommand(
+					"cmd:export-project", "PRJ", "search-badge-project",
+					"Export Project...",
+					"Export project as .apiro.json, Postman Collection v2.1, or OpenAPI 3.0",
+					"",
+					"project export share backup postman openapi json",
+					this::onExportProject));
 			list.add(new PaletteCommand(
 					"cmd:doctor", "CMD", "search-badge-cmd",
 					"Project Doctor...",

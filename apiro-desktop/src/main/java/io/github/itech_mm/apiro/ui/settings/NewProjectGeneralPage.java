@@ -41,6 +41,11 @@ public final class NewProjectGeneralPage {
 	private String serverError = "";
 
 	public NewProjectGeneralPage(ProjectDraft draft, Window owner, Path defaultLocation, String defaultName) {
+		this(draft, owner, defaultLocation, defaultName, "");
+	}
+
+	public NewProjectGeneralPage(ProjectDraft draft, Window owner, Path defaultLocation, String defaultName,
+			String importSummary) {
 		this.draft = draft;
 		this.owner = owner;
 		nameField.setText(defaultName);
@@ -48,6 +53,7 @@ public final class NewProjectGeneralPage {
 		locationField.setText(defaultLocation == null ? "" : defaultLocation.toString());
 		fileField.setEditable(false);
 		fileField.setFocusTraversable(false);
+		descriptionArea.setText(draft.getDescription() == null ? "" : draft.getDescription());
 		descriptionArea.setPrefRowCount(4);
 		descriptionArea.setWrapText(true);
 
@@ -62,7 +68,15 @@ public final class NewProjectGeneralPage {
 		error.getStyleClass().add("settings-error");
 		error.setWrapText(true);
 
-		root = new VBox(14, group("Name", nameField), group("Location", locationRow, locationHint),
+		root = new VBox(14);
+		if (importSummary != null && !importSummary.isBlank()) {
+			Label banner = new Label(importSummary);
+			banner.getStyleClass().add("transfer-summary-chip");
+			banner.setWrapText(true);
+			banner.setMaxWidth(Double.MAX_VALUE);
+			root.getChildren().add(banner);
+		}
+		root.getChildren().addAll(group("Name", nameField), group("Location", locationRow, locationHint),
 				group("Project file", fileField), group("Description", descriptionArea), error);
 
 		nameField.textProperty().addListener((obs, old, text) -> edited());
