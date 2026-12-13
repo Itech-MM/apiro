@@ -816,3 +816,29 @@
     -fx-background-radius: 6;
     -fx-background-color: -fx-surface;
 }
+
+/* --- Help Dialogs: Log Viewer & Keyboard Shortcuts --- */
+.log-viewer-area {
+    -fx-font-family: "JetBrains Mono", "Consolas", "Monospaced";
+    -fx-font-size: 11.5px;
+    -fx-control-inner-background: -app-layer;
+    -fx-background-color: -app-layer;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-text-fill: -fx-text-color;
+}
+
+.shortcut-row {
+    -fx-padding: 5 8 5 8;
+    -fx-background-radius: 5;
+}
+
+.shortcut-row:hover {
+    -fx-background-color: -fx-control-hover;
+}
+
+.shortcut-row-label {
+    -fx-font-size: 12.5px;
+    -fx-text-fill: -fx-text-color;
+}

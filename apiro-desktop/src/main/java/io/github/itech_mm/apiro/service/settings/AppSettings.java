@@ -5,6 +5,7 @@ import io.github.itech_framework.core.annotations.methods.OnInit;
 import io.github.itech_framework.core.annotations.properties.Property;
 import io.github.itech_framework.core.utils.DataStorageUtil;
 import io.github.itech_mm.apiro.model.RequestSettings;
+import io.github.itech_mm.apiro.service.logging.LoggingBootstrap;
 import io.github.itech_mm.apiro.service.theme.ThemeDefinition;
 import io.github.itech_mm.apiro.service.theme.ThemePreference;
 import io.github.itech_mm.apiro.ui.theme.ThemeManager;
@@ -45,6 +46,11 @@ public class AppSettings {
     private static final String DIAGRAM_GRID_SIZE_KEY = "apiro.settings.diagramGridSize";
     private static final String DIAGRAM_GRID_DPI_KEY = "apiro.settings.diagramGridDpi";
     private static final String DIAGRAM_GRID_MAJOR_EVERY_KEY = "apiro.settings.diagramGridMajorEvery";
+    private static final String LOG_LEVEL_KEY = "apiro.settings.logLevel";
+    private static final String CHECK_UPDATES_KEY = "apiro.settings.checkUpdatesOnStartup";
+    private static final String LAST_UPDATE_CHECK_KEY = "apiro.settings.lastUpdateCheckEpochMs";
+    private static final String SKIPPED_UPDATE_VERSION_KEY = "apiro.settings.skippedUpdateVersion";
+    private static final String ONBOARDING_COMPLETED_KEY = "apiro.settings.onboardingCompleted";
 
     @Property(key = "apiro.settings.connect-timeout-ms", defaultValue = "10000")
     private String configuredConnectTimeout = "10000";
@@ -89,6 +95,11 @@ public class AppSettings {
             new SimpleIntegerProperty(AppSettingsValidator.DEFAULT_DIAGRAM_GRID_DPI);
     private final IntegerProperty diagramGridMajorEvery =
             new SimpleIntegerProperty(AppSettingsValidator.DEFAULT_DIAGRAM_GRID_MAJOR_EVERY);
+    private String logLevel = "INFO";
+    private boolean checkUpdatesOnStartup = true;
+    private long lastUpdateCheckEpochMs = 0L;
+    private String skippedUpdateVersion = "";
+    private boolean onboardingCompleted = false;
 
     @OnInit
     private void init() {
@@ -131,6 +142,12 @@ public class AppSettings {
         diagramGridDpi.set(loadedDpi);
         diagramGridSize.set(loadedSize);
         diagramGridMajorEvery.set(loadedMajor);
+        logLevel = LoggingBootstrap.normalizeLevel(loadString(LOG_LEVEL_KEY, "INFO"));
+        LoggingBootstrap.applyLevel(logLevel);
+        checkUpdatesOnStartup = loadBoolean(CHECK_UPDATES_KEY, true);
+        lastUpdateCheckEpochMs = loadLong(LAST_UPDATE_CHECK_KEY, 0L);
+        skippedUpdateVersion = loadString(SKIPPED_UPDATE_VERSION_KEY, "");
+        onboardingCompleted = loadBoolean(ONBOARDING_COMPLETED_KEY, false);
     }
 
     public ThemeDefinition theme() {
@@ -318,6 +335,53 @@ public class AppSettings {
         saveValue(DIAGRAM_GRID_MAJOR_EVERY_KEY, String.valueOf(safeMajor));
     }
 
+    public String logLevel() {
+        return logLevel;
+    }
+
+    public void setLogLevel(String level) {
+        String normalized = LoggingBootstrap.normalizeLevel(level);
+        logLevel = normalized;
+        saveValue(LOG_LEVEL_KEY, normalized);
+        LoggingBootstrap.applyLevel(normalized);
+    }
+
+    public boolean isCheckUpdatesOnStartup() {
+        return checkUpdatesOnStartup;
+    }
+
+    public void setCheckUpdatesOnStartup(boolean enabled) {
+        checkUpdatesOnStartup = enabled;
+        saveValue(CHECK_UPDATES_KEY, String.valueOf(enabled));
+    }
+
+    public long lastUpdateCheckEpochMs() {
+        return lastUpdateCheckEpochMs;
+    }
+
+    public void setLastUpdateCheckEpochMs(long epochMs) {
+        lastUpdateCheckEpochMs = Math.max(0L, epochMs);
+        saveValue(LAST_UPDATE_CHECK_KEY, String.valueOf(lastUpdateCheckEpochMs));
+    }
+
+    public String skippedUpdateVersion() {
+        return skippedUpdateVersion;
+    }
+
+    public void setSkippedUpdateVersion(String version) {
+        skippedUpdateVersion = version == null ? "" : version.trim();
+        saveValue(SKIPPED_UPDATE_VERSION_KEY, skippedUpdateVersion.isEmpty() ? null : skippedUpdateVersion);
+    }
+
+    public boolean isOnboardingCompleted() {
+        return onboardingCompleted;
+    }
+
+    public void setOnboardingCompleted(boolean completed) {
+        onboardingCompleted = completed;
+        saveValue(ONBOARDING_COMPLETED_KEY, String.valueOf(completed));
+    }
+
     public Optional<Path> defaultProjectDirectory() {
         if (defaultProjectLocation.isBlank()) {
             return Optional.empty();
@@ -374,6 +438,19 @@ public class AppSettings {
             }
             String text = String.valueOf(raw).replace("\"", "").trim();
             return AppSettingsValidator.parseBoundedDouble(text, fallback, min, max);
+        } catch (RuntimeException error) {
+            return fallback;
+        }
+    }
+
+    private static long loadLong(String key, long fallback) {
+        try {
+            Object raw = DataStorageUtil.load(key);
+            if (raw == null) {
+                return fallback;
+            }
+            String text = String.valueOf(raw).replace("", "").trim();
+            return text.isEmpty() ? fallback : Long.parseLong(text);
         } catch (RuntimeException error) {
             return fallback;
         }

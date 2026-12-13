@@ -22,7 +22,12 @@ public class AppCommands {
         TOGGLE_SPLIT(new KeyCodeCombination(KeyCode.L, KeyCombination.SHORTCUT_DOWN, KeyCombination.ALT_DOWN)),
         SAVE("Shortcut+S"),
         SEARCH("Shortcut+K"),
-        COMMAND_PALETTE("Shortcut+Shift+P");
+        COMMAND_PALETTE("Shortcut+Shift+P"),
+        KEYBOARD_SHORTCUTS(new KeyCodeCombination(KeyCode.SLASH, KeyCombination.SHORTCUT_DOWN)),
+        START_TOUR,
+        LOAD_SAMPLE_PROJECT,
+        VIEW_LOGS,
+        CHECK_UPDATES;
 
         private final KeyCombination combination;
 

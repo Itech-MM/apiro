@@ -7,6 +7,7 @@ import io.github.itech_mm.apiro.service.plugin.PluginInstaller;
 import io.github.itech_mm.apiro.service.plugin.PluginInstaller.InstallResult;
 import io.github.itech_mm.apiro.service.plugin.PluginRecord;
 import io.github.itech_mm.apiro.service.plugin.PluginScanResult;
+import io.github.itech_mm.apiro.service.logging.LoggingBootstrap;
 import io.github.itech_mm.apiro.service.settings.AppSettings;
 import io.github.itech_mm.apiro.service.settings.GridUnit;
 import io.github.itech_mm.apiro.service.theme.ThemeBase;
@@ -66,7 +67,7 @@ public final class AppSettingsDialog {
 
     public static void open(Window owner, AppSettings settings, Router router, AppStatus status) {
         Values initial = settings.snapshot();
-        GeneralPage general = new GeneralPage(owner, initial);
+        GeneralPage general = new GeneralPage(owner, initial, settings.isCheckUpdatesOnStartup(), settings.logLevel());
         RequestsPage requests = new RequestsPage(initial);
         HistoryPage history = new HistoryPage(initial);
         DiagramPage diagram = new DiagramPage(initial);
@@ -117,6 +118,8 @@ public final class AppSettingsDialog {
                 diagram.gridMajorEvery());
         boolean themeChanged = !next.themeId().equals(settings.theme().id());
         settings.save(next);
+        settings.setCheckUpdatesOnStartup(general.checkUpdatesOnStartup());
+        settings.setLogLevel(general.logLevel());
         closeCurrent();
         if (themeChanged && router != null) {
             router.refreshTheme();
@@ -183,10 +186,12 @@ public final class AppSettingsDialog {
         private final ComboBox<IconPackOption> iconPack = new ComboBox<>();
         private final TextField location = new TextField();
         private final TextField recentLimit = new TextField();
+        private final CheckBox checkUpdates = new CheckBox("Automatically check GitHub Releases on startup");
+        private final ComboBox<String> logLevelCombo = new ComboBox<>();
         private final Label error = errorLabel();
         private final VBox root;
 
-        private GeneralPage(Window owner, Values initial) {
+        private GeneralPage(Window owner, Values initial, boolean checkUpdatesInitial, String logLevelInitial) {
             theme.setConverter(new StringConverter<>() {
                 @Override
                 public String toString(ThemeDefinition definition) {
@@ -227,6 +232,11 @@ public final class AppSettingsDialog {
             addRow(form, 1, "Icon pack", iconPack, true);
             addRow(form, 2, "Default project location", locationRow, false);
             addRow(form, 3, "Maximum recent projects", recentLimit, true);
+            checkUpdates.setSelected(checkUpdatesInitial);
+            addRow(form, 4, "Updates", checkUpdates, false);
+            logLevelCombo.getItems().setAll(LoggingBootstrap.supportedLevels());
+            logLevelCombo.getSelectionModel().select(LoggingBootstrap.normalizeLevel(logLevelInitial));
+            addRow(form, 5, "Log level", logLevelCombo, true);
             root = new VBox(14,
                     hint("Choose the interface theme, default folder for opening or creating projects, and how many "
                             + "recent projects are remembered."),
@@ -319,6 +329,15 @@ public final class AppSettingsDialog {
         private String iconPackId() {
             IconPackOption selected = iconPack.getValue();
             return selected == null ? "" : selected.id();
+        }
+
+        private boolean checkUpdatesOnStartup() {
+            return checkUpdates.isSelected();
+        }
+
+        private String logLevel() {
+            String selected = logLevelCombo.getValue();
+            return LoggingBootstrap.normalizeLevel(selected);
         }
 
         private String defaultLocation() {

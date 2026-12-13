@@ -16,7 +16,7 @@
 		<dependency>
 			<groupId>io.github.itech-mm.apiro</groupId>
 			<artifactId>apiro-core</artifactId>
-			<version>1.0.0</version>
+			<version>${project.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>io.github.itech-framework</groupId>
@@ -51,6 +51,22 @@
 		</dependency>
 	</dependencies>
 	<build>
+		<resources>
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>true</filtering>
+				<includes>
+					<include>apiro-desktop.properties</include>
+				</includes>
+			</resource>
+			<resource>
+				<directory>src/main/resources</directory>
+				<filtering>false</filtering>
+				<excludes>
+					<exclude>apiro-desktop.properties</exclude>
+				</excludes>
+			</resource>
+		</resources>
 		<plugins>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
@@ -97,11 +113,14 @@
 				<version>0.1.0</version>
 				<configuration>
 					<name>Apiro</name>
-					<vendor>Flexitech</vendor>
-					<version>1.0.0</version>
+					<vendor>Flexitech MM</vendor>
+					<version>${project.version}</version>
 					<mainClass>io.github.itech_mm.apiro.AppLauncher</mainClass>
 					<upgradeUuid>95929fbe-8acc-4d7a-a830-6f28fd1072df</upgradeUuid>
 					<icon>${project.basedir}/src/main/packaging/logo.ico</icon>
+					<macIcon>${project.basedir}/src/main/packaging/logo.icns</macIcon>
+					<macIdentifier>io.github.itechmm.apiro</macIdentifier>
+					<macPackageName>Apiro</macPackageName>
 					<linuxIcon>${project.basedir}/src/main/resources/static/logo/logo-128.png</linuxIcon>
 					<copyLibs>false</copyLibs>
 				</configuration>

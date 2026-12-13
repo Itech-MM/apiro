@@ -80,11 +80,34 @@ import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 import javafx.util.StringConverter;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import io.github.itech_mm.apiro.service.app.AppBuildInfo;
+import io.github.itech_mm.apiro.service.logging.LoggingBootstrap;
+import io.github.itech_mm.apiro.service.project.SampleProjectFactory;
+import io.github.itech_mm.apiro.service.update.UpdateCheckService;
+import io.github.itech_mm.apiro.service.update.UpdateCheckService.CheckResult;
+import io.github.itech_mm.apiro.service.update.UpdateCheckService.ReleaseInfo;
+import io.github.itech_mm.apiro.service.update.UpdateCheckService.Status;
+import io.github.itech_mm.apiro.ui.help.AboutDialog;
+import io.github.itech_mm.apiro.ui.help.ExternalLinks;
+import io.github.itech_mm.apiro.ui.help.KeyboardShortcutsDialog;
+import io.github.itech_mm.apiro.ui.help.LogViewerDialog;
+import io.github.itech_mm.apiro.ui.help.SpotlightTourOverlay;
+import io.github.itech_mm.apiro.ui.help.SpotlightTourOverlay.TourStep;
+import io.github.itech_mm.apiro.ui.help.UpdateDialog;
+import javafx.animation.PauseTransition;
+import javafx.util.Duration;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 @FxController
 public class MainLayoutController extends LayoutController implements Routable {
@@ -94,9 +117,25 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private static final String EXTENSION = ".apiro.json";
 	private static final String STATUS_WARNING = "status-warning";
 	private static final String QUICK_OPEN = "quick-open";
+	private static final Logger LOG = LogManager.getLogger(MainLayoutController.class);
+
+	@FXML
+	private StackPane windowRoot;
 
 	@FXML
 	private BorderPane rootPane;
+
+	@FXML
+	private VBox rail;
+
+	@FXML
+	private HBox envBox;
+
+	@FXML
+	private Button updateBadgeButton;
+
+	@FXML
+	private MenuItem shortcutsItem;
 
 	@FXML
 	private StackPane contentContainer;
@@ -270,6 +309,14 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private final Runnable commandPaletteCommand = this::onCommandPalette;
 	private final Runnable toggleSidebarCommand = this::onToggleSidebar;
 	private final Runnable toggleSplitCommand = this::onToggleSplitLayout;
+	private final Runnable shortcutsCommand = this::onKeyboardShortcuts;
+	private final Runnable startTourCommand = this::onStartTour;
+	private final Runnable loadSampleCommand = this::onLoadSampleProject;
+	private final Runnable viewLogsCommand = this::onViewLogs;
+	private final Runnable checkUpdatesCommand = this::onCheckUpdates;
+	private CheckResult discoveredUpdate;
+	private PauseTransition startupTourTimer;
+	private PauseTransition startupUpdateTimer;
 	private final Runnable beforeSendOpener = this::openBeforeSend;
 	private final Runnable afterResponseOpener = this::openAfterResponse;
 
@@ -342,6 +389,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 		syncRail();
 
 		Platform.runLater(session::restore);
+		scheduleFirstRunTour();
+		scheduleStartupUpdateCheck();
 	}
 
 	@Override
@@ -366,7 +415,18 @@ public class MainLayoutController extends LayoutController implements Routable {
 		commands.unregister(Command.SEARCH, searchCommand);
 		commands.unregister(Command.COMMAND_PALETTE, commandPaletteCommand);
 		commands.unregister(Command.TOGGLE_SIDEBAR, toggleSidebarCommand);
+		if (startupTourTimer != null) {
+			startupTourTimer.stop();
+		}
+		if (startupUpdateTimer != null) {
+			startupUpdateTimer.stop();
+		}
 		commands.unregister(Command.TOGGLE_SPLIT, toggleSplitCommand);
+		commands.unregister(Command.KEYBOARD_SHORTCUTS, shortcutsCommand);
+		commands.unregister(Command.START_TOUR, startTourCommand);
+		commands.unregister(Command.LOAD_SAMPLE_PROJECT, loadSampleCommand);
+		commands.unregister(Command.VIEW_LOGS, viewLogsCommand);
+		commands.unregister(Command.CHECK_UPDATES, checkUpdatesCommand);
 	}
 
 	private void setupMenu() {
@@ -379,6 +439,11 @@ public class MainLayoutController extends LayoutController implements Routable {
 		commands.register(Command.COMMAND_PALETTE, commandPaletteCommand);
 		commands.register(Command.TOGGLE_SIDEBAR, toggleSidebarCommand);
 		commands.register(Command.TOGGLE_SPLIT, toggleSplitCommand);
+		commands.register(Command.KEYBOARD_SHORTCUTS, shortcutsCommand);
+		commands.register(Command.START_TOUR, startTourCommand);
+		commands.register(Command.LOAD_SAMPLE_PROJECT, loadSampleCommand);
+		commands.register(Command.VIEW_LOGS, viewLogsCommand);
+		commands.register(Command.CHECK_UPDATES, checkUpdatesCommand);
 		newProjectItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Shift+N"));
 		openProjectItem.setAccelerator(KeyCombination.keyCombination("Shortcut+O"));
 		newRequestItem.setAccelerator(KeyCombination.keyCombination("Shortcut+N"));
@@ -389,6 +454,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 		commandPaletteItem.setAccelerator(Command.COMMAND_PALETTE.keyCombination());
 		runItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Enter"));
 		exitItem.setAccelerator(KeyCombination.keyCombination("Shortcut+Q"));
+		if (shortcutsItem != null) {
+			shortcutsItem.setAccelerator(Command.KEYBOARD_SHORTCUTS.keyCombination());
+		}
 		BooleanBinding noProject = session.projectProperty().isNull();
 		saveItem.disableProperty().bind(noProject);
 		newRequestItem.disableProperty().bind(noProject);
@@ -1227,6 +1295,55 @@ public class MainLayoutController extends LayoutController implements Routable {
 				"",
 				"settings preferences options config",
 				this::onSettings));
+		list.add(new PaletteCommand(
+				"cmd:tour", "HLP", "search-badge-cmd",
+				"Interactive Workspace Tour",
+				"Walk through Apiro's main workspace landmarks",
+				"",
+				"help onboarding tour walkthrough guide tutorial",
+				this::onStartTour));
+		list.add(new PaletteCommand(
+				"cmd:sample-project", "PRJ", "search-badge-project",
+				"Load Sample Project",
+				"Create and open the bundled Apiro Demo Store project",
+				"",
+				"sample demo starter example project onboarding",
+				this::onLoadSampleProject));
+		list.add(new PaletteCommand(
+				"cmd:shortcuts", "HLP", "search-badge-cmd",
+				"Keyboard Shortcuts...",
+				"Searchable keyboard shortcut cheat sheet",
+				Command.KEYBOARD_SHORTCUTS.shortcutText(),
+				"help keyboard shortcuts hotkeys keybindings",
+				this::onKeyboardShortcuts));
+		list.add(new PaletteCommand(
+				"cmd:logs", "HLP", "search-badge-cmd",
+				"View Application Logs...",
+				"Inspect rolling logs, change log level, or export diagnostics zip",
+				"",
+				"logs diagnostics debug troubleshoot error log viewer",
+				this::onViewLogs));
+		list.add(new PaletteCommand(
+				"cmd:diagnostics", "HLP", "search-badge-cmd",
+				"Export Diagnostics (.zip)...",
+				"Package sanitized system info and recent logs for bug reports",
+				"",
+				"export diagnostics support bug report logs zip",
+				this::onExportDiagnostics));
+		list.add(new PaletteCommand(
+				"cmd:updates", "HLP", "search-badge-cmd",
+				"Check for Updates...",
+				"Check GitHub Releases for a newer version of Apiro",
+				"",
+				"update version release upgrade check github",
+				this::onCheckUpdates));
+		list.add(new PaletteCommand(
+				"cmd:about", "HLP", "search-badge-cmd",
+				"About Apiro",
+				"Version, build metadata, and environment details",
+				"",
+				"about version info license credits",
+				this::onAbout));
 
 		// Runtime & Theme toggles
 		boolean tlsOn = appSettings.isSslVerification();
@@ -1271,6 +1388,207 @@ public class MainLayoutController extends LayoutController implements Routable {
 					}));
 		}
 		return List.copyOf(list);
+	}
+
+
+	@FXML
+	private void onStartTour() {
+		if (windowRoot == null) {
+			return;
+		}
+		navigation.go(Pages.WORKSPACE);
+		List<TourStep> steps = List.of(
+				new TourStep(
+						"Welcome to Apiro",
+						"Apiro stores each project as a single clean .apiro.json file with requests, folders, "
+								+ "environments, scenarios, and local mocks. You can drag and drop .apiro.json, "
+								+ "Postman, or OpenAPI files right onto this window.",
+						() -> List.of(contentContainer),
+						null,
+						session.project() == null ? "Load Sample Project" : null,
+						session.project() == null ? this::onLoadSampleProject : null),
+				TourStep.ofNodes(
+						"Switch Environments & Send Requests",
+						"Pick an active environment here to resolve ${variables} live across URLs, headers, "
+								+ "and bodies. Press Ctrl+Enter or click Run anytime to send the active request.",
+						() -> envBox != null ? List.of(envBox, runButton) : List.of(envCombo, runButton)),
+				TourStep.ofNode(
+						"Workspace Modes",
+						"Use the left rail to move between Requests & Scenarios, Run History, Environments "
+								+ "(with secret masking), and the built-in local Mock Server.",
+						() -> rail),
+				TourStep.ofNode(
+						"Quick Search & Command Palette",
+						"Press Ctrl+K to jump to any request, variable, or environment, or Ctrl+Shift+P to "
+								+ "run commands like switching themes, layouts, or exporting projects.",
+						() -> searchButton),
+				TourStep.ofNode(
+						"Settings, Logs & Help",
+						"Customize themes, icon packs, diagram units, and automatic update checks in Settings. "
+								+ "Use the Help menu anytime for Keyboard Shortcuts, Application Logs, Diagnostics, "
+								+ "or to replay this tour.",
+						() -> settingsButton));
+		SpotlightTourOverlay.start(windowRoot, steps, () -> appSettings.setOnboardingCompleted(true));
+	}
+
+	@FXML
+	private void onLoadSampleProject() {
+		try {
+			Path target = SampleProjectFactory.suggestTargetFile(defaultProjectLocation());
+			if (target.getParent() != null) {
+				Files.createDirectories(target.getParent());
+			}
+			Project sample = SampleProjectFactory.createSampleProject();
+			session.create(target, sample);
+			navigation.go(Pages.WORKSPACE);
+			status.show("Loaded sample project: " + sample.name());
+			LOG.info("Created sample project at {}", target);
+		} catch (IOException error) {
+			LOG.warn("Could not create sample project", error);
+			status.show("Could not load sample project: " + error.getMessage());
+		}
+	}
+
+	@FXML
+	private void onKeyboardShortcuts() {
+		if (rootPane.getScene() != null) {
+			KeyboardShortcutsDialog.open(rootPane.getScene().getWindow());
+		}
+	}
+
+	@FXML
+	private void onOpenDocs() {
+		ExternalLinks.open(AppBuildInfo.current().docsUrl(), status);
+	}
+
+	@FXML
+	private void onReportIssue() {
+		AppBuildInfo info = AppBuildInfo.current();
+		String body = "### Environment\n```\n" + info.systemSummary() + "\n```\n\n### Steps to Reproduce\n1. ";
+		String url = info.issuesUrl() + "?body=" + URLEncoder.encode(body, StandardCharsets.UTF_8);
+		ExternalLinks.open(url, status);
+	}
+
+	@FXML
+	private void onViewLogs() {
+		if (rootPane.getScene() != null) {
+			LogViewerDialog.open(rootPane.getScene().getWindow(), appSettings, status, this::collectDiagnosticsMetadata);
+		}
+	}
+
+	@FXML
+	private void onExportDiagnostics() {
+		if (rootPane.getScene() != null) {
+			LogViewerDialog.exportDiagnostics(rootPane.getScene().getWindow(), this::collectDiagnosticsMetadata, status);
+		}
+	}
+
+	@FXML
+	private void onOpenLogsFolder() {
+		LogViewerDialog.openLogsFolder();
+		status.show("Opened logs folder: " + LoggingBootstrap.logsDirectory());
+	}
+
+	@FXML
+	private void onCheckUpdates() {
+		if (rootPane.getScene() != null) {
+			UpdateDialog.checkAndOpen(rootPane.getScene().getWindow(), appSettings, status);
+			refreshUpdateBadgeAfterDialog();
+		}
+	}
+
+	@FXML
+	private void onUpdateBadgeClicked() {
+		if (rootPane.getScene() == null) {
+			return;
+		}
+		if (discoveredUpdate != null) {
+			UpdateDialog.openWithResult(rootPane.getScene().getWindow(), appSettings, status, discoveredUpdate);
+			refreshUpdateBadgeAfterDialog();
+		} else {
+			onCheckUpdates();
+		}
+	}
+
+	@FXML
+	private void onAbout() {
+		if (rootPane.getScene() != null) {
+			AboutDialog.open(rootPane.getScene().getWindow(), status, this::onCheckUpdates);
+		}
+	}
+
+	private void scheduleFirstRunTour() {
+		if (appSettings.isOnboardingCompleted()) {
+			return;
+		}
+		startupTourTimer = new PauseTransition(Duration.millis(900));
+		startupTourTimer.setOnFinished(event -> {
+			if (!appSettings.isOnboardingCompleted() && windowRoot != null && windowRoot.getScene() != null) {
+				onStartTour();
+			}
+		});
+		startupTourTimer.play();
+	}
+
+	private void scheduleStartupUpdateCheck() {
+		long now = System.currentTimeMillis();
+		if (!UpdateCheckService.shouldAutoCheck(appSettings.isCheckUpdatesOnStartup(),
+				appSettings.lastUpdateCheckEpochMs(), now)) {
+			return;
+		}
+		startupUpdateTimer = new PauseTransition(Duration.seconds(2.5));
+		startupUpdateTimer.setOnFinished(event -> {
+			Thread worker = new Thread(() -> {
+				CheckResult result = UpdateCheckService.checkLatest();
+				if (result.status() != Status.ERROR) {
+					appSettings.setLastUpdateCheckEpochMs(System.currentTimeMillis());
+				}
+				if (result.status() == Status.UPDATE_AVAILABLE && result.release() != null) {
+					ReleaseInfo release = result.release();
+					String skipped = appSettings.skippedUpdateVersion();
+					if (!release.version().equalsIgnoreCase(skipped)) {
+						Platform.runLater(() -> showUpdateBadge(result));
+					}
+				}
+			}, "apiro-startup-update-check");
+			worker.setDaemon(true);
+			worker.start();
+		});
+		startupUpdateTimer.play();
+	}
+
+	private void showUpdateBadge(CheckResult result) {
+		discoveredUpdate = result;
+		if (updateBadgeButton == null || result == null || result.release() == null) {
+			return;
+		}
+		updateBadgeButton.setText("Update " + result.release().tagName());
+		updateBadgeButton.setTooltip(new Tooltip("Apiro " + result.release().tagName() + " is available — click for details"));
+		updateBadgeButton.setVisible(true);
+		updateBadgeButton.setManaged(true);
+	}
+
+	private void refreshUpdateBadgeAfterDialog() {
+		if (updateBadgeButton == null || discoveredUpdate == null || discoveredUpdate.release() == null) {
+			return;
+		}
+		String skipped = appSettings.skippedUpdateVersion();
+		if (discoveredUpdate.release().version().equalsIgnoreCase(skipped)) {
+			updateBadgeButton.setVisible(false);
+			updateBadgeButton.setManaged(false);
+		}
+	}
+
+	private Map<String, String> collectDiagnosticsMetadata() {
+		Map<String, String> meta = new LinkedHashMap<>();
+		meta.put("Theme", appSettings.theme().id() + " (" + appSettings.theme().name() + ")");
+		meta.put("Icon Pack", appSettings.iconPackId().isBlank() ? "default" : appSettings.iconPackId());
+		meta.put("TLS Verification", String.valueOf(appSettings.isSslVerification()));
+		meta.put("Session Cookies", String.valueOf(appSettings.isCookiesEnabled()));
+		meta.put("Startup Update Check", String.valueOf(appSettings.isCheckUpdatesOnStartup()));
+		meta.put("Open Projects Count", String.valueOf(session.projects().size()));
+		meta.put("Installed Plugins", String.valueOf(ThemeManager.get().plugins().plugins().size()));
+		return meta;
 	}
 
 	@FXML

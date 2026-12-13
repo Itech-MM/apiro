@@ -67,7 +67,9 @@ public final class WelcomePane extends VBox {
                     action("Open another project", Command.OPEN_PROJECT));
         } else {
             actions.getChildren().addAll(action("New project", Command.NEW_PROJECT),
-                    action("Open project", Command.OPEN_PROJECT));
+                    action("Open project", Command.OPEN_PROJECT),
+                    action("Try sample project", Command.LOAD_SAMPLE_PROJECT),
+                    action("Take 60-second workspace tour", Command.START_TOUR));
         }
         tips.getChildren().clear();
         for (String tip : open ? PROJECT_TIPS : EMPTY_TIPS) {

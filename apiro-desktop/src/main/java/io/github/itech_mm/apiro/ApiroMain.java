@@ -20,7 +20,10 @@ import io.github.itech_mm.apiro.ui.editor.ScenarioLogLanguage;
 import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsController;
 import io.github.itech_mm.apiro.ui.page.history.HistoryController;
 import io.github.itech_mm.apiro.ui.page.mocks.MocksController;
+import io.github.itech_mm.apiro.service.logging.LoggingBootstrap;
 import io.github.itech_mm.apiro.ui.theme.ThemeManager;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.geometry.Rectangle2D;
@@ -35,11 +38,15 @@ import javafx.util.Duration;
 @EnableApiClient
 public class ApiroMain extends ITechJavaFxApplication {
 
+    private static final Logger LOG = LogManager.getLogger(ApiroMain.class);
+
     @Property(key = "app.name", defaultValue = "Apiro")
     private String appName;
 
     @Override
     protected void onInit() throws Exception {
+        LoggingBootstrap.initialize();
+        LOG.info("Initializing Apiro Desktop routes, themes, and languages...");
         notifyPreloader(new StatusNotification(0.45, "Registering routes and styles..."));
         RouterConfig.setDarkModeKey("isDarkMode");
         router.getConfig().addStyleSheets(Objects.requireNonNull(getClass().getResource("/static/css/app.css")).toExternalForm());
@@ -61,6 +68,7 @@ public class ApiroMain extends ITechJavaFxApplication {
 
     @Override
     public void start(Stage primaryStage) throws Exception {
+        LoggingBootstrap.installCurrentThreadUncaughtHandler();
         notifyPreloader(new StatusNotification(0.68, "Loading typography..."));
         Platform.runLater(() -> loadFontsAndInitWindow(primaryStage));
     }
@@ -90,6 +98,7 @@ public class ApiroMain extends ITechJavaFxApplication {
             notifyPreloader(new StatusNotification(0.76, "Preparing main window..."));
             Platform.runLater(() -> initializeRouter(primaryStage));
         } catch (Exception error) {
+            LOG.error("Startup failed", error);
             onStartupFailure(error);
         }
     }
@@ -101,6 +110,7 @@ public class ApiroMain extends ITechJavaFxApplication {
             notifyPreloader(new StatusNotification(0.84, "Loading workspace..."));
             Platform.runLater(() -> navigateAndRestoreWorkspace(primaryStage));
         } catch (Exception error) {
+            LOG.error("Startup failed", error);
             onStartupFailure(error);
         }
     }
@@ -121,6 +131,7 @@ public class ApiroMain extends ITechJavaFxApplication {
             settle.setOnFinished(event -> revealPrimaryStage(primaryStage));
             settle.play();
         } catch (Exception error) {
+            LOG.error("Startup failed", error);
             onStartupFailure(error);
         }
     }
@@ -139,6 +150,7 @@ public class ApiroMain extends ITechJavaFxApplication {
             if (!primaryStage.isMaximized()) {
                 primaryStage.setMaximized(true);
             }
+            LOG.info("Apiro Desktop primary window ready");
             notifyPreloader(new ReadyNotification());
         });
     }

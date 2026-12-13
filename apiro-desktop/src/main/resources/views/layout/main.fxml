@@ -7,8 +7,9 @@
 <?import javafx.scene.layout.*?>
 <?import javafx.scene.image.*?>
 
-<BorderPane fx:id="rootPane" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
-            fx:controller="io.github.itech_mm.apiro.ui.layout.MainLayoutController" styleClass="app-shell">
+<StackPane fx:id="windowRoot" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="io.github.itech_mm.apiro.ui.layout.MainLayoutController">
+<BorderPane fx:id="rootPane" styleClass="app-shell">
     <top>
         <BorderPane fx:id="topBar" styleClass="top-bar">
             <left>
@@ -48,6 +49,20 @@
                             <MenuItem fx:id="runItem" text="Run Request" onAction="#onRun" />
                             <MenuItem fx:id="stopItem" text="Stop" onAction="#onStop" />
                         </Menu>
+                        <Menu text="Help">
+                            <MenuItem text="Interactive Workspace Tour" onAction="#onStartTour" />
+                            <MenuItem text="Load Sample Project" onAction="#onLoadSampleProject" />
+                            <MenuItem fx:id="shortcutsItem" text="Keyboard Shortcuts..." onAction="#onKeyboardShortcuts" />
+                            <MenuItem text="Documentation" onAction="#onOpenDocs" />
+                            <MenuItem text="Report an Issue..." onAction="#onReportIssue" />
+                            <SeparatorMenuItem />
+                            <MenuItem text="View Logs..." onAction="#onViewLogs" />
+                            <MenuItem text="Export Diagnostics..." onAction="#onExportDiagnostics" />
+                            <MenuItem text="Open Logs Folder" onAction="#onOpenLogsFolder" />
+                            <SeparatorMenuItem />
+                            <MenuItem text="Check for Updates..." onAction="#onCheckUpdates" />
+                            <MenuItem text="About Apiro" onAction="#onAbout" />
+                        </Menu>
                     </MenuBar>
                 </HBox>
             </left>
@@ -56,7 +71,7 @@
             </center>
             <right>
                 <HBox spacing="6" alignment="CENTER_RIGHT" BorderPane.alignment="CENTER_RIGHT">
-                    <HBox styleClass="env-box" spacing="4" alignment="CENTER_LEFT">
+                    <HBox fx:id="envBox" styleClass="env-box" spacing="4" alignment="CENTER_LEFT">
                         <Region fx:id="envDot" styleClass="env-dot, env-none" />
                         <ComboBox fx:id="envCombo" styleClass="env-combo" promptText="No environment" />
                     </HBox>
@@ -85,6 +100,8 @@
                             <Region styleClass="icon, icon-search" />
                         </graphic>
                     </Button>
+                    <Button fx:id="updateBadgeButton" text="Update" styleClass="update-pill-button"
+                            visible="false" managed="false" onAction="#onUpdateBadgeClicked" />
                     <Button fx:id="settingsButton" styleClass="icon-button" onAction="#onSettings">
                         <graphic>
                             <Region styleClass="icon, icon-settings" />
@@ -134,3 +151,4 @@
         </HBox>
     </bottom>
 </BorderPane>
+</StackPane>

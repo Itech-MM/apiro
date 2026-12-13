@@ -133,8 +133,8 @@
 				<version>0.1.0</version>
 				<configuration>
 					<name>apiro</name>
-					<vendor>Flexitech</vendor>
-					<version>1.0.0</version>
+					<vendor>Flexitech MM</vendor>
+					<version>${project.version}</version>
 					<mainClass>io.github.itech_mm.apiro.cli.ApiroCli</mainClass>
 					<cli>true</cli>
 					<copyLibs>false</copyLibs>

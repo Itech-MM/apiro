@@ -1,0 +1,262 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark GitHub Release as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify release build
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW="${{ inputs.version }}"
+            PRE="${{ inputs.prerelease }}"
+          else
+            RAW="${GITHUB_REF_NAME}"
+            if [[ "$RAW" == *-* ]]; then PRE="true"; else PRE="false"; fi
+          fi
+          VERSION="${RAW#v}"
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRE}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+
+      - name: Ensure Xvfb is available
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+          fi
+
+      - name: Stamp Maven version and run full test suite
+        run: |
+          mvn -B -ntp versions:set -DnewVersion="${{ steps.meta.outputs.version }}" -DgenerateBackupPoms=false
+          xvfb-run -a mvn -B -ntp verify
+
+  package:
+    name: Package (${{ matrix.label }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x64
+            os: windows-latest
+            platform: windows
+            arch: x64
+          - label: linux-amd64
+            os: ubuntu-latest
+            platform: linux
+            arch: amd64
+          - label: macos-arm64
+            os: macos-latest
+            platform: macos
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+
+      - name: Ensure WiX Toolset 3.x is on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $wixBin = Get-ChildItem "C:\Program Files (x86)\WiX Toolset v3.*\bin" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $wixBin) {
+            choco install wixtoolset --version=3.14.1 -y --no-progress
+            $wixBin = Get-ChildItem "C:\Program Files (x86)\WiX Toolset v3.*\bin" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if ($wixBin) {
+            "$($wixBin.FullName)" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            Write-Host "Using WiX at $($wixBin.FullName)"
+          }
+
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot dpkg-dev rpm
+
+      - name: Generate macOS .icns icon if not present
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          if [ ! -f apiro-desktop/src/main/packaging/logo.icns ]; then
+            mkdir -p /tmp/apiro.iconset
+            SRC="apiro-desktop/src/main/resources/static/logo/logo-128.png"
+            sips -z 16 16     "$SRC" --out /tmp/apiro.iconset/icon_16x16.png
+            sips -z 32 32     "$SRC" --out /tmp/apiro.iconset/icon_16x16@2x.png
+            sips -z 32 32     "$SRC" --out /tmp/apiro.iconset/icon_32x32.png
+            sips -z 64 64     "$SRC" --out /tmp/apiro.iconset/icon_32x32@2x.png
+            sips -z 128 128   "$SRC" --out /tmp/apiro.iconset/icon_128x128.png
+            sips -z 256 256   "$SRC" --out /tmp/apiro.iconset/icon_128x128@2x.png
+            sips -z 256 256   "$SRC" --out /tmp/apiro.iconset/icon_256x256.png
+            sips -z 512 512   "$SRC" --out /tmp/apiro.iconset/icon_256x256@2x.png
+            iconutil -c icns /tmp/apiro.iconset -o apiro-desktop/src/main/packaging/logo.icns
+          fi
+
+      - name: Stamp version and install shaded artifacts
+        shell: bash
+        run: |
+          VERSION="${{ needs.verify.outputs.version }}"
+          mvn -B -ntp versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+          mvn -B -ntp install -DskipTests
+
+      - name: Package native Desktop installer and CLI bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.verify.outputs.version }}"
+          PKG_VERSION="${VERSION%%-*}"
+          PLAT="${{ matrix.platform }}"
+          ARCH="${{ matrix.arch }}"
+          mkdir -p dist
+
+          # Build native desktop installer via flexitech-packager:publish (outputs to target/installer)
+          mvn -B -ntp flexitech-packager:publish -pl apiro-desktop -Dfx.version="$PKG_VERSION"
+
+          # Collect desktop native installer(s) with canonical names for UpdateCheckService
+          # (Avoids bash 4 globstar so macOS default bash 3.2 works cleanly)
+          FOUND_INSTALLER=0
+          if [ -d apiro-desktop/target/installer ]; then
+            while IFS= read -r -d '' f; do
+              EXT="${f##*.}"
+              cp "$f" "dist/Apiro-${VERSION}-${PLAT}-${ARCH}.${EXT}"
+              FOUND_INSTALLER=1
+            done < <(find apiro-desktop/target/installer -maxdepth 2 -type f \
+              \( -name '*.msi' -o -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.dmg' -o -name '*.pkg' \) -print0)
+          fi
+
+          if [ "$FOUND_INSTALLER" -eq 0 ]; then
+            echo "No native installer found in apiro-desktop/target/installer" >&2
+            exit 1
+          fi
+
+          # Package portable CLI archive
+          mkdir -p "dist/cli-stage/apiro-cli-${VERSION}"
+          cp "apiro-cli/target/apiro-cli-${VERSION}.jar" "dist/cli-stage/apiro-cli-${VERSION}/apiro-cli.jar"
+          if [ "$PLAT" = "windows" ]; then
+            cat <<'BAT' > "dist/cli-stage/apiro-cli-${VERSION}/apiro.bat"
+          @echo off
+          java -jar "%~dp0apiro-cli.jar" %*
+          BAT
+            (cd dist/cli-stage && 7z a -tzip "../apiro-cli-${VERSION}-${PLAT}-${ARCH}.zip" "apiro-cli-${VERSION}")
+          else
+            cat <<'SH' > "dist/cli-stage/apiro-cli-${VERSION}/apiro"
+          #!/usr/bin/env bash
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          exec java -jar "$DIR/apiro-cli.jar" "$@"
+          SH
+            chmod +x "dist/cli-stage/apiro-cli-${VERSION}/apiro"
+            tar -czf "dist/apiro-cli-${VERSION}-${PLAT}-${ARCH}.tar.gz" -C dist/cli-stage "apiro-cli-${VERSION}"
+          fi
+          rm -rf dist/cli-stage
+          ls -lh dist/
+
+      - name: Upload packaged release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.label }}
+          path: dist/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate public release repository token
+        shell: bash
+        env:
+          RELEASE_REPO_TOKEN: ${{ secrets.RELEASE_REPO_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_REPO_TOKEN" ]; then
+            echo "Error: secrets.RELEASE_REPO_TOKEN is not set. Create a Fine-grained PAT with Contents: Read & write on flexitech-mm/apiro and add it as RELEASE_REPO_TOKEN in this repository's Actions secrets." >&2
+            exit 1
+          fi
+
+      - name: Download all OS release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          TAG="${{ needs.verify.outputs.tag }}"
+          if [ -f "RELEASE_NOTES.md" ]; then
+            cp "RELEASE_NOTES.md" release-body.md
+          else
+            printf '## Apiro %s\n\n' "$TAG" > release-body.md
+            cat <<'EOF' >> release-body.md
+          Published by **Flexitech MM**.
+
+          ### Downloads
+          - **Windows (x64):** `.msi` / `.exe` installer
+          - **macOS (Apple Silicon):** `.dmg` installer
+          - **Linux (amd64):** `.deb` / `.rpm` package
+          - **Apiro CLI:** portable `.zip` / `.tar.gz` archive
+
+          ### Verify Checksums
+          Verify downloaded installers against `SHA256SUMS.txt` before installation.
+          EOF
+          fi
+
+      - name: Create GitHub Release on public distribution repo
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: flexitech-mm/apiro
+          token: ${{ secrets.RELEASE_REPO_TOKEN }}
+          tag_name: ${{ needs.verify.outputs.tag }}
+          name: Apiro ${{ needs.verify.outputs.tag }}
+          prerelease: ${{ needs.verify.outputs.prerelease == 'true' }}
+          generate_release_notes: false
+          body_path: release-body.md
+          files: release-assets/*
