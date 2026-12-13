@@ -53,6 +53,39 @@ jobs:
           java-version: 17
           cache: maven
 
+      - name: Configure resilient Maven mirror and retry policy
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.m2"
+          cat <<'XML' > "$HOME/.m2/settings.xml"
+          <settings>
+            <profiles>
+              <profile>
+                <id>google-maven-central</id>
+                <repositories>
+                  <repository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </repository>
+                </repositories>
+                <pluginRepositories>
+                  <pluginRepository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </pluginRepository>
+                </pluginRepositories>
+              </profile>
+            </profiles>
+            <activeProfiles>
+              <activeProfile>google-maven-central</activeProfile>
+            </activeProfiles>
+          </settings>
+          XML
+
       - name: Ensure Xvfb is available
         run: |
           if ! command -v xvfb-run >/dev/null 2>&1; then
@@ -61,9 +94,16 @@ jobs:
           fi
 
       - name: Stamp Maven version and run full test suite
+        shell: bash
         run: |
-          mvn -B -ntp versions:set -DnewVersion="${{ steps.meta.outputs.version }}" -DgenerateBackupPoms=false
-          xvfb-run -a mvn -B -ntp verify
+          VERSION="${{ steps.meta.outputs.version }}"
+          CURRENT_VERSION="$(grep -m1 '<version>' pom.xml | sed -E 's|.*<version>([^<]+)</version>.*|\1|' | tr -d '[:space:]')"
+          if [ "$CURRENT_VERSION" != "$VERSION" ]; then
+            mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 org.codehaus.mojo:versions-maven-plugin:2.18.0:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+          else
+            echo "POM version already matches $VERSION; skipping versions:set"
+          fi
+          xvfb-run -a mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 verify
 
   package:
     name: Package (${{ matrix.label }})
@@ -93,6 +133,39 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: maven
+
+      - name: Configure resilient Maven mirror and retry policy
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.m2"
+          cat <<'XML' > "$HOME/.m2/settings.xml"
+          <settings>
+            <profiles>
+              <profile>
+                <id>google-maven-central</id>
+                <repositories>
+                  <repository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </repository>
+                </repositories>
+                <pluginRepositories>
+                  <pluginRepository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </pluginRepository>
+                </pluginRepositories>
+              </profile>
+            </profiles>
+            <activeProfiles>
+              <activeProfile>google-maven-central</activeProfile>
+            </activeProfiles>
+          </settings>
+          XML
 
       - name: Ensure WiX Toolset 3.x is on PATH (Windows)
         if: runner.os == 'Windows'
@@ -136,8 +209,13 @@ jobs:
         shell: bash
         run: |
           VERSION="${{ needs.verify.outputs.version }}"
-          mvn -B -ntp versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
-          mvn -B -ntp install -DskipTests
+          CURRENT_VERSION="$(grep -m1 '<version>' pom.xml | sed -E 's|.*<version>([^<]+)</version>.*|\1|' | tr -d '[:space:]')"
+          if [ "$CURRENT_VERSION" != "$VERSION" ]; then
+            mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 org.codehaus.mojo:versions-maven-plugin:2.18.0:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+          else
+            echo "POM version already matches $VERSION; skipping versions:set"
+          fi
+          mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 install -DskipTests
 
       - name: Package native Desktop installer and CLI bundle
         shell: bash
@@ -150,7 +228,7 @@ jobs:
           mkdir -p dist
 
           # Build native desktop installer via flexitech-packager:publish (outputs to target/installer)
-          mvn -B -ntp flexitech-packager:publish -pl apiro-desktop -Dfx.version="$PKG_VERSION"
+          mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 -pl apiro-desktop io.github.itech-framework:flexitech-packager-maven-plugin:0.1.0:publish -Dfx.version="$PKG_VERSION"
 
           # Collect desktop native installer(s) with canonical names for UpdateCheckService
           # (Avoids bash 4 globstar so macOS default bash 3.2 works cleanly)

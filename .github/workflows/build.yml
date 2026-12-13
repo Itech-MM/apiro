@@ -27,6 +27,39 @@ jobs:
           java-version: 17
           cache: maven
 
+      - name: Configure resilient Maven mirror and retry policy
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.m2"
+          cat <<'XML' > "$HOME/.m2/settings.xml"
+          <settings>
+            <profiles>
+              <profile>
+                <id>google-maven-central</id>
+                <repositories>
+                  <repository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </repository>
+                </repositories>
+                <pluginRepositories>
+                  <pluginRepository>
+                    <id>google-maven-central</id>
+                    <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                    <releases><enabled>true</enabled></releases>
+                    <snapshots><enabled>false</enabled></snapshots>
+                  </pluginRepository>
+                </pluginRepositories>
+              </profile>
+            </profiles>
+            <activeProfiles>
+              <activeProfile>google-maven-central</activeProfile>
+            </activeProfiles>
+          </settings>
+          XML
+
       - name: Ensure Xvfb is available (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -37,11 +70,11 @@ jobs:
 
       - name: Run full test suite (Linux headless Xvfb)
         if: runner.os == 'Linux'
-        run: xvfb-run -a mvn -B -ntp verify
+        run: xvfb-run -a mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 verify
 
       - name: Run full test suite (Windows)
         if: runner.os == 'Windows'
-        run: mvn -B -ntp verify
+        run: mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 verify
 
       - name: Upload test reports on failure
         if: failure()
