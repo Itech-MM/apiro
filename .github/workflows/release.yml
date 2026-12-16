@@ -26,6 +26,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+
 jobs:
   verify:
     name: Verify release build
@@ -325,9 +329,16 @@ jobs:
           cp -R /tmp/apiro-dmg/*.app /Applications/
           hdiutil detach /tmp/apiro-dmg
           mkdir -p screenshots
+          echo "127.0.0.1 $(hostname)" | sudo tee -a /etc/hosts
           open /Applications/Apiro.app
-          sleep 30
+          sleep 45
+          open /Applications/Apiro.app
+          sleep 15
           screencapture -x screenshots/macos.png
+          cp "$HOME/.apiro/logs/apiro.log" screenshots/macos.log || true
+          for PID in $(pgrep -f '/Applications/Apiro.app/' || true); do
+            jstack "$PID" >> screenshots/macos-threads.txt 2>&1 || true
+          done
           pgrep -f '/Applications/Apiro.app/' > /dev/null
 
       - name: Upload screenshots
