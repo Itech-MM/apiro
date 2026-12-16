@@ -309,6 +309,7 @@ jobs:
           set -euo pipefail
           sudo apt-get install -y xvfb imagemagick
           DEB="$(ls dist/*.deb | head -1)"
+          sudo mkdir -p /usr/share/desktop-directories
           sudo apt-get install -y "./$DEB"
           export APP="$(dpkg -L "$(dpkg-deb -f "$DEB" Package)" | awk 'tolower($0) ~ /\/bin\/apiro$/')"
           mkdir -p screenshots

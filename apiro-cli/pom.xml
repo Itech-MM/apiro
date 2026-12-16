@@ -136,6 +136,7 @@
 					<vendor>Flexitech MM</vendor>
 					<mainClass>io.github.itech_mm.apiro.cli.ApiroCli</mainClass>
 					<cli>true</cli>
+					<macIdentifier>io.github.itechmm.apiro.cli</macIdentifier>
 					<copyLibs>false</copyLibs>
 					<icon>${project.basedir}/src/main/packaging/logo.ico</icon>
 					<linuxIcon>${project.basedir}/src/main/resources/static/logo/logo-128.png</linuxIcon>
