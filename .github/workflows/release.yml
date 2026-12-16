@@ -2,13 +2,20 @@ name: release
 
 on:
   push:
+    branches: [develop, uat]
     tags:
       - 'v*.*.*'
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Release version (e.g. 1.0.0)'
+      target:
+        description: 'uat = build only, release = publish to flexitech-mm/apiro'
         required: true
+        default: uat
+        type: choice
+        options: [uat, release]
+      version:
+        description: 'Version (e.g. 1.0.0), required for release'
+        required: false
         type: string
       prerelease:
         description: 'Mark GitHub Release as pre-release'
@@ -27,25 +34,43 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
+      publish: ${{ steps.meta.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Resolve release version
         id: meta
         shell: bash
+        env:
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RAW="${{ inputs.version }}"
-            PRE="${{ inputs.prerelease }}"
-          else
-            RAW="${GITHUB_REF_NAME}"
+          RAW=""
+          PRE="true"
+          PUBLISH="false"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            RAW="$INPUT_VERSION"
+            PRE="$INPUT_PRERELEASE"
+            if [ "$INPUT_TARGET" = "release" ]; then PUBLISH="true"; fi
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            RAW="$GITHUB_REF_NAME"
+            PUBLISH="true"
             if [[ "$RAW" == *-* ]]; then PRE="true"; else PRE="false"; fi
           fi
+          if [ -z "$RAW" ]; then
+            if [ "$PUBLISH" = "true" ]; then
+              echo "A version is required for a release" >&2
+              exit 1
+            fi
+            BASE="$(grep -m1 '<version>' pom.xml | sed -E 's|.*<version>([^<]+)</version>.*|\1|' | tr -d '[:space:]')"
+            RAW="${BASE%%-*}-uat.${GITHUB_RUN_NUMBER}"
+          fi
           VERSION="${RAW#v}"
-          TAG="v${VERSION}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${PRE}" >> "$GITHUB_OUTPUT"
+          echo "publish=${PUBLISH}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4
         with:
@@ -274,9 +299,45 @@ jobs:
           name: release-${{ matrix.label }}
           path: dist/*
 
+      - name: Screenshot installed app (Linux)
+        if: runner.os == 'Linux' && needs.verify.outputs.publish != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb imagemagick
+          DEB="$(ls dist/*.deb | head -1)"
+          sudo apt-get install -y "./$DEB"
+          export APP="$(dpkg -L "$(dpkg-deb -f "$DEB" Package)" | awk 'tolower($0) ~ /\/bin\/apiro$/')"
+          mkdir -p screenshots
+          xvfb-run -a -s "-screen 0 1440x900x24" bash -c '"$APP" > screenshots/linux.log 2>&1 & PID=$!; sleep 30; import -window root screenshots/linux.png; kill -0 $PID && kill $PID'
+
+      - name: Screenshot installed app (macOS)
+        if: runner.os == 'macOS' && needs.verify.outputs.publish != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          DMG="$(ls dist/*.dmg | head -1)"
+          hdiutil attach "$DMG" -nobrowse -noautoopen -mountpoint /tmp/apiro-dmg
+          cp -R /tmp/apiro-dmg/*.app /Applications/
+          hdiutil detach /tmp/apiro-dmg
+          mkdir -p screenshots
+          open /Applications/Apiro.app
+          sleep 30
+          screencapture -x screenshots/macos.png
+          pgrep -f '/Applications/Apiro.app/' > /dev/null
+
+      - name: Upload screenshots
+        if: always() && runner.os != 'Windows' && needs.verify.outputs.publish != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-${{ matrix.label }}
+          path: screenshots/
+          if-no-files-found: ignore
+
   publish:
     name: Publish GitHub Release
     needs: [verify, package]
+    if: needs.verify.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
