@@ -31,6 +31,7 @@ public class KeyValueRowView {
 
     private KeyValueRow row;
     private Runnable onRemove;
+    private boolean bound;
     private final ChangeListener<Boolean> enabledListener = (observable, oldValue, newValue) -> syncStyle();
 
     @DefaultConstructor
@@ -44,19 +45,42 @@ public class KeyValueRowView {
 
     @OnInit
     private void init() {
+        bind();
+    }
+
+    public void rebind(KeyValueRow nextRow, Runnable nextOnRemove) {
+        unbind();
+        this.row = nextRow;
+        this.onRemove = nextOnRemove;
+        bind();
+    }
+
+    public void unbind() {
+        if (!bound || row == null) {
+            return;
+        }
+        enabledCheck.selectedProperty().unbindBidirectional(row.enabledProperty());
+        keyField.valueProperty().unbindBidirectional(row.keyProperty());
+        valueField.valueProperty().unbindBidirectional(row.valueProperty());
+        row.enabledProperty().removeListener(enabledListener);
+        bound = false;
+    }
+
+    private void bind() {
+        if (bound || row == null) {
+            return;
+        }
         enabledCheck.selectedProperty().bindBidirectional(row.enabledProperty());
         keyField.valueProperty().bindBidirectional(row.keyProperty());
         valueField.valueProperty().bindBidirectional(row.valueProperty());
         row.enabledProperty().addListener(enabledListener);
+        bound = true;
         syncStyle();
     }
 
     @PreDestroy
     private void destroy() {
-        enabledCheck.selectedProperty().unbindBidirectional(row.enabledProperty());
-        keyField.valueProperty().unbindBidirectional(row.keyProperty());
-        valueField.valueProperty().unbindBidirectional(row.valueProperty());
-        row.enabledProperty().removeListener(enabledListener);
+        unbind();
     }
 
     public HBox getRoot() {
@@ -69,12 +93,14 @@ public class KeyValueRowView {
 
     @FXML
     private void onRemoveClicked() {
-        onRemove.run();
+        if (onRemove != null) {
+            onRemove.run();
+        }
     }
 
     private void syncStyle() {
         root.getStyleClass().remove(DISABLED_STYLE);
-        if (!row.isEnabled()) {
+        if (row != null && !row.isEnabled()) {
             root.getStyleClass().add(DISABLED_STYLE);
         }
     }

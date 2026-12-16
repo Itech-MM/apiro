@@ -17,7 +17,9 @@ import io.github.itech_framework.java_fx.annotations.FxUse;
 import io.github.itech_framework.java_fx.annotations.components.FxScope;
 import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_framework.java_fx.router.Router;
+import io.github.itech_framework.java_fx.loader.FxControllerLoader;
 import io.github.itech_framework.java_fx.router.core.Routable;
+import io.github.itech_mm.apiro.ApiroMain;
 import io.github.itech_framework.java_fx.ui.layout.LayoutController;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
@@ -90,6 +92,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 import io.github.itech_mm.apiro.service.app.AppBuildInfo;
 import io.github.itech_mm.apiro.service.logging.LoggingBootstrap;
 import io.github.itech_mm.apiro.service.project.SampleProjectFactory;
@@ -335,13 +338,69 @@ public class MainLayoutController extends LayoutController implements Routable {
 		}
 	};
 	private final ChangeListener<Node> focusOwnerListener = (obs, oldNode, newNode) -> onFocusOwnerChanged(newNode);
+	private final Map<String, CachedPage> cachedPages = new LinkedHashMap<>();
+	private final Consumer<String> pageSwitcher = this::switchPage;
+	private boolean initialPageRecorded;
+
+	private static final class CachedPage {
+		private final Parent root;
+		private final Object controller;
+
+		private CachedPage(Parent root, Object controller) {
+			this.root = root;
+			this.controller = controller;
+		}
+	}
 
 	@Override
 	public void setContent(Parent content) {
+		if (!initialPageRecorded && navigation != null) {
+			initialPageRecorded = true;
+			cachedPages.put(navigation.current(), new CachedPage(content, null));
+		}
+		installContent(content);
+	}
+
+	private void installContent(Parent content) {
 		contentContainer.getChildren().setAll(content);
 		if (dropOverlay != null) {
 			contentContainer.getChildren().add(dropOverlay);
 		}
+	}
+
+	private void switchPage(String page) {
+		CachedPage cached = cachedPages.get(page);
+		if (cached == null) {
+			String fxml = fxmlPathFor(page);
+			if (fxml == null) {
+				return;
+			}
+			try {
+				FxControllerLoader.Result<Parent, Object> loaded = FxControllerLoader.loadWithResult(ApiroMain.class, fxml);
+				cached = new CachedPage(loaded.getRoot(), loaded.getController());
+				cachedPages.put(page, cached);
+				installContent(cached.root);
+				if (cached.controller instanceof Routable routable) {
+					routable.onNavigate(null);
+				}
+			} catch (Exception error) {
+				LOG.error("Failed to load page {}", page, error);
+				return;
+			}
+		} else {
+			installContent(cached.root);
+		}
+		syncRail();
+	}
+
+	private static String fxmlPathFor(String page) {
+		return switch (page) {
+		case Pages.WORKSPACE -> "/views/workspace-view.fxml";
+		case Pages.ENVIRONMENTS -> "/views/page/environments-view.fxml";
+		case Pages.HISTORY -> "/views/page/history-view.fxml";
+		case Pages.MOCKS -> "/views/page/mocks-view.fxml";
+		default -> null;
+		};
 	}
 
 	@Override
@@ -387,6 +446,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		syncEnvironments(session.project());
 		refreshRunState();
 		syncRail();
+		navigation.registerHost(pageSwitcher);
 
 		Platform.runLater(session::restore);
 		scheduleFirstRunTour();
@@ -395,6 +455,13 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@Override
 	public void dispose() {
+		navigation.unregisterHost(pageSwitcher);
+		for (CachedPage page : cachedPages.values()) {
+			if (page.controller != null) {
+				FxControllerLoader.dispose(page.controller);
+			}
+		}
+		cachedPages.clear();
 		if (quickPanel != null) {
 			if (quickSplit != null) {
 				appSettings.setQuickPanelWidth(quickWidth);

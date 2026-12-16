@@ -65,6 +65,7 @@ public final class IconPackCatalog {
         map.put("folder-plus", List.of(".icon-folder-plus"));
         map.put("edit", List.of(".icon-edit"));
         map.put("copy", List.of(".icon-copy"));
+        map.put("refresh", List.of(".icon-refresh"));
         map.put("trash", List.of(".icon-trash"));
         map.put("save", List.of(".icon-save"));
         map.put("wrap", List.of(".icon-wrap"));

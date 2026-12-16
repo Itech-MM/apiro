@@ -84,7 +84,7 @@ public class AppSettings {
     private final ReadOnlyBooleanWrapper cookiesEnabled =
             new ReadOnlyBooleanWrapper(AppSettingsValidator.DEFAULT_COOKIES_ENABLED);
     private final BooleanProperty quickPanelVisible = new SimpleBooleanProperty(false);
-    private int quickPanelWidth = 320;
+    private int quickPanelWidth = 360;
     private final BooleanProperty workspaceSplitHorizontal = new SimpleBooleanProperty(false);
     private final BooleanProperty sidebarVisible = new SimpleBooleanProperty(true);
     private final ObjectProperty<GridUnit> diagramGridUnit =
@@ -123,7 +123,7 @@ public class AppSettings {
         sslVerification.set(loadBoolean(SSL_VERIFICATION_KEY, baseSsl));
         cookiesEnabled.set(loadBoolean(COOKIES_ENABLED_KEY, baseCookies));
         quickPanelVisible.set(loadBoolean(QUICK_PANEL_KEY, false));
-        quickPanelWidth = loadInt(QUICK_PANEL_WIDTH_KEY, 320, 240, 640);
+        quickPanelWidth = loadInt(QUICK_PANEL_WIDTH_KEY, 360, 320, 640);
         workspaceSplitHorizontal.set(loadBoolean(WORKSPACE_SPLIT_HORIZONTAL_KEY, false));
         sidebarVisible.set(loadBoolean(SIDEBAR_VISIBLE_KEY, true));
         GridUnit loadedUnit = GridUnit.fromKey(loadString(DIAGRAM_GRID_UNIT_KEY,
@@ -248,7 +248,7 @@ public class AppSettings {
     }
 
     public void setQuickPanelWidth(double width) {
-        quickPanelWidth = (int) Math.max(240, Math.min(640, Math.round(width)));
+        quickPanelWidth = (int) Math.max(320, Math.min(640, Math.round(width)));
         saveValue(QUICK_PANEL_WIDTH_KEY, String.valueOf(quickPanelWidth));
     }
 

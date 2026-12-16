@@ -273,6 +273,33 @@
     -fx-max-height: 14;
 }
 
+.icon-sm.icon-copy {
+    -fx-min-width: 10.4;
+    -fx-pref-width: 10.4;
+    -fx-max-width: 10.4;
+    -fx-min-height: 12;
+    -fx-pref-height: 12;
+    -fx-max-height: 12;
+}
+
+.icon-refresh {
+    -fx-min-width: 14;
+    -fx-pref-width: 14;
+    -fx-max-width: 14;
+    -fx-min-height: 14;
+    -fx-pref-height: 14;
+    -fx-max-height: 14;
+}
+
+.icon-sm.icon-refresh {
+    -fx-min-width: 12;
+    -fx-pref-width: 12;
+    -fx-max-width: 12;
+    -fx-min-height: 12;
+    -fx-pref-height: 12;
+    -fx-max-height: 12;
+}
+
 .icon-trash {
     -fx-min-width: 10.9;
     -fx-pref-width: 10.9;
@@ -1142,11 +1169,11 @@
 
 .diagram-card {
     -fx-background-color: -app-layer;
-    -fx-background-radius: 10;
+    -fx-background-radius: 8;
     -fx-border-color: -fx-border-base;
-    -fx-border-radius: 10;
-    -fx-border-width: 1.5;
-    -fx-effect: dropshadow(gaussian, -dg-shadow, 6, 0, 0, 1);
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-effect: null;
 }
 
 .diagram-node.state-passed .diagram-card { -fx-border-color: -fx-success; }
@@ -1157,7 +1184,8 @@
 
 .diagram-node.selected .diagram-card {
     -fx-border-color: -fx-primary;
-    -fx-effect: dropshadow(gaussian, -dg-select-glow, 8, 0.1, 0, 0);
+    -fx-border-width: 1.5;
+    -fx-effect: null;
 }
 
 .diagram-node-head {
@@ -1532,7 +1560,7 @@
     -fx-border-radius: 8;
     -fx-border-width: 1;
     -fx-padding: 4;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.10), 12, 0, 0, 4);
+    -fx-effect: null;
 }
 
 .combo-box-popup .list-cell {
@@ -2586,7 +2614,8 @@
 
 .diagram-node.drop-target .diagram-card {
     -fx-border-color: -fx-primary;
-    -fx-effect: dropshadow(gaussian, -dg-select-glow, 10, 0.25, 0, 0);
+    -fx-border-width: 1.5;
+    -fx-effect: null;
 }
 
 .diagram-port-out {
@@ -3039,7 +3068,9 @@
 .toggle-button.quick-tab {
     -fx-background-color: transparent;
     -fx-background-radius: 8;
+    -fx-padding: 5 8 5 8;
     -fx-text-fill: -app-muted;
+    -fx-text-overrun: ellipsis;
 }
 
 .toggle-button.quick-tab:selected {
@@ -3539,7 +3570,7 @@
     -fx-border-radius: 12;
     -fx-background-radius: 12;
     -fx-padding: 24 36 24 36;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.28), 20, 0.1, 0, 6);
+    -fx-effect: null;
 }
 
 .import-drop-title {
@@ -3582,7 +3613,7 @@
     -fx-border-radius: 10;
     -fx-background-radius: 10;
     -fx-padding: 16 18 16 18;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.30), 22, 0.12, 0, 8);
+    -fx-effect: null;
 }
 
 .tour-step-badge {
@@ -3669,4 +3700,135 @@
 .tour-card .button.tour-btn-ghost:hover {
     -fx-background-color: -fx-control-hover;
     -fx-text-fill: -fx-text-color;
+}
+
+.top-bar {
+    -fx-padding: 0 8 0 6;
+    -fx-min-height: 32;
+    -fx-pref-height: 32;
+    -fx-max-height: 32;
+}
+
+.combo-box.project-combo,
+.combo-box.project-combo:focused {
+    -fx-min-height: 26;
+    -fx-pref-height: 26;
+    -fx-max-height: 26;
+}
+
+.env-box {
+    -fx-min-height: 24;
+    -fx-pref-height: 24;
+    -fx-max-height: 24;
+    -fx-padding: 0 2 0 7;
+}
+
+.button.run-button,
+.button.run-button:focused {
+    -fx-background-radius: 6;
+    -fx-padding: 0 8 0 8;
+    -fx-min-height: 24;
+    -fx-pref-height: 24;
+    -fx-max-height: 24;
+}
+
+.button.icon-button,
+.button.icon-button:focused {
+    -fx-min-width: 26;
+    -fx-pref-width: 26;
+    -fx-max-width: 26;
+    -fx-min-height: 26;
+    -fx-pref-height: 26;
+    -fx-max-height: 26;
+}
+
+.button.icon-button-sm,
+.button.icon-button-sm:focused {
+    -fx-min-width: 24;
+    -fx-pref-width: 24;
+    -fx-max-width: 24;
+    -fx-min-height: 24;
+    -fx-pref-height: 24;
+    -fx-max-height: 24;
+}
+
+.rail {
+    -fx-padding: 8 0 8 0;
+    -fx-min-width: 36;
+    -fx-pref-width: 36;
+    -fx-max-width: 36;
+}
+
+.button.rail-button,
+.button.rail-button:focused {
+    -fx-background-radius: 6;
+    -fx-min-width: 26;
+    -fx-pref-width: 26;
+    -fx-max-width: 26;
+    -fx-min-height: 26;
+    -fx-pref-height: 26;
+    -fx-max-height: 26;
+}
+
+.panel-header {
+    -fx-min-height: 30;
+    -fx-pref-height: 30;
+    -fx-max-height: 30;
+}
+
+.request-tree .tree-cell {
+    -fx-background-radius: 4;
+}
+
+.request-tree .tree-disclosure-node {
+    -fx-min-height: 24;
+}
+
+.status-bar {
+    -fx-padding: 0 12 0 12;
+    -fx-min-height: 22;
+    -fx-pref-height: 22;
+    -fx-max-height: 22;
+}
+
+.request-tabs {
+    -fx-tab-min-height: 22;
+    -fx-tab-max-height: 22;
+}
+
+.request-tabs > .tab-header-area > .headers-region > .tab {
+    -fx-padding: 2 8 2 10;
+}
+
+.breadcrumb-bar {
+    -fx-padding: 2 10 2 10;
+}
+
+.url-bar {
+    -fx-padding: 4 10 4 8;
+    -fx-min-height: 34;
+    -fx-pref-height: 34;
+    -fx-max-height: 34;
+}
+
+.url-group {
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+}
+
+.url-group .variable-field.single-line .code-area,
+.url-group .url-field .text-field {
+    -fx-padding: 2 0 2 0;
+}
+
+.text-field.url-field,
+.text-field.url-field:focused {
+    -fx-font-size: 13px;
+}
+
+.section-row {
+    -fx-padding: 0 12 0 12;
+    -fx-min-height: 24;
+    -fx-pref-height: 24;
+    -fx-max-height: 24;
 }

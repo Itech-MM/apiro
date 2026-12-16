@@ -62,8 +62,8 @@ public class ApiroPreloader extends Preloader {
     private static final double HEIGHT = 360;
     private static final double CORNER_ARC = 24;
     private static final double FRAMEWORK_PROGRESS_SHARE = 0.42;
-    private static final Duration PROGRESS_ANIM_DURATION = Duration.millis(200);
-    private static final Duration FADE_OUT_DURATION = Duration.millis(180);
+    private static final Duration PROGRESS_ANIM_DURATION = Duration.millis(60);
+    private static final Duration FADE_OUT_DURATION = Duration.millis(90);
 
     private Stage stage;
     private StackPane root;
@@ -300,13 +300,17 @@ public class ApiroPreloader extends Preloader {
     private void finishAndHide() {
         closing = true;
         highestProgress = 1.0;
+        if (progressTimeline != null) {
+            progressTimeline.stop();
+        }
+        progressValue.set(1.0);
         if (statusLabel != null) {
             statusLabel.setText("Ready");
         }
         if (percentLabel != null) {
             percentLabel.setText("100%");
         }
-        animateBarTo(1.0, this::fadeOutAndClose);
+        fadeOutAndClose();
     }
 
     private void fadeOutAndClose() {

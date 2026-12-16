@@ -6,6 +6,7 @@ import io.github.itech_mm.apiro.service.app.AppBuildInfo;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import java.io.InputStream;
 import java.util.List;
+import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Hyperlink;
@@ -66,7 +67,13 @@ public final class AboutDialog extends AbstractFxDialog {
         tagline.setWrapText(true);
         Label vendor = new Label("Published by Flexitech MM");
         vendor.getStyleClass().add("settings-field-label");
-        hero.getChildren().add(new VBox(3, appTitle, tagline, vendor));
+        Label poweredLabel = new Label("Powered by");
+        poweredLabel.getStyleClass().add("settings-field-label");
+        Hyperlink frameworkLink = link("F3 framework", "https://github.com/itech-framework/core", status);
+        frameworkLink.setPadding(Insets.EMPTY);
+        HBox poweredBy = new HBox(4, poweredLabel, frameworkLink);
+        poweredBy.setAlignment(Pos.CENTER_LEFT);
+        hero.getChildren().add(new VBox(3, appTitle, tagline, vendor, poweredBy));
 
         TextArea summaryArea = new TextArea(info.systemSummary());
         summaryArea.setEditable(false);

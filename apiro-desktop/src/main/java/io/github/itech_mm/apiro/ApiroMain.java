@@ -24,14 +24,11 @@ import io.github.itech_mm.apiro.service.logging.LoggingBootstrap;
 import io.github.itech_mm.apiro.ui.theme.ThemeManager;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import javafx.animation.PauseTransition;
-import javafx.application.Platform;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Scene;
 import javafx.scene.image.Image;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
-import javafx.util.Duration;
 
 @ComponentScan(basePackage = "io.github.itech_mm.apiro")
 @EnableJavaFx
@@ -69,11 +66,6 @@ public class ApiroMain extends ITechJavaFxApplication {
     @Override
     public void start(Stage primaryStage) throws Exception {
         LoggingBootstrap.installCurrentThreadUncaughtHandler();
-        notifyPreloader(new StatusNotification(0.68, "Loading typography..."));
-        Platform.runLater(() -> loadFontsAndInitWindow(primaryStage));
-    }
-
-    private void loadFontsAndInitWindow(Stage primaryStage) {
         try {
             MonoFont.load();
             ThemeManager.get().attach();
@@ -87,6 +79,7 @@ public class ApiroMain extends ITechJavaFxApplication {
                 primaryStage.setWidth(Math.max(900, visualBounds.getWidth()));
                 primaryStage.setHeight(Math.max(600, visualBounds.getHeight()));
             }
+            primaryStage.setMaximized(true);
             primaryStage.getIcons().addAll(
                     new Image(getClass().getResourceAsStream("/static/logo/logo-24.png")),
                     new Image(getClass().getResourceAsStream("/static/logo/logo-32.png")),
@@ -94,65 +87,21 @@ public class ApiroMain extends ITechJavaFxApplication {
                     new Image(getClass().getResourceAsStream("/static/logo/logo-80.png")),
                     new Image(getClass().getResourceAsStream("/static/logo/logo-128.png"))
             );
-
-            notifyPreloader(new StatusNotification(0.76, "Preparing main window..."));
-            Platform.runLater(() -> initializeRouter(primaryStage));
-        } catch (Exception error) {
-            LOG.error("Startup failed", error);
-            onStartupFailure(error);
-        }
-    }
-
-    private void initializeRouter(Stage primaryStage) {
-        try {
+            notifyPreloader(new StatusNotification(0.8, "Loading workspace..."));
             router.getConfig().addStyleSheets(MonoFont.stylesheet());
             router.initialize(ApiroMain.class, primaryStage);
-            notifyPreloader(new StatusNotification(0.84, "Loading workspace..."));
-            Platform.runLater(() -> navigateAndRestoreWorkspace(primaryStage));
-        } catch (Exception error) {
-            LOG.error("Startup failed", error);
-            onStartupFailure(error);
-        }
-    }
-
-    private void navigateAndRestoreWorkspace(Stage primaryStage) {
-        try {
             router.to(Pages.WORKSPACE);
             Scene scene = primaryStage.getScene();
             if (scene != null) {
                 ThemeManager.get().applyTo(scene);
-                if (scene.getRoot() != null) {
-                    scene.getRoot().applyCss();
-                    scene.getRoot().layout();
-                }
             }
-            notifyPreloader(new StatusNotification(0.94, "Restoring open project..."));
-            PauseTransition settle = new PauseTransition(Duration.millis(45));
-            settle.setOnFinished(event -> revealPrimaryStage(primaryStage));
-            settle.play();
+            primaryStage.show();
+            LOG.info("Apiro Desktop primary window ready");
+            notifyPreloader(new ReadyNotification());
         } catch (Exception error) {
             LOG.error("Startup failed", error);
             onStartupFailure(error);
         }
-    }
-
-    private void revealPrimaryStage(Stage primaryStage) {
-        Scene scene = primaryStage.getScene();
-        if (scene != null) {
-            ThemeManager.get().applyTo(scene);
-            if (scene.getRoot() != null) {
-                scene.getRoot().applyCss();
-                scene.getRoot().layout();
-            }
-        }
-        primaryStage.show();
-        Platform.runLater(() -> {
-            if (!primaryStage.isMaximized()) {
-                primaryStage.setMaximized(true);
-            }
-            LOG.info("Apiro Desktop primary window ready");
-            notifyPreloader(new ReadyNotification());
-        });
     }
 
     public static void main(String[] args) throws Exception {

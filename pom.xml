@@ -6,7 +6,7 @@
 
     <groupId>io.github.itech-mm.apiro</groupId>
     <artifactId>apiro-parent</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
     <packaging>pom</packaging>
 
     <modules>
@@ -19,7 +19,7 @@
         <maven.compiler.source>17</maven.compiler.source>
         <maven.compiler.target>17</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <apiro.spec.version>1.0.0</apiro.spec.version>
+        <apiro.spec.version>1.0.1</apiro.spec.version>
         <javafx.version>21.0.13</javafx.version>
     </properties>
 

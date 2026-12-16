@@ -97,13 +97,16 @@ public final class LogViewerDialog extends AbstractFxDialog {
         severityFilter.setPrefWidth(92);
 
         searchField.setPromptText("Filter log lines...");
+        searchField.setMinWidth(140);
         HBox.setHgrow(searchField, Priority.ALWAYS);
 
         Label levelLabel = new Label("Level:");
         levelLabel.getStyleClass().add("settings-field-label");
+        levelLabel.setMinWidth(Region.USE_PREF_SIZE);
         levelCombo.getItems().setAll(LoggingBootstrap.supportedLevels());
         levelCombo.getSelectionModel().select(appSettings != null ? appSettings.logLevel() : LoggingBootstrap.currentLevel());
         levelCombo.setPrefWidth(88);
+        levelCombo.setMinWidth(Region.USE_PREF_SIZE);
         levelCombo.valueProperty().addListener((obs, oldVal, next) -> {
             if (next != null) {
                 if (appSettings != null) {
@@ -115,13 +118,10 @@ public final class LogViewerDialog extends AbstractFxDialog {
         });
 
         autoRefresh.setSelected(true);
-        Button refreshButton = new Button("Refresh");
-        refreshButton.getStyleClass().add("settings-browse-button");
-        refreshButton.setOnAction(event -> reloadFileListAndContents(false));
+        autoRefresh.setMinWidth(Region.USE_PREF_SIZE);
 
-        Button copyButton = new Button("Copy");
-        copyButton.getStyleClass().add("settings-browse-button");
-        copyButton.setOnAction(event -> copyVisible());
+        Button refreshButton = iconAction("icon-refresh", "Refresh logs", () -> reloadFileListAndContents(false));
+        Button copyButton = iconAction("icon-copy", "Copy visible logs", this::copyVisible);
 
         HBox toolbar = new HBox(8, fileCombo, severityFilter, searchField, levelLabel, levelCombo,
                 autoRefresh, refreshButton, copyButton);
@@ -146,14 +146,17 @@ public final class LogViewerDialog extends AbstractFxDialog {
 
         Button openFolderBtn = new Button("Open Logs Folder");
         openFolderBtn.getStyleClass().add("dialog-close-button");
+        openFolderBtn.setMinWidth(Region.USE_PREF_SIZE);
         openFolderBtn.setOnAction(event -> openLogsFolder());
 
         Button exportDiagBtn = new Button("Export Diagnostics...");
         exportDiagBtn.getStyleClass().add("dialog-action-button");
+        exportDiagBtn.setMinWidth(Region.USE_PREF_SIZE);
         exportDiagBtn.setOnAction(event -> exportDiagnostics(owner, diagnosticsMetadata, status));
 
         Button closeBtn = new Button("Close");
         closeBtn.getStyleClass().add("dialog-close-button");
+        closeBtn.setMinWidth(Region.USE_PREF_SIZE);
         closeBtn.setOnAction(event -> close());
 
         HBox buttons = new HBox(8, openFolderBtn, exportDiagBtn, closeBtn);
@@ -251,6 +254,18 @@ public final class LogViewerDialog extends AbstractFxDialog {
     @Override
     protected void afterClosed() {
         tailTimer.stop();
+    }
+
+    private static Button iconAction(String iconClass, String tooltip, Runnable action) {
+        Button button = new Button();
+        button.getStyleClass().addAll("icon-button", "icon-button-sm");
+        Region icon = new Region();
+        icon.getStyleClass().addAll("icon", "icon-sm", iconClass);
+        button.setGraphic(icon);
+        button.setTooltip(new Tooltip(tooltip));
+        button.setFocusTraversable(false);
+        button.setOnAction(event -> action.run());
+        return button;
     }
 
     private HBox buildHeader() {

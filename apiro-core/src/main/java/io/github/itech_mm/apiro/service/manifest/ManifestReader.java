@@ -1,16 +1,21 @@
 package io.github.itech_mm.apiro.service.manifest;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonDeserializationContext;
+import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import io.github.itech_mm.apiro.spec.Handler;
 import io.github.itech_mm.apiro.spec.Manifest;
 import io.github.itech_mm.apiro.spec.ManifestValidator;
 import io.github.itech_mm.apiro.spec.Schema;
 import java.io.IOException;
+import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,7 +28,10 @@ import java.util.Set;
 
 public final class ManifestReader {
 
-    private static final Gson GSON = new Gson();
+    private static final Gson DEFAULT_GSON = new Gson();
+    private static final Gson GSON = new GsonBuilder()
+            .registerTypeAdapter(Handler.class, (JsonDeserializer<Handler>) ManifestReader::deserializeHandler)
+            .create();
     private static final int MAX_PROBLEMS_SHOWN = 5;
 
     private ManifestReader() {
@@ -104,6 +112,31 @@ public final class ManifestReader {
         return new ManifestDocument(manifest, extras);
     }
 
+    private static Handler deserializeHandler(JsonElement json, Type typeOfT, JsonDeserializationContext context) {
+        if (json == null || json.isJsonNull()) {
+            return null;
+        }
+        if (json.isJsonObject()) {
+            return DEFAULT_GSON.fromJson(json, Handler.class);
+        }
+        if (json.isJsonPrimitive() && json.getAsJsonPrimitive().isString()) {
+            String raw = json.getAsString().trim();
+            if (raw.isEmpty()) {
+                return null;
+            }
+            Handler handler = new Handler();
+            int dot = raw.lastIndexOf('.');
+            if (dot > 0 && dot < raw.length() - 1) {
+                handler.setClassName(raw.substring(0, dot));
+                handler.setMethodName(raw.substring(dot + 1));
+            } else {
+                handler.setMethodName(raw);
+            }
+            return handler;
+        }
+        throw new JsonParseException("Expected Handler object or string");
+    }
+
     private static ManifestExtras parseExtras(JsonObject root, Manifest manifest, List<String> problems) {
         if (root == null) {
             return ManifestExtras.EMPTY;
@@ -168,7 +201,7 @@ public final class ManifestReader {
                     String contentType = optionalString(obj.get("contentType"));
                     Schema schema = parseSchema(obj.get("schema"), where + ".schema", schemas, problems);
                     String exception = optionalString(obj.get("exception"));
-                    String handler = optionalString(obj.get("handler"));
+                    String handler = handlerLabel(obj.get("handler"));
                     errors.add(new DeclaredError(status, contentType, schema, exception, handler));
                 }
             }
@@ -210,6 +243,25 @@ public final class ManifestReader {
 
     private static String optionalString(JsonElement el) {
         return el != null && el.isJsonPrimitive() ? el.getAsString() : "";
+    }
+
+    private static String handlerLabel(JsonElement el) {
+        if (el == null || el.isJsonNull()) {
+            return "";
+        }
+        if (el.isJsonPrimitive()) {
+            return el.getAsString();
+        }
+        if (el.isJsonObject()) {
+            JsonObject obj = el.getAsJsonObject();
+            String className = optionalString(obj.get("className")).trim();
+            String methodName = optionalString(obj.get("methodName")).trim();
+            if (!className.isEmpty() && !methodName.isEmpty()) {
+                return className + "." + methodName;
+            }
+            return methodName.isEmpty() ? className : methodName;
+        }
+        return "";
     }
 
     private static Schema parseSchema(JsonElement el, String where, Map<String, Schema> schemas,

@@ -27,11 +27,11 @@ import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.OverrunStyle;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
-import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -46,11 +46,11 @@ import javafx.util.StringConverter;
  */
 public final class QuickSettingsPanel {
 
-    public static final double MIN_WIDTH = 240;
+    public static final double MIN_WIDTH = 320;
 
     public static final double MAX_WIDTH = 640;
 
-    public static final double DEFAULT_WIDTH = 320;
+    public static final double DEFAULT_WIDTH = 360;
 
     private static final double APPLY_DELAY_MILLIS = 400;
 
@@ -280,10 +280,11 @@ public final class QuickSettingsPanel {
                 tabs.selectToggle(was);
             }
         });
-        variablesTab.getStyleClass().add("quick-tab");
-        beforeSendTab.getStyleClass().add("quick-tab");
-        afterResponseTab.getStyleClass().add("quick-tab");
-        FlowPane tabBar = new FlowPane(4, 4, variablesTab, beforeSendTab, afterResponseTab);
+        configureHeaderTab(variablesTab);
+        configureHeaderTab(beforeSendTab);
+        configureHeaderTab(afterResponseTab);
+        HBox tabBar = new HBox(4, variablesTab, beforeSendTab, afterResponseTab);
+        tabBar.setAlignment(Pos.CENTER_LEFT);
         tabBar.getStyleClass().add("quick-tabs");
 
         requestTitle.getStyleClass().add("quick-section-title");
@@ -306,7 +307,11 @@ public final class QuickSettingsPanel {
             }
         });
         projectScope.getStyleClass().add("quick-tab");
+        projectScope.setTextOverrun(OverrunStyle.ELLIPSIS);
+        projectScope.setMinWidth(0);
         requestScope.getStyleClass().add("quick-tab");
+        requestScope.setTextOverrun(OverrunStyle.ELLIPSIS);
+        requestScope.setMinWidth(0);
         requestScope.setDisable(true);
         HBox scopeBar = new HBox(4, projectScope, requestScope);
 
@@ -353,6 +358,17 @@ public final class QuickSettingsPanel {
         scroll.getStyleClass().add("quick-scroll");
         VBox.setVgrow(scroll, Priority.ALWAYS);
         root.getChildren().addAll(header, tabBar, scroll);
+    }
+
+    private static void configureHeaderTab(ToggleButton tab) {
+        tab.getStyleClass().add("quick-tab");
+        tab.setTextOverrun(OverrunStyle.ELLIPSIS);
+        tab.setMinWidth(0);
+        tab.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(tab, Priority.SOMETIMES);
+        Tooltip tip = new Tooltip();
+        tip.textProperty().bind(tab.textProperty());
+        tab.setTooltip(tip);
     }
 
     private static Label sectionTitle(String text) {

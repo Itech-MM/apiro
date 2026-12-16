@@ -45,6 +45,7 @@ import io.github.itech_mm.apiro.model.HistoryPayload;
 import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Prerequisite;
 import io.github.itech_mm.apiro.model.Project;
@@ -98,6 +99,7 @@ import io.github.itech_mm.apiro.ui.component.RequestTreeView;
 import io.github.itech_mm.apiro.ui.component.ResponseHistoryEntry;
 import io.github.itech_mm.apiro.ui.component.ResponsePanelView;
 import io.github.itech_mm.apiro.ui.component.SaveResponseVariableDialog;
+import io.github.itech_mm.apiro.ui.component.UrlQuerySync;
 import io.github.itech_mm.apiro.ui.component.WelcomePane;
 import io.github.itech_mm.apiro.ui.AppCommands.Command;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
@@ -138,7 +140,6 @@ import javafx.scene.control.TabPane;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.InputMethodEvent;
 import javafx.scene.input.KeyEvent;
-import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -323,6 +324,7 @@ public class WorkspaceController implements Routable {
 	private ScenarioPane scenarioPane;
 	private boolean loading;
 	private boolean checkQueued;
+	private boolean syncingUrlQuery;
 	private String saveOnly = "";
 
 	private final PauseTransition draftTimer = new PauseTransition(Duration.millis(700));
@@ -351,7 +353,6 @@ public class WorkspaceController implements Routable {
 		}
 	};
 
-	private final PauseTransition pageLoadTimer = new PauseTransition(Duration.millis(25));
 	private final PauseTransition historyReloadTimer = new PauseTransition(Duration.millis(150));
 	private long historyLoadToken;
 
@@ -403,30 +404,18 @@ public class WorkspaceController implements Routable {
 		}
 	};
 
-	private static final int HEAVY_ROWS = 6;
-
 	private static final int HEAVY_BODY = 200_000;
 
 	private final BusyOverlay busy = new BusyOverlay();
 
-	private final BusyOverlay pageBusy = new BusyOverlay();
-
 	@OnInit
 	private void init() {
-		workspaceRoot.getChildren().add(pageBusy);
 		viewState.flushDrafts();
 		currentRows.setCapturedClearedHandler(capturedClearedHandler);
 		setupSidePanel();
 		setupMethodCombo();
 		setupUrlGroup();
 		setEditable(false);
-		if (shouldShowPageLoading()) {
-			pageBusy.show("Loading workspace...");
-		}
-	}
-
-	private boolean shouldShowPageLoading() {
-		return session.isOpen() || !session.slots().isEmpty() || !tabStore.loadTabs().isEmpty();
 	}
 
 	@Override
@@ -434,13 +423,7 @@ public class WorkspaceController implements Routable {
 		if (disposed || initialized) {
 			return;
 		}
-		if (shouldShowPageLoading()) {
-			pageBusy.show("Loading workspace...");
-			pageLoadTimer.setOnFinished(event -> finishInit());
-			pageLoadTimer.playFromStart();
-		} else {
-			finishInit();
-		}
+		finishInit();
 	}
 
 	private void finishInit() {
@@ -454,7 +437,7 @@ public class WorkspaceController implements Routable {
 		setEditable(false);
 		Platform.runLater(this::hideTabContent);
 		watchEdits();
-		subscriptions.on(urlField.textProperty(), (obs, oldValue, newValue) -> refreshUrlPreview());
+		subscriptions.on(urlField.textProperty(), (obs, oldValue, newValue) -> onUrlFieldChanged(newValue));
 
 		welcome = new WelcomePane(commands);
 		welcomeHost.getChildren().setAll(welcome);
@@ -531,12 +514,10 @@ public class WorkspaceController implements Routable {
 		draftTimer.setOnFinished(event -> persistDrafts());
 		openRequested(requestedOwner, requestedId);
 		tree.connect(this);
-		pageBusy.hide();
 	}
 
 	@Override
 	public void dispose() {
-		pageLoadTimer.stop();
 		historyReloadTimer.stop();
 		historyLoadToken++;
 		subscriptions.close();
@@ -848,11 +829,14 @@ public class WorkspaceController implements Routable {
 
 	private void setupSections() {
 		queryTable = tables.create();
+		queryTable.getRows().addListener((ListChangeListener<KeyValueRow>) change -> onQueryRowsChanged());
 		headersTable = tables.create();
+		headersTable.getRows().addListener((ListChangeListener<KeyValueRow>) change -> queueCheck());
 		CollapsibleSectionView query = section("Query", queryTable, "=");
 		CollapsibleSectionView headers = section("Headers", headersTable, ": ");
 
 		authEditor = authEditors.create();
+		authEditor.setOnChanged(this::queueCheck);
 		CollapsibleSectionView auth = sections.create("Auth", authEditor.getRoot());
 		authEditor.previewProperty().addListener((observable, oldValue, newValue) -> auth.setPreview(newValue));
 		auth.setPreview(authEditor.getPreview());
@@ -1369,7 +1353,7 @@ public class WorkspaceController implements Routable {
 	}
 
 	private static boolean heavy(RequestItem item) {
-		return item.query().size() + item.headers().size() > HEAVY_ROWS || item.body().text().length() > HEAVY_BODY;
+		return item.body().text().length() > HEAVY_BODY;
 	}
 
 	private void syncSession(OpenRequest next) {
@@ -1431,7 +1415,6 @@ public class WorkspaceController implements Routable {
 		urlField.textProperty().addListener((obs, oldValue, newValue) -> queueCheck());
 		methodCombo.valueProperty().addListener((obs, oldValue, newValue) -> queueCheck());
 		editorPane.addEventFilter(KeyEvent.KEY_RELEASED, event -> queueCheck());
-		editorPane.addEventFilter(MouseEvent.MOUSE_RELEASED, event -> queueCheck());
 		editorPane.addEventFilter(ActionEvent.ACTION, event -> queueCheck());
 		editorPane.addEventFilter(InputMethodEvent.INPUT_METHOD_TEXT_CHANGED, event -> queueCheck());
 	}
@@ -1561,6 +1544,35 @@ public class WorkspaceController implements Routable {
 			}
 		}
 		return secrets;
+	}
+
+	private void onUrlFieldChanged(String value) {
+		if (!loading && !syncingUrlQuery && active != null && queryTable != null) {
+			syncingUrlQuery = true;
+			try {
+				UrlQuerySync.applyUrlToRows(value, queryTable.getRows());
+			} finally {
+				syncingUrlQuery = false;
+			}
+		}
+		refreshUrlPreview();
+	}
+
+	private void onQueryRowsChanged() {
+		if (loading || syncingUrlQuery || active == null) {
+			return;
+		}
+		syncingUrlQuery = true;
+		try {
+			String next = UrlQuerySync.formatUrlFromRows(urlField.getText(), queryTable.getRows());
+			if (!next.equals(urlField.getText())) {
+				urlField.setText(next);
+			}
+		} finally {
+			syncingUrlQuery = false;
+		}
+		refreshUrlPreview();
+		queueCheck();
 	}
 
 	private void refreshUrlPreview() {
@@ -1891,8 +1903,9 @@ public class WorkspaceController implements Routable {
 
 	private void fill(RequestItem item) {
 		methodCombo.getSelectionModel().select(item.method());
-		urlField.setText(item.url());
-		queryTable.setItems(item.query());
+		List<KeyValue> mergedQuery = UrlQuerySync.mergeInitialQuery(item.url(), item.query());
+		queryTable.setItems(mergedQuery);
+		urlField.setText(UrlQuerySync.formatUrl(UrlQuerySync.stripQuery(item.url()), mergedQuery));
 		headersTable.setItems(item.headers());
 		authEditor.setConfig(item.auth() == null ? AuthConfig.inherit() : item.auth());
 		bodyEditor.setBody(item.body());
@@ -1930,7 +1943,7 @@ public class WorkspaceController implements Routable {
 		if (auth.isInherit() && original.auth() == null) {
 			auth = null;
 		}
-		return new RequestItem(original.id(), original.name(), method, urlField.getText(), queryTable.getItems(),
+		return new RequestItem(original.id(), original.name(), method, UrlQuerySync.stripQuery(urlField.getText()), queryTable.getItems(),
 				headersTable.getItems(), auth, keepStored ? original.body() : edited, original.settings(),
 				original.manifestEndpointId(), original.imported(), original.computed(), original.captures(),
 				original.prerequisites());
