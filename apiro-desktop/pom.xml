@@ -114,7 +114,6 @@
 				<configuration>
 					<name>Apiro</name>
 					<vendor>Flexitech MM</vendor>
-					<version>${project.version}</version>
 					<mainClass>io.github.itech_mm.apiro.AppLauncher</mainClass>
 					<upgradeUuid>95929fbe-8acc-4d7a-a830-6f28fd1072df</upgradeUuid>
 					<icon>${project.basedir}/src/main/packaging/logo.ico</icon>

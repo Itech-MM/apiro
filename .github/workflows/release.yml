@@ -272,22 +272,25 @@ jobs:
             exit 1
           fi
 
-          # Package portable CLI archive
-          mkdir -p "dist/cli-stage/apiro-cli-${VERSION}"
-          cp "apiro-cli/target/apiro-cli-${VERSION}.jar" "dist/cli-stage/apiro-cli-${VERSION}/apiro-cli.jar"
+          mvn -B -ntp -Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.interval=2000 -Dmaven.artifact.threads=2 -pl apiro-cli io.github.itech-framework:flexitech-packager-maven-plugin:0.1.0:publish -Dfx.version="$PKG_VERSION"
+
+          STAGE="dist/cli-stage/apiro-cli-${VERSION}"
+          mkdir -p "$STAGE"
+          if [ "$PLAT" = "macos" ]; then
+            cp -R apiro-cli/target/installer/apiro.app "$STAGE/"
+            LAUNCHER="apiro.app/Contents/MacOS/apiro"
+          else
+            cp -R apiro-cli/target/installer/apiro/. "$STAGE/"
+            LAUNCHER="bin/apiro"
+          fi
+
           if [ "$PLAT" = "windows" ]; then
-            cat <<'BAT' > "dist/cli-stage/apiro-cli-${VERSION}/apiro.bat"
-          @echo off
-          java -jar "%~dp0apiro-cli.jar" %*
-          BAT
+            "$STAGE/apiro.exe" --help
             (cd dist/cli-stage && 7z a -tzip "../apiro-cli-${VERSION}-${PLAT}-${ARCH}.zip" "apiro-cli-${VERSION}")
           else
-            cat <<'SH' > "dist/cli-stage/apiro-cli-${VERSION}/apiro"
-          #!/usr/bin/env bash
-          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-          exec java -jar "$DIR/apiro-cli.jar" "$@"
-          SH
-            chmod +x "dist/cli-stage/apiro-cli-${VERSION}/apiro"
+            printf '%s\n' '#!/usr/bin/env bash' 'DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"' "exec \"\$DIR/${LAUNCHER}\" \"\$@\"" > "$STAGE/apiro"
+            chmod +x "$STAGE/apiro"
+            "$STAGE/apiro" --help
             tar -czf "dist/apiro-cli-${VERSION}-${PLAT}-${ARCH}.tar.gz" -C dist/cli-stage "apiro-cli-${VERSION}"
           fi
           rm -rf dist/cli-stage
