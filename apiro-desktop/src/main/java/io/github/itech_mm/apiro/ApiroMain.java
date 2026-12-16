@@ -79,7 +79,6 @@ public class ApiroMain extends ITechJavaFxApplication {
                 primaryStage.setWidth(Math.max(900, visualBounds.getWidth()));
                 primaryStage.setHeight(Math.max(600, visualBounds.getHeight()));
             }
-            primaryStage.setMaximized(true);
             primaryStage.getIcons().addAll(
                     new Image(getClass().getResourceAsStream("/static/logo/logo-24.png")),
                     new Image(getClass().getResourceAsStream("/static/logo/logo-32.png")),
@@ -96,6 +95,9 @@ public class ApiroMain extends ITechJavaFxApplication {
                 ThemeManager.get().applyTo(scene);
             }
             primaryStage.show();
+            if (!primaryStage.isMaximized()) {
+                primaryStage.setMaximized(true);
+            }
             LOG.info("Apiro Desktop primary window ready");
             notifyPreloader(new ReadyNotification());
         } catch (Exception error) {
