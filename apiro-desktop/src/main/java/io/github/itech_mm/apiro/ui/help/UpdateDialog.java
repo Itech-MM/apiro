@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Optional;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
+import javafx.geometry.Rectangle2D;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ProgressIndicator;
@@ -26,8 +27,10 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 
 /**
  * Displays GitHub Release update status, version badges, release notes, and an OS-matched
@@ -70,7 +73,9 @@ public final class UpdateDialog extends AbstractFxDialog {
 
         spinner.setPrefSize(22, 22);
         spinner.setMaxSize(22, 22);
-        HBox statusRow = new HBox(10, spinner, new VBox(2, headlineLabel, detailLabel));
+        VBox statusText = new VBox(2, headlineLabel, detailLabel);
+        HBox.setHgrow(statusText, Priority.ALWAYS);
+        HBox statusRow = new HBox(10, spinner, statusText);
         statusRow.setAlignment(Pos.CENTER_LEFT);
 
         versionRow.setAlignment(Pos.CENTER_LEFT);
@@ -79,7 +84,10 @@ public final class UpdateDialog extends AbstractFxDialog {
 
         notesArea.setEditable(false);
         notesArea.setWrapText(true);
-        notesArea.setPrefRowCount(11);
+        notesArea.setPrefRowCount(10);
+        notesArea.setMinHeight(120);
+        notesArea.setPrefHeight(190);
+        notesArea.setMaxHeight(260);
         notesArea.getStyleClass().add("log-viewer-area");
         notesArea.setVisible(false);
         notesArea.setManaged(false);
@@ -91,6 +99,7 @@ public final class UpdateDialog extends AbstractFxDialog {
 
         VBox shell = new VBox(header, body);
         shell.getStyleClass().add("settings-shell");
+        shell.setMinWidth(520);
         shell.setPrefWidth(560);
         shell.setMaxWidth(620);
 
@@ -103,6 +112,7 @@ public final class UpdateDialog extends AbstractFxDialog {
         buttons.setAlignment(Pos.CENTER_RIGHT);
 
         VBox container = new VBox(shell, buttons);
+        container.setMinHeight(Region.USE_PREF_SIZE);
         container.getStyleClass().add("alert-container");
 
         rootPane.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
@@ -118,6 +128,7 @@ public final class UpdateDialog extends AbstractFxDialog {
                 UpdateDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm(),
                 UpdateDialog.class.getResource(STYLESHEET).toExternalForm()));
 
+        dialogStage.addEventHandler(WindowEvent.WINDOW_SHOWN, event -> resizeToContent());
         if (initialResult != null) {
             renderResult(initialResult);
         } else {
@@ -246,6 +257,7 @@ public final class UpdateDialog extends AbstractFxDialog {
             });
             setButtonVisible(secondaryButton, true);
             closeButton.setText("Remind Me Later");
+            Platform.runLater(this::resizeToContent);
             return;
         }
 
@@ -265,6 +277,7 @@ public final class UpdateDialog extends AbstractFxDialog {
             setButtonVisible(primaryButton, true);
             setButtonVisible(secondaryButton, false);
             closeButton.setText("Close");
+            Platform.runLater(this::resizeToContent);
             return;
         }
 
@@ -283,6 +296,36 @@ public final class UpdateDialog extends AbstractFxDialog {
         secondaryButton.setOnAction(event -> ExternalLinks.open(AppBuildInfo.current().releasesUrl(), status));
         setButtonVisible(secondaryButton, true);
         closeButton.setText("Close");
+        Platform.runLater(this::resizeToContent);
+    }
+
+    private void resizeToContent() {
+        if (!dialogStage.isShowing()) {
+            return;
+        }
+        rootPane.applyCss();
+        rootPane.layout();
+        dialogStage.sizeToScene();
+        Window ownerWindow = dialogStage.getOwner();
+        if (ownerWindow != null && ownerWindow.isShowing()) {
+            double x = ownerWindow.getX() + (ownerWindow.getWidth() - dialogStage.getWidth()) / 2.0;
+            double y = ownerWindow.getY() + (ownerWindow.getHeight() - dialogStage.getHeight()) / 2.0;
+            Rectangle2D bounds = Screen.getPrimary().getVisualBounds();
+            for (Screen screen : Screen.getScreensForRectangle(ownerWindow.getX(), ownerWindow.getY(), Math.max(1, ownerWindow.getWidth()), Math.max(1, ownerWindow.getHeight()))) {
+                bounds = screen.getVisualBounds();
+                break;
+            }
+            if (dialogStage.getWidth() > 0 && bounds.getWidth() >= dialogStage.getWidth()) {
+                x = Math.max(bounds.getMinX(), Math.min(x, bounds.getMaxX() - dialogStage.getWidth()));
+            }
+            if (dialogStage.getHeight() > 0 && bounds.getHeight() >= dialogStage.getHeight()) {
+                y = Math.max(bounds.getMinY(), Math.min(y, bounds.getMaxY() - dialogStage.getHeight()));
+            }
+            dialogStage.setX(x);
+            dialogStage.setY(y);
+        } else {
+            dialogStage.centerOnScreen();
+        }
     }
 
     private static Label chip(String text) {
