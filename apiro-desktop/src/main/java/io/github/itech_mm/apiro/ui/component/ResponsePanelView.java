@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -193,8 +194,20 @@ public class ResponsePanelView {
     private String notice = "";
     private ContractChecker.Result contract = ContractChecker.Result.unchecked();
     private JsonNodeItem parsedJsonRoot;
+    private boolean bodyLooksLikeJson;
+    private boolean jsonTreeParsed;
     private long dataVersion;
     private String lastViewerKey = "";
+    private long cachedPrettyVersion = -1;
+    private String cachedPrettyBody;
+    private ResponseData cachedDiffBaseline;
+    private long cachedDiffVersion = -1;
+    private String cachedDiffText = "";
+    private final Map<String, String> historyFormattedCache = new HashMap<>();
+    private final Map<String, String> historyDiffCache = new HashMap<>();
+    private long historyDiffCacheVersion = -1;
+    private final PauseTransition treeFilterDebounce = new PauseTransition(Duration.millis(90));
+    private CodeArea cachedCodeArea;
     private Consumer<ExchangeResult> onSaveMock;
     private Consumer<JsonNodeItem> onSaveVariable;
 
@@ -218,7 +231,10 @@ public class ResponsePanelView {
         prettyToggle.selectedProperty().addListener((observable, oldValue, newValue) -> renderContent());
         treeToggle.selectedProperty().addListener((observable, oldValue, newValue) -> renderContent());
         wrapToggle.selectedProperty().addListener((observable, oldValue, newValue) -> applyWrap());
-        viewer.skinProperty().addListener((observable, oldValue, newValue) -> Platform.runLater(this::applyWrap));
+        viewer.skinProperty().addListener((observable, oldValue, newValue) -> {
+            cachedCodeArea = null;
+            Platform.runLater(this::applyWrap);
+        });
         root.widthProperty().addListener((observable, oldValue, newValue) -> applyCompact(newValue.doubleValue()));
 
         pinButton.setTooltip(pinTip);
@@ -259,11 +275,13 @@ public class ResponsePanelView {
         currentRequestId = nextId;
         clearPinnedBaseline();
         historyEntries = List.of();
+        historyFormattedCache.clear();
+        historyDiffCache.clear();
         if (historyList != null) {
             historyList.getItems().clear();
         }
         updateTabLabels();
-        updateHistoryPreview();
+        refreshHistoryPreviewIfVisible();
         updateActions();
     }
 
@@ -275,6 +293,8 @@ public class ResponsePanelView {
             clearPinnedBaseline();
         }
         historyEntries = entries == null ? List.of() : List.copyOf(entries);
+        historyFormattedCache.clear();
+        historyDiffCache.clear();
         if (historyList != null) {
             ResponseHistoryEntry previous = historyList.getSelectionModel().getSelectedItem();
             String keepId = !switchedRequest && previous != null ? previous.id() : "";
@@ -288,7 +308,7 @@ public class ResponsePanelView {
             historyList.refresh();
         }
         updateTabLabels();
-        updateHistoryPreview();
+        refreshHistoryPreviewIfVisible();
         updateActions();
     }
 
@@ -305,7 +325,12 @@ public class ResponsePanelView {
         unresolved = undefined == null ? List.of() : List.copyOf(undefined);
         notice = "";
         this.contract = contractResult == null ? ContractChecker.Result.unchecked() : contractResult;
-        parsedJsonRoot = JsonPathTreeBuilder.tryBuild(data.body()).orElse(null);
+        parsedJsonRoot = null;
+        jsonTreeParsed = false;
+        bodyLooksLikeJson = data != null && looksLikeJson(data.body());
+        cachedPrettyVersion = -1;
+        cachedPrettyBody = null;
+        historyDiffCache.clear();
 
         show(statusBox, true);
         updateContractChip(this.contract);
@@ -331,6 +356,11 @@ public class ResponsePanelView {
         unresolved = List.of();
         notice = "";
         parsedJsonRoot = null;
+        jsonTreeParsed = false;
+        bodyLooksLikeJson = false;
+        cachedPrettyVersion = -1;
+        cachedPrettyBody = null;
+        historyDiffCache.clear();
         contract = ContractChecker.Result.unchecked();
         show(statusBox, false);
         updateContractChip(contract);
@@ -346,6 +376,11 @@ public class ResponsePanelView {
         exchange = null;
         unresolved = List.of();
         parsedJsonRoot = null;
+        jsonTreeParsed = false;
+        bodyLooksLikeJson = false;
+        cachedPrettyVersion = -1;
+        cachedPrettyBody = null;
+        historyDiffCache.clear();
         notice = "Waiting for the server to respond...";
         contract = ContractChecker.Result.unchecked();
         setSending(true);
@@ -406,6 +441,11 @@ public class ResponsePanelView {
         exchange = null;
         unresolved = List.of();
         parsedJsonRoot = null;
+        jsonTreeParsed = false;
+        bodyLooksLikeJson = false;
+        cachedPrettyVersion = -1;
+        cachedPrettyBody = null;
+        historyDiffCache.clear();
         notice = message;
         contract = ContractChecker.Result.unchecked();
         show(statusBox, true);
@@ -505,10 +545,14 @@ public class ResponsePanelView {
         ResponseTab tab = selectedTab();
         boolean isBodyTab = tab == ResponseTab.BODY;
         boolean showHistory = tab == ResponseTab.HISTORY;
-        boolean hasJsonTree = isBodyTab && data != null && parsedJsonRoot != null;
-        boolean showTree = hasJsonTree && treeToggle.isSelected();
+        boolean canHaveJsonTree = isBodyTab && data != null && bodyLooksLikeJson && (!jsonTreeParsed || parsedJsonRoot != null);
+        if (canHaveJsonTree && treeToggle.isSelected()) {
+            ensureJsonTreeParsed();
+            canHaveJsonTree = parsedJsonRoot != null;
+        }
+        boolean showTree = canHaveJsonTree && treeToggle.isSelected();
 
-        treeToggle.setDisable(sending || !hasJsonTree);
+        treeToggle.setDisable(sending || !canHaveJsonTree);
         show(prettyToggle, isBodyTab && !showTree);
 
         // Keep CodeEditor visible and managed in contentStack so its skin, JSON formatting, and syntax spans
@@ -570,10 +614,15 @@ public class ResponsePanelView {
         jsonTreeView.setShowRoot(true);
         jsonTreeView.getSelectionModel().selectedItemProperty()
                 .addListener((obs, oldItem, newItem) -> updateSelectedPathBar());
+        treeFilterDebounce.setOnFinished(event -> {
+            if (selectedTab() == ResponseTab.BODY && treeToggle.isSelected()) {
+                refreshJsonTree();
+            }
+        });
         treeFilterField.textProperty().addListener((obs, oldV, newV) -> {
             boolean hasText = newV != null && !newV.isEmpty();
             show(clearTreeFilterButton, hasText);
-            refreshJsonTree();
+            treeFilterDebounce.playFromStart();
         });
 
         jsonTreeView.setCellFactory(tree -> new TreeCell<>() {
@@ -581,12 +630,42 @@ public class ResponsePanelView {
             private final Label sepLabel = new Label(":");
             private final Label valueLabel = new Label();
             private final HBox row = new HBox(5, keyLabel, sepLabel, valueLabel);
+            private final MenuItem copyValItem = new MenuItem("Copy value");
+            private final MenuItem copyPathItem = new MenuItem("Copy JSONPath");
+            private final MenuItem saveVarItem = new MenuItem("Save to variable...");
+            private final ContextMenu cellMenu = new ContextMenu(copyValItem, copyPathItem, saveVarItem);
 
             {
                 keyLabel.getStyleClass().add("json-node-key");
                 sepLabel.getStyleClass().add("json-node-sep");
                 valueLabel.getStyleClass().add("json-node-value");
                 row.getStyleClass().add("json-node-row");
+
+                copyValItem.setOnAction(e -> {
+                    JsonNodeItem current = getItem();
+                    if (current != null) {
+                        copyText(current.rawValue());
+                    }
+                });
+                copyPathItem.setOnAction(e -> {
+                    JsonNodeItem current = getItem();
+                    if (current != null) {
+                        copyText(current.jsonPath());
+                    }
+                });
+                saveVarItem.setOnAction(e -> {
+                    JsonNodeItem current = getItem();
+                    if (current != null && onSaveVariable != null) {
+                        onSaveVariable.accept(current);
+                    }
+                });
+                cellMenu.setOnShowing(e -> {
+                    JsonNodeItem current = getItem();
+                    if (current != null) {
+                        copyPathItem.setText("Copy JSONPath (" + current.jsonPath() + ")");
+                    }
+                    saveVarItem.setVisible(onSaveVariable != null);
+                });
 
                 setOnMouseClicked(event -> {
                     JsonNodeItem item = getItem();
@@ -623,27 +702,25 @@ public class ResponsePanelView {
                 valueLabel.getStyleClass().add(kindStyle);
                 setGraphic(row);
                 setText(null);
-                setContextMenu(buildNodeContextMenu(item));
+                setContextMenu(cellMenu);
             }
         });
     }
 
-    private ContextMenu buildNodeContextMenu(JsonNodeItem item) {
-        ContextMenu menu = new ContextMenu();
-        MenuItem copyVal = new MenuItem("Copy value");
-        copyVal.setOnAction(e -> copyText(item.rawValue()));
-        MenuItem copyPath = new MenuItem("Copy JSONPath (" + item.jsonPath() + ")");
-        copyPath.setOnAction(e -> copyText(item.jsonPath()));
-        menu.getItems().addAll(copyVal, copyPath);
-        if (onSaveVariable != null) {
-            MenuItem saveVar = new MenuItem("Save to variable...");
-            saveVar.setOnAction(e -> onSaveVariable.accept(item));
-            menu.getItems().add(saveVar);
+    private void ensureJsonTreeParsed() {
+        if (jsonTreeParsed) {
+            return;
         }
-        return menu;
+        jsonTreeParsed = true;
+        if (data == null || !bodyLooksLikeJson) {
+            parsedJsonRoot = null;
+            return;
+        }
+        parsedJsonRoot = JsonPathTreeBuilder.tryBuild(data.body()).orElse(null);
     }
 
     private void refreshJsonTree() {
+        treeFilterDebounce.stop();
         if (parsedJsonRoot == null) {
             jsonTreeView.setRoot(null);
             updateSelectedPathBar();
@@ -704,7 +781,7 @@ public class ResponsePanelView {
         }
         updateDiffButton();
         refreshHistoryList();
-        updateHistoryPreview();
+        refreshHistoryPreviewIfVisible();
     }
 
     private void clearPinnedBaseline() {
@@ -764,14 +841,21 @@ public class ResponsePanelView {
         historyList.setPlaceholder(historyPlaceholder);
         historyList.setCellFactory(view -> new HistoryEntryCell());
         historyList.getSelectionModel().selectedItemProperty()
-                .addListener((obs, oldItem, newItem) -> updateHistoryPreview());
-        updateHistoryPreview();
+                .addListener((obs, oldItem, newItem) -> refreshHistoryPreviewIfVisible());
+        refreshHistoryPreviewIfVisible();
     }
 
     private void refreshHistoryList() {
         if (historyList != null) {
             historyList.refresh();
         }
+    }
+
+    private void refreshHistoryPreviewIfVisible() {
+        if (selectedTab() == ResponseTab.HISTORY) {
+            updateHistoryPreview();
+        } else {
+            }
     }
 
     private void updateHistoryPreview() {
@@ -811,7 +895,12 @@ public class ResponsePanelView {
         boolean canDiff = hasPayload && data != null && !sending;
         historyDiffButton.setDisable(!canDiff);
         if (canDiff) {
-            String summary = ResponseHistoryEntry.diffSummary(selected.responseData(), data);
+            if (historyDiffCacheVersion != dataVersion) {
+                historyDiffCache.clear();
+                historyDiffCacheVersion = dataVersion;
+            }
+            String summary = historyDiffCache.computeIfAbsent(selected.id(),
+                    id -> ResponseHistoryEntry.diffSummary(selected.responseData(), data));
             historyDiffButton.setText("Diff (" + summary + ")");
         } else {
             historyDiffButton.setText("Diff vs Current");
@@ -831,7 +920,8 @@ public class ResponsePanelView {
         }
         ResponseData snap = selected.responseData();
         String body = snap.body();
-        String formattedBody = looksLikeJson(body) ? JsonPretty.format(body).orElse(body) : body;
+        String formattedBody = historyFormattedCache.computeIfAbsent(selected.id(),
+                id -> looksLikeJson(body) ? JsonPretty.format(body).orElse(body) : body);
         StringBuilder content = new StringBuilder();
         if (!snap.headers().isEmpty()) {
             content.append("--- Response Headers (").append(snap.headers().size()).append(") ---\n");
@@ -956,13 +1046,16 @@ public class ResponsePanelView {
         boolean canDiff = pinnedBaseline != null && data != null && !sending;
         show(diffButton, canDiff);
         if (canDiff) {
-            ResponseDiff.Result preview = ResponseDiff.compare(pinnedBaseline, data);
-            if (!preview.hasChanges()) {
-                diffButton.setText("Diff (identical)");
-            } else {
-                diffButton.setText(String.format(Locale.ROOT, "Diff (+%d/-%d)",
-                        preview.addedCount(), preview.removedCount()));
+            if (cachedDiffBaseline != pinnedBaseline || cachedDiffVersion != dataVersion) {
+                ResponseDiff.Result preview = ResponseDiff.compare(pinnedBaseline, data);
+                cachedDiffBaseline = pinnedBaseline;
+                cachedDiffVersion = dataVersion;
+                cachedDiffText = !preview.hasChanges()
+                        ? "Diff (identical)"
+                        : String.format(Locale.ROOT, "Diff (+%d/-%d)",
+                                preview.addedCount(), preview.removedCount());
             }
+            diffButton.setText(cachedDiffText);
         }
     }
 
@@ -983,7 +1076,9 @@ public class ResponsePanelView {
         copyButton.setDisable(!content && !historyContent);
         saveButton.setDisable(!content && !historyContent);
         clearButton.setDisable(!content);
-        treeToggle.setDisable(sending || selectedTab() != ResponseTab.BODY || data == null || parsedJsonRoot == null);
+        boolean canHaveJsonTree = selectedTab() == ResponseTab.BODY && data != null && bodyLooksLikeJson
+                && (!jsonTreeParsed || parsedJsonRoot != null);
+        treeToggle.setDisable(sending || !canHaveJsonTree);
         pinButton.setDisable(sending || (data == null && pinnedBaseline == null));
         updateDiffButton();
         boolean canSaveMock = !sending && data != null && onSaveMock != null && (exchange == null || !exchange.mocked());
@@ -1116,8 +1211,13 @@ public class ResponsePanelView {
 
     private void applyWrap() {
         boolean on = wrapToggle.isSelected();
+        if (cachedCodeArea != null) {
+            cachedCodeArea.setWrapText(on);
+            return;
+        }
         for (Node node : viewer.lookupAll(".code-area")) {
             if (node instanceof CodeArea area) {
+                cachedCodeArea = area;
                 area.setWrapText(on);
             }
         }
@@ -1199,7 +1299,11 @@ public class ResponsePanelView {
             boolean json = looksLikeJson(body);
             String text = body;
             if (json && prettyToggle.isSelected()) {
-                text = JsonPretty.format(body).orElse(body);
+                if (cachedPrettyVersion != dataVersion || cachedPrettyBody == null) {
+                    cachedPrettyBody = JsonPretty.format(body).orElse(body);
+                    cachedPrettyVersion = dataVersion;
+                }
+                text = cachedPrettyBody;
             }
             display(json ? "json" : "plaintext", text);
             return false;

@@ -181,6 +181,8 @@ public class HistoryController implements Routable {
     private final Label placeholder = new Label();
 
     private final PauseTransition reloadTimer = new PauseTransition(Duration.millis(250));
+    private final PauseTransition filterDebounce = new PauseTransition(Duration.millis(90));
+    private final PauseTransition treeFilterDebounce = new PauseTransition(Duration.millis(90));
 
     private final BusyOverlay busy = new BusyOverlay();
 
@@ -205,6 +207,8 @@ public class HistoryController implements Routable {
     private boolean disposed;
 
     private long loadToken;
+    private long payloadLoadToken;
+    private String loadingPayloadsProjectId = "";
 
     private boolean inspectorOpen;
 
@@ -274,6 +278,8 @@ public class HistoryController implements Routable {
 
     private String lastTreePayload;
 
+    private boolean jsonTreeParsed;
+
     private String lastFormattedRaw;
 
     private String lastFormattedJson;
@@ -329,8 +335,14 @@ public class HistoryController implements Routable {
         setupFilterBar();
         buildInspectorPanel();
         reloadTimer.setOnFinished(event -> reload(false));
+        filterDebounce.setOnFinished(event -> applyFilter());
+        treeFilterDebounce.setOnFinished(event -> {
+            if (inspTreeToggle != null && inspTreeToggle.isSelected()) {
+                refreshJsonTree();
+            }
+        });
         subscriptions.on(projectCombo.valueProperty(), (obs, oldValue, newValue) -> onProjectPicked(newValue));
-        subscriptions.on(filterField.textProperty(), (obs, oldValue, newValue) -> applyFilter());
+        subscriptions.on(filterField.textProperty(), (obs, oldValue, newValue) -> filterDebounce.playFromStart());
         subscriptions.on(session.projects(), change -> onProjectsChanged());
         subscriptions.on(history.versionProperty(), (obs, oldValue, newValue) -> reloadTimer.playFromStart());
         clearButton.setDisable(true);
@@ -648,8 +660,11 @@ public class HistoryController implements Routable {
     public void dispose() {
         disposed = true;
         loadToken++;
+        payloadLoadToken++;
         subscriptions.close();
         reloadTimer.stop();
+        filterDebounce.stop();
+        treeFilterDebounce.stop();
         rows.releaseAll();
     }
 
@@ -834,6 +849,8 @@ public class HistoryController implements Routable {
         selectedEntryIds.clear();
         cachedPayloads = Map.of();
         payloadsProjectId = "";
+        loadingPayloadsProjectId = "";
+        payloadLoadToken++;
         updateSelectionUi();
         prepareTarget(picked);
         if (navigated) {
@@ -875,6 +892,8 @@ public class HistoryController implements Routable {
             all = List.of();
             cachedPayloads = Map.of();
             payloadsProjectId = "";
+            loadingPayloadsProjectId = "";
+            payloadLoadToken++;
             selectedEntryIds.clear();
             clearButton.setDisable(true);
             updateSelectionUi();
@@ -899,6 +918,8 @@ public class HistoryController implements Routable {
                     all = items;
                     cachedPayloads = Map.of();
                     payloadsProjectId = "";
+                    loadingPayloadsProjectId = "";
+                    payloadLoadToken++;
                     Set<String> validIds = new LinkedHashSet<>();
                     for (HistoryItem item : items) {
                         if (!item.scenario() && !item.entryId().isBlank()) {
@@ -938,6 +959,7 @@ public class HistoryController implements Routable {
     }
 
     private void applyFilter() {
+        filterDebounce.stop();
         String query = filterField.getText();
         KindFilter kind = selectedKind();
         StatusFilter statusFilter = selectedStatus();
@@ -1043,7 +1065,20 @@ public class HistoryController implements Routable {
         if (inspectedItem == null || inspectedItem.scenario()) {
             return;
         }
-        Map<String, HistoryPayload> payloads = loadPayloadsIfNeeded();
+        OpenProject currentTarget = target;
+        if (currentTarget != null && !currentTarget.id().equals(payloadsProjectId)) {
+            boolean showResponse = inspResponseTab.isSelected();
+            inspBodyHeading.setText(showResponse ? "Response body" : "Request body");
+            inspHeadersCountLabel.setText("");
+            inspBodyFormatLabel.setText("");
+            showHeaders(HttpHeadersLanguage.ID, "Loading headers...", false);
+            updateJsonPayload(null);
+            showBody("plaintext", "Loading payload...", false);
+            renderBodyMode();
+            loadPayloadsAsync(currentTarget);
+            return;
+        }
+        Map<String, HistoryPayload> payloads = cachedPayloads;
         HistoryPayload payload = payloads.get(inspectedItem.entryId());
         boolean showResponse = inspResponseTab.isSelected();
         inspBodyHeading.setText(showResponse ? "Response body" : "Request body");
@@ -1114,6 +1149,39 @@ public class HistoryController implements Routable {
         renderBodyMode();
     }
 
+    private void loadPayloadsAsync(OpenProject requestedTarget) {
+        if (requestedTarget == null || requestedTarget.id().equals(payloadsProjectId)
+                || requestedTarget.id().equals(loadingPayloadsProjectId)) {
+            return;
+        }
+        loadingPayloadsProjectId = requestedTarget.id();
+        long token = ++payloadLoadToken;
+        BackgroundTaskService.getInstance().executeTask(
+                () -> history.payloads(requestedTarget),
+                loaded -> {
+                    if (disposed || token != payloadLoadToken || target != requestedTarget) {
+                        return;
+                    }
+                    cachedPayloads = loaded == null ? Map.of() : loaded;
+                    payloadsProjectId = requestedTarget.id();
+                    loadingPayloadsProjectId = "";
+                    if (inspectorOpen && inspectedItem != null && !inspectedItem.scenario()) {
+                        refreshInspectorPayloadView();
+                    }
+                },
+                error -> {
+                    if (disposed || token != payloadLoadToken || target != requestedTarget) {
+                        return;
+                    }
+                    cachedPayloads = Map.of();
+                    payloadsProjectId = requestedTarget.id();
+                    loadingPayloadsProjectId = "";
+                    if (inspectorOpen && inspectedItem != null && !inspectedItem.scenario()) {
+                        refreshInspectorPayloadView();
+                    }
+                });
+    }
+
     private Map<String, HistoryPayload> loadPayloadsIfNeeded() {
         if (target == null) {
             return Map.of();
@@ -1123,6 +1191,7 @@ public class HistoryController implements Routable {
         }
         cachedPayloads = history.payloads(target);
         payloadsProjectId = target.id();
+        loadingPayloadsProjectId = "";
         return cachedPayloads;
     }
 
@@ -1301,7 +1370,7 @@ public class HistoryController implements Routable {
             boolean hasText = newV != null && !newV.isEmpty();
             inspClearTreeFilterButton.setVisible(hasText);
             inspClearTreeFilterButton.setManaged(hasText);
-            refreshJsonTree();
+            treeFilterDebounce.playFromStart();
         });
 
         inspJsonTreeView.setCellFactory(tree -> new TreeCell<>() {
@@ -1309,12 +1378,36 @@ public class HistoryController implements Routable {
             private final Label sepLabel = new Label(":");
             private final Label valueLabel = new Label();
             private final HBox row = new HBox(5, keyLabel, sepLabel, valueLabel);
+            private final MenuItem copyValItem = new MenuItem("Copy value");
+            private final MenuItem copyPathItem = new MenuItem("Copy JSONPath");
+            private final ContextMenu cellMenu = new ContextMenu(copyValItem, copyPathItem);
 
             {
                 keyLabel.getStyleClass().add("json-node-key");
                 sepLabel.getStyleClass().add("json-node-sep");
                 valueLabel.getStyleClass().add("json-node-value");
                 row.getStyleClass().add("json-node-row");
+
+                copyValItem.setOnAction(event -> {
+                    JsonNodeItem current = getItem();
+                    if (current != null) {
+                        copyTextAllowEmpty(current.rawValue(), "Copied value");
+                        flashLabel(inspSelectedPathLabel, "Copied value");
+                    }
+                });
+                copyPathItem.setOnAction(event -> {
+                    JsonNodeItem current = getItem();
+                    if (current != null) {
+                        copyTextAllowEmpty(current.jsonPath(), "Copied " + current.jsonPath());
+                        flashLabel(inspSelectedPathLabel, "Copied " + current.jsonPath());
+                    }
+                });
+                cellMenu.setOnShowing(event -> {
+                    JsonNodeItem current = getItem();
+                    if (current != null) {
+                        copyPathItem.setText("Copy JSONPath (" + current.jsonPath() + ")");
+                    }
+                });
 
                 setOnMouseClicked(event -> {
                     JsonNodeItem item = getItem();
@@ -1351,25 +1444,9 @@ public class HistoryController implements Routable {
                 valueLabel.getStyleClass().add(kindStyle);
                 setGraphic(row);
                 setText(null);
-                setContextMenu(buildNodeContextMenu(item));
+                setContextMenu(cellMenu);
             }
         });
-    }
-
-    private ContextMenu buildNodeContextMenu(JsonNodeItem item) {
-        ContextMenu menu = new ContextMenu();
-        MenuItem copyVal = new MenuItem("Copy value");
-        copyVal.setOnAction(event -> {
-            copyTextAllowEmpty(item.rawValue(), "Copied value");
-            flashLabel(inspSelectedPathLabel, "Copied value");
-        });
-        MenuItem copyPath = new MenuItem("Copy JSONPath (" + item.jsonPath() + ")");
-        copyPath.setOnAction(event -> {
-            copyTextAllowEmpty(item.jsonPath(), "Copied " + item.jsonPath());
-            flashLabel(inspSelectedPathLabel, "Copied " + item.jsonPath());
-        });
-        menu.getItems().addAll(copyVal, copyPath);
-        return menu;
     }
 
     private void updateJsonPayload(String jsonPayload) {
@@ -1377,12 +1454,34 @@ public class HistoryController implements Routable {
             return;
         }
         lastTreePayload = jsonPayload;
-        parsedJsonRoot = jsonPayload == null ? null : JsonPathTreeBuilder.tryBuild(jsonPayload).orElse(null);
-        refreshJsonTree();
+        parsedJsonRoot = null;
+        jsonTreeParsed = false;
+        if (inspTreeToggle != null && inspTreeToggle.isSelected()) {
+            ensureJsonTreeParsed();
+            refreshJsonTree();
+        } else {
+            inspJsonTreeView.setRoot(null);
+        }
+    }
+
+    private void ensureJsonTreeParsed() {
+        if (jsonTreeParsed) {
+            return;
+        }
+        jsonTreeParsed = true;
+        parsedJsonRoot = lastTreePayload == null ? null : JsonPathTreeBuilder.tryBuild(lastTreePayload).orElse(null);
     }
 
     private void renderBodyMode() {
-        boolean hasJsonTree = parsedJsonRoot != null;
+        boolean hasJsonTree = lastTreePayload != null && (!jsonTreeParsed || parsedJsonRoot != null);
+        if (hasJsonTree && inspTreeToggle.isSelected()) {
+            boolean needsBuild = !jsonTreeParsed || inspJsonTreeView.getRoot() == null;
+            ensureJsonTreeParsed();
+            hasJsonTree = parsedJsonRoot != null;
+            if (hasJsonTree && needsBuild) {
+                refreshJsonTree();
+            }
+        }
         boolean showTree = hasJsonTree && inspTreeToggle.isSelected();
         inspTreeToggle.setDisable(!hasJsonTree);
         inspWrapToggle.setDisable(showTree);
@@ -1405,6 +1504,7 @@ public class HistoryController implements Routable {
     }
 
     private void refreshJsonTree() {
+        treeFilterDebounce.stop();
         if (parsedJsonRoot == null) {
             inspJsonTreeView.setRoot(null);
             updateSelectedPathBar();

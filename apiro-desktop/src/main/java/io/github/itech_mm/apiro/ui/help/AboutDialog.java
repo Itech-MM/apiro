@@ -6,6 +6,7 @@ import io.github.itech_mm.apiro.service.app.AppBuildInfo;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import java.io.InputStream;
 import java.util.List;
+import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -25,6 +26,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import javafx.stage.WindowEvent;
 
 /**
  * Displays Apiro branding, version, build info, environment summary, and quick links.
@@ -40,11 +42,6 @@ public final class AboutDialog extends AbstractFxDialog {
 
     private AboutDialog(Stage owner, AppStatus status, Runnable onCheckUpdates) {
         super(owner, 0);
-        configureAnimation(0.99, 0);
-        if (owner != null && owner.getScene() != null
-                && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-            rootPane.getStyleClass().add("dark-mode");
-        }
 
         AppBuildInfo info = AppBuildInfo.current();
         HBox header = buildHeader(info);
@@ -71,12 +68,14 @@ public final class AboutDialog extends AbstractFxDialog {
         poweredLabel.getStyleClass().add("settings-field-label");
         Hyperlink frameworkLink = link("F3 framework", "https://github.com/itech-framework/core", status);
         frameworkLink.setPadding(Insets.EMPTY);
+        frameworkLink.setFocusTraversable(false);
         HBox poweredBy = new HBox(4, poweredLabel, frameworkLink);
         poweredBy.setAlignment(Pos.CENTER_LEFT);
         hero.getChildren().add(new VBox(3, appTitle, tagline, vendor, poweredBy));
 
         TextArea summaryArea = new TextArea(info.systemSummary());
         summaryArea.setEditable(false);
+        summaryArea.setFocusTraversable(false);
         summaryArea.setPrefRowCount(6);
         summaryArea.getStyleClass().add("log-viewer-area");
 
@@ -136,6 +135,7 @@ public final class AboutDialog extends AbstractFxDialog {
                 AboutDialog.class.getResource(APP_STYLESHEET).toExternalForm(),
                 AboutDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm(),
                 AboutDialog.class.getResource(STYLESHEET).toExternalForm()));
+        dialogStage.addEventHandler(WindowEvent.WINDOW_SHOWN, event -> Platform.runLater(rootPane::requestFocus));
     }
 
     public static void open(Window owner, AppStatus status, Runnable onCheckUpdates) {

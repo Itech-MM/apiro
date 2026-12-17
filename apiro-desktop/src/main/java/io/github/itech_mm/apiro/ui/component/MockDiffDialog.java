@@ -30,11 +30,6 @@ public final class MockDiffDialog extends AbstractFxDialog {
 
     private MockDiffDialog(Stage owner, MockRule rule, AtomicBoolean regenerate) {
         super(owner, 0);
-        configureAnimation(0.99, 0);
-        if (owner != null && owner.getScene() != null
-                && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-            rootPane.getStyleClass().add("dark-mode");
-        }
 
         MockRule.ManifestSnapshot latest = rule.latestManifest();
         HBox header = buildHeader(rule.name());

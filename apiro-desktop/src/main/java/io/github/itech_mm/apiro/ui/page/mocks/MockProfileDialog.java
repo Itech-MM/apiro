@@ -55,11 +55,6 @@ final class MockProfileDialog extends AbstractFxDialog {
 
     private MockProfileDialog(Stage owner, MockProfile initial, AtomicReference<Result> outcome) {
         super(owner, 0);
-        configureAnimation(0.99, 0);
-        if (owner != null && owner.getScene() != null
-                && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-            rootPane.getStyleClass().add("dark-mode");
-        }
 
         MockProfile safe = initial == null ? MockProfile.defaults() : initial;
         for (MockProfile.Slot slot : MockProfile.Slot.values()) {

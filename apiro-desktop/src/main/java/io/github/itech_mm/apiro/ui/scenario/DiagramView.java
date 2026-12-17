@@ -1002,6 +1002,9 @@ final class DiagramView extends StackPane {
             for (int c = 0; c < cols; c++) {
                 int colIdx = firstCol + c;
                 double x = panX + colIdx * spacing;
+                if (x + minorHalf < 0 || x - minorHalf > width) {
+                    continue;
+                }
                 boolean majorCol = hasMajor && Math.floorMod(colIdx, major) == 0;
                 for (int r = 0; r < rows; r++) {
                     int rowIdx = firstRow + r;
@@ -1009,6 +1012,9 @@ final class DiagramView extends StackPane {
                         continue;
                     }
                     double y = panY + rowIdx * spacing;
+                    if (y + minorHalf < 0 || y - minorHalf > height) {
+                        continue;
+                    }
                     g.fillRect(x - minorHalf, y - minorHalf, minorDot, minorDot);
                 }
             }
@@ -1021,8 +1027,14 @@ final class DiagramView extends StackPane {
                 g.setFill(GRID_DOT_MAJOR);
                 for (int c = 0; c < mCols; c++) {
                     double x = panX + (mFirstCol + c) * majorSpacing;
+                    if (x + majorHalf < 0 || x - majorHalf > width) {
+                        continue;
+                    }
                     for (int r = 0; r < mRows; r++) {
                         double y = panY + (mFirstRow + r) * majorSpacing;
+                        if (y + majorHalf < 0 || y - majorHalf > height) {
+                            continue;
+                        }
                         g.fillRect(x - majorHalf, y - majorHalf, majorDot, majorDot);
                     }
                 }
@@ -1032,29 +1044,55 @@ final class DiagramView extends StackPane {
 
         g.setLineWidth(1);
         double minorFade = spacing < 4.0 ? Math.max(0.0, (spacing - 2.0) / 2.0) : 1.0;
-        Color minorColor = minorFade >= 0.999
-                ? GRID_LINE
-                : Color.color(GRID_LINE.getRed(), GRID_LINE.getGreen(), GRID_LINE.getBlue(),
-                        GRID_LINE.getOpacity() * minorFade);
-        for (int c = 0; c < cols; c++) {
-            int index = firstCol + c;
-            boolean isMajor = hasMajor && Math.floorMod(index, major) == 0;
-            if (!isMajor && minorFade <= 0.01) {
-                continue;
+        if (minorFade > 0.01) {
+            Color minorColor = minorFade >= 0.999
+                    ? GRID_LINE
+                    : Color.color(GRID_LINE.getRed(), GRID_LINE.getGreen(), GRID_LINE.getBlue(),
+                            GRID_LINE.getOpacity() * minorFade);
+            g.setStroke(minorColor);
+            g.beginPath();
+            for (int c = 0; c < cols; c++) {
+                int index = firstCol + c;
+                if (hasMajor && Math.floorMod(index, major) == 0) {
+                    continue;
+                }
+                double x = Math.round(panX + index * spacing) + 0.5;
+                g.moveTo(x, 0);
+                g.lineTo(x, height);
             }
-            g.setStroke(isMajor ? GRID_LINE_MAJOR : minorColor);
-            double x = Math.round(panX + index * spacing) + 0.5;
-            g.strokeLine(x, 0, x, height);
+            for (int r = 0; r < rows; r++) {
+                int index = firstRow + r;
+                if (hasMajor && Math.floorMod(index, major) == 0) {
+                    continue;
+                }
+                double y = Math.round(panY + index * spacing) + 0.5;
+                g.moveTo(0, y);
+                g.lineTo(width, y);
+            }
+            g.stroke();
         }
-        for (int r = 0; r < rows; r++) {
-            int index = firstRow + r;
-            boolean isMajor = hasMajor && Math.floorMod(index, major) == 0;
-            if (!isMajor && minorFade <= 0.01) {
-                continue;
+        if (hasMajor) {
+            g.setStroke(GRID_LINE_MAJOR);
+            g.beginPath();
+            for (int c = 0; c < cols; c++) {
+                int index = firstCol + c;
+                if (Math.floorMod(index, major) != 0) {
+                    continue;
+                }
+                double x = Math.round(panX + index * spacing) + 0.5;
+                g.moveTo(x, 0);
+                g.lineTo(x, height);
             }
-            g.setStroke(isMajor ? GRID_LINE_MAJOR : minorColor);
-            double y = Math.round(panY + index * spacing) + 0.5;
-            g.strokeLine(0, y, width, y);
+            for (int r = 0; r < rows; r++) {
+                int index = firstRow + r;
+                if (Math.floorMod(index, major) != 0) {
+                    continue;
+                }
+                double y = Math.round(panY + index * spacing) + 0.5;
+                g.moveTo(0, y);
+                g.lineTo(width, y);
+            }
+            g.stroke();
         }
     }
 

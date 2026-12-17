@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.ui;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -323,11 +324,15 @@ public class WorkspaceController implements Routable {
 	private OpenScenario activeScenario;
 	private ScenarioPane scenarioPane;
 	private boolean loading;
-	private boolean checkQueued;
 	private boolean syncingUrlQuery;
 	private String saveOnly = "";
 
+	private final PauseTransition editCheckTimer = new PauseTransition(Duration.millis(120));
 	private final PauseTransition draftTimer = new PauseTransition(Duration.millis(700));
+	private final Map<String, CachedDatasetColumns> datasetColumnsCache = new LinkedHashMap<>();
+
+	private record CachedDatasetColumns(FileTime lastModified, List<String> columns) {
+	}
 
 	private final Runnable sendHandler = this::send;
 
@@ -511,6 +516,7 @@ public class WorkspaceController implements Routable {
 		requestTabs.getTabs().addListener((ListChangeListener<Tab>) change -> persistTabs());
 		requestTabs.getSelectionModel().selectedItemProperty().addListener((obs, oldTab, newTab) -> persistTabs());
 
+		editCheckTimer.setOnFinished(event -> refreshEdits());
 		draftTimer.setOnFinished(event -> persistDrafts());
 		openRequested(requestedOwner, requestedId);
 		tree.connect(this);
@@ -524,7 +530,9 @@ public class WorkspaceController implements Routable {
 		if (initialized) {
 			flushDrafts();
 		}
+		editCheckTimer.stop();
 		draftTimer.stop();
+		datasetColumnsCache.clear();
 		disposed = true;
 		currentRows.clearCapturedClearedHandler(capturedClearedHandler);
 		if (initialized) {
@@ -1420,17 +1428,14 @@ public class WorkspaceController implements Routable {
 	}
 
 	private void queueCheck() {
-		if (loading || checkQueued) {
+		if (loading || disposed) {
 			return;
 		}
-		checkQueued = true;
-		Platform.runLater(() -> {
-			checkQueued = false;
-			refreshEdits();
-		});
+		editCheckTimer.playFromStart();
 	}
 
 	private void refreshEdits() {
+		editCheckTimer.stop();
 		if (disposed || active == null || loading) {
 			return;
 		}
@@ -1460,8 +1465,17 @@ public class WorkspaceController implements Routable {
 				try {
 					Path path = Path.of(cfg.filePath());
 					if (Files.isRegularFile(path)) {
-						out.addAll(CsvData.read(path, new DatasetConfig(cfg.filePath(), cfg.delimiter(),
-								cfg.hasHeader(), 0, 0, cfg.stopOnFailure())).columns());
+						FileTime modified = Files.getLastModifiedTime(path);
+						String key = path.toAbsolutePath() + "|" + cfg.delimiter() + "|" + cfg.hasHeader();
+						CachedDatasetColumns cached = datasetColumnsCache.get(key);
+						if (cached != null && Objects.equals(cached.lastModified(), modified)) {
+							out.addAll(cached.columns());
+						} else {
+							List<String> cols = List.copyOf(CsvData.read(path, new DatasetConfig(cfg.filePath(),
+									cfg.delimiter(), cfg.hasHeader(), 0, 0, cfg.stopOnFailure())).columns());
+							datasetColumnsCache.put(key, new CachedDatasetColumns(modified, cols));
+							out.addAll(cols);
+						}
 					}
 				} catch (IOException | RuntimeException ignored) {
 				}

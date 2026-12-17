@@ -69,11 +69,6 @@ public final class CreateScenarioFromHistoryDialog extends AbstractFxDialog {
         this.project = project;
         this.payloads = payloads == null ? Map.of() : payloads;
         this.entries = new ArrayList<>(initialEntries);
-        configureAnimation(0.99, 0);
-        if (owner != null && owner.getScene() != null
-                && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-            rootPane.getStyleClass().add("dark-mode");
-        }
 
         HBox header = buildHeader();
 

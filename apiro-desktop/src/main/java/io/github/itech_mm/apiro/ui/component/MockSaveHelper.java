@@ -176,11 +176,6 @@ public final class MockSaveHelper {
                                MockRule preselected, AtomicReference<Runnable> nextAction,
                                Runnable onNewCase, Consumer<MockRule> onAppend, Consumer<MockRule> onReplace) {
             super(owner, 0);
-            configureAnimation(0.99, 0);
-            if (owner != null && owner.getScene() != null
-                    && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-                rootPane.getStyleClass().add("dark-mode");
-            }
 
             HBox header = buildHeader(methodLabel + " " + path, candidates.size() + " cases");
 

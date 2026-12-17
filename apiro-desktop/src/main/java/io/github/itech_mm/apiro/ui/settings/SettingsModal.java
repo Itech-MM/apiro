@@ -28,11 +28,6 @@ final class SettingsModal extends AbstractFxDialog {
 
 	private SettingsModal(Stage owner) {
 		super(owner, 0);
-		configureAnimation(0.99, 0);
-		if (owner != null && owner.getScene() != null
-				&& owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-			rootPane.getStyleClass().add("dark-mode");
-		}
 		container.getStyleClass().add("alert-container");
 		buttons.setAlignment(Pos.CENTER_RIGHT);
 		rootPane.addEventFilter(KeyEvent.KEY_PRESSED, event -> {

@@ -70,11 +70,6 @@ final class DatasetDialog extends AbstractFxDialog {
     private DatasetDialog(Stage owner, DatasetConfig current, Consumer<DatasetConfig> onApply) {
         super(owner, 0);
         this.onApply = onApply;
-        configureAnimation(0.99, 0);
-        if (owner != null && owner.getScene() != null
-                && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-            rootPane.getStyleClass().add("dark-mode");
-        }
 
         HBox header = buildHeader();
 

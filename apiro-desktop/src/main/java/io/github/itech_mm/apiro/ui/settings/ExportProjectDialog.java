@@ -95,11 +95,6 @@ public final class ExportProjectDialog extends AbstractFxDialog {
         this.owner = owner;
         this.defaultDirectory = defaultDirectory;
         this.onExported = onExported;
-        configureAnimation(0.99, 0);
-        if (owner != null && owner.getScene() != null
-                && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-            rootPane.getStyleClass().add("dark-mode");
-        }
 
         projectCombo.getItems().setAll(projects);
         projectCombo.setMaxWidth(Double.MAX_VALUE);

@@ -102,11 +102,6 @@ public final class SearchDialog extends AbstractFxDialog {
         this.environmentsDraft = environmentsDraft;
         this.navigation = navigation;
         this.status = status;
-        configureAnimation(0.99, 0);
-        if (owner != null && owner.getScene() != null
-                && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-            rootPane.getStyleClass().add("dark-mode");
-        }
         OpenProject active = session.activeProperty().get();
         this.activeProjectId = active == null ? "" : active.id();
         List<PaletteCommand> safeCommands = commands == null ? List.of() : commands;

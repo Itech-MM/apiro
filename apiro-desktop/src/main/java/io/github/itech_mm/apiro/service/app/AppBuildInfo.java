@@ -105,7 +105,7 @@ public final class AppBuildInfo {
                 clean(props.getProperty("spec.version"), "1.0.0"),
                 clean(props.getProperty("build.timestamp"), "local-dev"),
                 clean(props.getProperty("repo"), "flexitech-mm/apiro"),
-                clean(props.getProperty("docs.url"), "https://itech-mm.github.io/apiro/"),
+                clean(props.getProperty("docs.url"), "https://flexitech.publicvm.com/apiro/docs/desktop"),
                 clean(props.getProperty("issues.url"), "https://github.com/flexitech-mm/apiro/issues/new"),
                 clean(props.getProperty("releases.url"), "https://github.com/flexitech-mm/apiro/releases"));
     }

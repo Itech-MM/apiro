@@ -19,7 +19,7 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.application.Platform;
+import javafx.animation.PauseTransition;
 import javafx.concurrent.Task;
 import javafx.scene.control.Button;
 import javafx.scene.control.ProgressBar;
@@ -36,6 +36,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 
 final class HistoryPane extends SplitPane {
 
@@ -47,6 +48,7 @@ final class HistoryPane extends SplitPane {
     private final ProgressBar progress = new ProgressBar();
     private final Label outcome = new Label();
     private final HBox status = new HBox(8, progress, outcome);
+    private final PauseTransition hideStatusTimer = new PauseTransition(Duration.seconds(6));
 
     HistoryPane(Consumer<RunRecord> onOpen) {
         getStyleClass().add("main-split");
@@ -214,22 +216,13 @@ final class HistoryPane extends SplitPane {
     }
 
     private void hideLater() {
-        Thread timer = new Thread(() -> {
-            try {
-                Thread.sleep(6000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
+        hideStatusTimer.setOnFinished(event -> {
+            if (!progress.isVisible()) {
+                status.setVisible(false);
+                status.setManaged(false);
             }
-            Platform.runLater(() -> {
-                if (!progress.isVisible()) {
-                    status.setVisible(false);
-                    status.setManaged(false);
-                }
-            });
-        }, "run-export-hide");
-        timer.setDaemon(true);
-        timer.start();
+        });
+        hideStatusTimer.playFromStart();
     }
 
     private static String stateClass(String state) {

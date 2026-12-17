@@ -24,26 +24,31 @@ public final class VariableStyler {
 
     public static void install(CodeEditor editor, Runnable onScopeOrTextRefresh) {
         boolean[] applying = {false};
+        boolean[] hasStyledVars = {false};
         Runnable apply = () -> {
             if (applying[0]) {
                 return;
             }
             applying[0] = true;
             try {
+                String text = editor.getText();
+                boolean mayHaveVars = text != null && text.indexOf("${") >= 0;
                 int length = editor.getLength();
-                if (length > 0) {
+                if (length > 0 && (hasStyledVars[0] || mayHaveVars)) {
                     editor.removeStyleClass(0, length, STYLE);
                     editor.removeStyleClass(0, length, MISSING_STYLE);
                 }
-                String text = editor.getText();
-                if (text != null && text.indexOf("${") >= 0) {
+                boolean styledAny = false;
+                if (mayHaveVars) {
                     Matcher matcher = VariableResolver.REFERENCE.matcher(text);
                     while (matcher.find()) {
                         String name = matcher.group(1);
                         String style = VariablePreview.isDefined(name) ? STYLE : MISSING_STYLE;
                         editor.addStyleClass(matcher.start(), matcher.end(), style);
+                        styledAny = true;
                     }
                 }
+                hasStyledVars[0] = styledAny;
                 if (onScopeOrTextRefresh != null) {
                     onScopeOrTextRefresh.run();
                 }

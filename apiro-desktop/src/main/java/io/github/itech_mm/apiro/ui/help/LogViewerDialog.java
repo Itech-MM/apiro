@@ -79,11 +79,6 @@ public final class LogViewerDialog extends AbstractFxDialog {
         this.appSettings = appSettings;
         this.status = status;
         this.diagnosticsMetadata = diagnosticsMetadata;
-        configureAnimation(0.99, 0);
-        if (owner != null && owner.getScene() != null
-                && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-            rootPane.getStyleClass().add("dark-mode");
-        }
 
         headerSubtitle.setText(LoggingBootstrap.logsDirectory().toString());
         HBox header = buildHeader();

@@ -51,11 +51,6 @@ public final class ProjectImportProgressDialog extends AbstractFxDialog {
 
     private ProjectImportProgressDialog(Stage owner, Path file) {
         super(owner, 0);
-        configureAnimation(0.99, 0);
-        if (owner != null && owner.getScene() != null
-                && owner.getScene().getRoot().getStyleClass().contains("dark-mode")) {
-            rootPane.getStyleClass().add("dark-mode");
-        }
 
         HBox header = buildHeader(file);
 
