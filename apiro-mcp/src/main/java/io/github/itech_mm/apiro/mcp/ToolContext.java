@@ -1,5 +1,6 @@
 package io.github.itech_mm.apiro.mcp;
 
+import io.github.itech_mm.apiro.mcp.license.EntitlementService;
 import io.github.itech_mm.apiro.mcp.policy.PolicyContext;
 import io.github.itech_mm.apiro.mcp.policy.PolicyEngine;
 import io.github.itech_mm.apiro.repository.ProjectStore;
@@ -10,8 +11,14 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
-public record ToolContext(ProjectWorkspace workspace, PolicyEngine policy, PolicyContext policyContext,
-                          Profile profile, String serverVersion) {
+public record ToolContext(
+        ProjectWorkspace workspace,
+        PolicyEngine policy,
+        PolicyContext policyContext,
+        Profile profile,
+        String serverVersion,
+        EntitlementService entitlements,
+        String licenseSourceName) {
 
     public record OpenedProject(String name, Path file, ProjectStore.Opened opened, Redactor redactor) {
     }

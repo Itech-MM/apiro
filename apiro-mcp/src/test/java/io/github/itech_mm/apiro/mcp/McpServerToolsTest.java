@@ -23,9 +23,24 @@ import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.LocalState;
 import io.github.itech_mm.apiro.repository.ProjectStore;
+import io.github.itech_mm.apiro.mcp.license.ChainedTokenSource;
+import io.github.itech_mm.apiro.mcp.license.ClaimMapping;
+import io.github.itech_mm.apiro.mcp.license.ClockGuard;
+import io.github.itech_mm.apiro.mcp.license.DefaultEntitlementService;
+import io.github.itech_mm.apiro.mcp.license.Rs256TokenVerifier;
+import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import io.github.itech_mm.apiro.service.workspace.ProjectWorkspace;
 import java.io.ByteArrayInputStream;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Map;
+import java.util.Optional;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -108,9 +123,44 @@ class McpServerToolsTest {
         ProjectWorkspace workspace = ProjectWorkspace.at(home);
         workspace.registry().add(new ProjectRegistry.Entry("shop", projectFile.toString(), null));
 
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        KeyPair keys = generator.generateKeyPair();
+        Instant now = Instant.now();
+        JsonObject header = new JsonObject();
+        header.addProperty("typ", "JWT");
+        header.addProperty("alg", "RS256");
+        JsonObject payload = new JsonObject();
+        payload.addProperty("lid", "LIC-TEST");
+        payload.addProperty("prd", "APIRO");
+        payload.addProperty("pkg", "PRO");
+        JsonArray features = new JsonArray();
+        features.add("mcp");
+        features.add("mcp-write");
+        payload.add("features", features);
+        payload.addProperty("validFrom", now.minus(Duration.ofDays(1)).getEpochSecond());
+        payload.addProperty("validUntil", now.plus(Duration.ofDays(30)).getEpochSecond());
+        payload.addProperty("graceDays", 7);
+        Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
+        String signingInput = encoder.encodeToString(header.toString().getBytes(StandardCharsets.UTF_8))
+                + "." + encoder.encodeToString(payload.toString().getBytes(StandardCharsets.UTF_8));
+        Signature signer = Signature.getInstance("SHA256withRSA");
+        signer.initSign(keys.getPrivate());
+        signer.update(signingInput.getBytes(StandardCharsets.US_ASCII));
+        String token = signingInput + "." + encoder.encodeToString(signer.sign());
+
+        Rs256TokenVerifier verifier = new Rs256TokenVerifier(
+                Map.of(), List.of(keys.getPublic()), ClaimMapping.prime(),
+                Clock.systemUTC(), Duration.ofMinutes(5), null);
+        DefaultEntitlementService entitlements = new DefaultEntitlementService(
+                new ChainedTokenSource(List.of(() -> Optional.of(token))),
+                verifier,
+                new ClockGuard(home, Duration.ofMinutes(5)),
+                Clock.systemUTC(),
+                Duration.ofMinutes(5));
         McpServerConfig config = new McpServerConfig(
                 profile, exposed, false, Set.of(), 65536, home, "1.0.1");
-        return McpServer.create(config);
+        return new McpServer(config, workspace, new DefaultPolicyEngine(), entitlements, "env");
     }
 
     @Test
@@ -143,7 +193,7 @@ class McpServerToolsTest {
 
         JsonObject list = JsonParser.parseString(lines[2]).getAsJsonObject();
         JsonArray tools = list.getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(8, tools.size());
+        assertEquals(9, tools.size());
         assertTrue(list.getAsJsonObject("result").has("_cache"));
         String previousName = "";
         for (int i = 0; i < tools.size(); i++) {
@@ -159,6 +209,11 @@ class McpServerToolsTest {
     @Test
     void executesAllOrientAndInspectToolsWithRedactionAndPagination() throws Exception {
         McpServer server = createServer(Profile.EXPLORE, Set.of("shop"));
+
+        JsonObject license = callTool(server, "apiro_license_status", new JsonObject());
+        assertFalse(license.get("isError").getAsBoolean());
+        assertTrue(license.getAsJsonObject("structuredContent").get("allowed").getAsBoolean());
+        assertEquals("PRO", license.getAsJsonObject("structuredContent").get("tier").getAsString());
 
         JsonObject overview = callTool(server, "apiro_overview", new JsonObject());
         assertFalse(overview.get("isError").getAsBoolean());

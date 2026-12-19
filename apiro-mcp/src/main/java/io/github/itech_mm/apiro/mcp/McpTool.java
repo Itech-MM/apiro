@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.mcp;
 
 import com.google.gson.JsonObject;
+import io.github.itech_mm.apiro.mcp.license.Feature;
 
 public interface McpTool {
 
@@ -13,6 +14,10 @@ public interface McpTool {
     Level level();
 
     boolean readOnly();
+
+    default Feature requiredFeature() {
+        return level() == Level.AUTHOR ? Feature.MCP_PROPOSALS : Feature.MCP_SERVER;
+    }
 
     JsonObject inputSchema();
 

@@ -2,6 +2,14 @@ package io.github.itech_mm.apiro.mcp;
 
 public record McpError(String code, String message, String hint) {
 
+    public static McpError licenseRequired(String message, String hint) {
+        return new McpError("LICENSE_REQUIRED", message, hint);
+    }
+
+    public static McpError licenseExpired(String message, String hint) {
+        return new McpError("LICENSE_EXPIRED", message, hint);
+    }
+
     public static McpError policyDenied(String message, String hint) {
         return new McpError("POLICY_DENIED", message, hint);
     }
