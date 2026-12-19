@@ -67,7 +67,7 @@ public final class ListEnvironmentsTool implements McpTool {
         JsonArray out = new JsonArray();
         StringBuilder text = new StringBuilder();
         for (Environment env : page.items()) {
-            EnvironmentAccess access = context.policyContext().accessFor(projectName, env.name(), env.mock());
+            EnvironmentAccess access = context.policyContext().accessFor(projectName, env.name(), env.mock(), env.access());
             JsonObject obj = new JsonObject();
             obj.addProperty("id", env.id());
             obj.addProperty("name", env.name());

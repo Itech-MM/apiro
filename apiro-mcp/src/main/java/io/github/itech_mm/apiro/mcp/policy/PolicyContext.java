@@ -4,14 +4,31 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-public record PolicyContext(Set<String> exposedProjects, boolean allowUnsafe, Set<String> allowedHosts,
-                            Map<String, EnvironmentAccess> environmentAccess, int outputBytes) {
+public record PolicyContext(
+        Set<String> exposedProjects,
+        boolean allowUnsafe,
+        Set<String> allowedHosts,
+        Map<String, EnvironmentAccess> environmentAccess,
+        int outputBytes,
+        Map<String, Boolean> environmentAllowUnsafe,
+        Set<String> suppressBodiesProjects) {
 
     public PolicyContext {
         exposedProjects = exposedProjects == null ? Set.of() : Set.copyOf(exposedProjects);
         allowedHosts = allowedHosts == null ? Set.of() : Set.copyOf(allowedHosts);
         environmentAccess = environmentAccess == null ? Map.of() : Map.copyOf(environmentAccess);
         outputBytes = outputBytes <= 0 ? 65536 : outputBytes;
+        environmentAllowUnsafe = environmentAllowUnsafe == null ? Map.of() : Map.copyOf(environmentAllowUnsafe);
+        suppressBodiesProjects = suppressBodiesProjects == null ? Set.of() : Set.copyOf(suppressBodiesProjects);
+    }
+
+    public PolicyContext(
+            Set<String> exposedProjects,
+            boolean allowUnsafe,
+            Set<String> allowedHosts,
+            Map<String, EnvironmentAccess> environmentAccess,
+            int outputBytes) {
+        this(exposedProjects, allowUnsafe, allowedHosts, environmentAccess, outputBytes, Map.of(), Set.of());
     }
 
     public boolean isProjectExposed(String project) {
@@ -22,21 +39,48 @@ public record PolicyContext(Set<String> exposedProjects, boolean allowUnsafe, Se
     }
 
     public EnvironmentAccess accessFor(String project, String environmentName, boolean isMock) {
+        return accessFor(project, environmentName, isMock, null);
+    }
+
+    public EnvironmentAccess accessFor(
+            String project,
+            String environmentName,
+            boolean isMock,
+            io.github.itech_mm.apiro.model.EnvironmentAccess projectDeclaredAccess) {
         if (isMock) {
             return EnvironmentAccess.EXECUTE;
         }
+        EnvironmentAccess local = null;
         if (project != null && environmentName != null) {
-            String key = project.toLowerCase(Locale.ROOT) + ":" + environmentName.toLowerCase(Locale.ROOT);
-            if (environmentAccess.containsKey(key)) {
-                return environmentAccess.get(key);
-            }
+            String key = compoundKey(project, environmentName);
+            local = environmentAccess.get(key);
         }
-        String normalized = environmentName == null ? "" : environmentName.trim().toLowerCase(Locale.ROOT);
-        if (normalized.equals("prod") || normalized.equals("production") || normalized.startsWith("prod-")
-                || normalized.endsWith("-prod")) {
+        EnvironmentAccess shared = EnvironmentAccess.fromModel(projectDeclaredAccess);
+        EnvironmentAccess combined = EnvironmentAccess.strictest(shared, local);
+        if (combined != null) {
+            return combined;
+        }
+        if (io.github.itech_mm.apiro.model.EnvironmentAccess.looksProduction(environmentName)) {
             return EnvironmentAccess.READ;
         }
         return EnvironmentAccess.EXECUTE;
+    }
+
+    public boolean allowUnsafeFor(String project, String environmentName) {
+        if (project != null && environmentName != null) {
+            Boolean override = environmentAllowUnsafe.get(compoundKey(project, environmentName));
+            if (override != null) {
+                return override;
+            }
+        }
+        return allowUnsafe;
+    }
+
+    public boolean suppressBodiesFor(String project) {
+        if (project == null || project.isBlank()) {
+            return false;
+        }
+        return suppressBodiesProjects.contains(project.trim().toLowerCase(Locale.ROOT));
     }
 
     public boolean isHostAllowed(String host, String environmentBaseHost) {
@@ -49,5 +93,9 @@ public record PolicyContext(Set<String> exposedProjects, boolean allowUnsafe, Se
             return true;
         }
         return allowedHosts.stream().anyMatch(allowed -> normalized.equals(allowed.trim().toLowerCase(Locale.ROOT)));
+    }
+
+    private static String compoundKey(String project, String environmentName) {
+        return project.trim().toLowerCase(Locale.ROOT) + ":" + environmentName.trim().toLowerCase(Locale.ROOT);
     }
 }

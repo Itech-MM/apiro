@@ -96,4 +96,16 @@ public final class AuditLog {
         }
         return all.subList(all.size() - cap, all.size());
     }
+
+    public void clear() {
+        if (file == null) {
+            return;
+        }
+        synchronized (lock) {
+            try {
+                Files.deleteIfExists(file);
+            } catch (IOException ignored) {
+            }
+        }
+    }
 }

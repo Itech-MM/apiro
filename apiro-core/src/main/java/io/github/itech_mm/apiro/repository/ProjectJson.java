@@ -53,6 +53,9 @@ public final class ProjectJson {
         if (!project.mocks().isEmpty() || project.environments().stream().anyMatch(Environment::mock)) {
             version = Math.max(version, Project.MOCKS_VERSION);
         }
+        if (project.environments().stream().anyMatch(env -> env.access() != null)) {
+            version = Math.max(version, Project.ENVIRONMENT_ACCESS_VERSION);
+        }
         if (version == project.version()) {
             return project;
         }

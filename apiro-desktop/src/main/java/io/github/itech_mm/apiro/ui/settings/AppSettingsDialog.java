@@ -72,8 +72,9 @@ public final class AppSettingsDialog {
         HistoryPage history = new HistoryPage(initial);
         DiagramPage diagram = new DiagramPage(initial);
         PluginsPage plugins = new PluginsPage(owner, router, status);
+        McpAccessPage mcpAccess = new McpAccessPage(status);
         List<SettingsPage> pages = List.of(general.page(), requests.page(), history.page(), diagram.page(),
-                plugins.page());
+                plugins.page(), mcpAccess.page());
         SettingsShell shell = new SettingsShell("Settings", "Application preferences", "PREFERENCES", pages);
         ChangeListener<PluginScanResult> pluginListener = (obs, previous, next) -> {
             general.refreshThemes();

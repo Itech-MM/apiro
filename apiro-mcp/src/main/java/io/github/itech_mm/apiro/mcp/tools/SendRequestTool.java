@@ -166,8 +166,11 @@ public final class SendRequestTool implements McpTool {
             h.addProperty("value", redactor.redactHeader(header.key(), header.value()));
             headers.add(h);
         }
-        OutputSupport.SliceResult body = OutputSupport.shape(
-                response.body(), Schemas.str(args, "select"), context.policyContext().outputBytes(), redactor);
+        boolean suppressBodies = context.policyContext().suppressBodiesFor(opened.name());
+        OutputSupport.SliceResult body = suppressBodies
+                ? new OutputSupport.SliceResult("", false, (int) Math.min(Integer.MAX_VALUE, response.sizeBytes()), false)
+                : OutputSupport.shape(
+                        response.body(), Schemas.str(args, "select"), context.policyContext().outputBytes(), redactor);
 
         JsonObject root = new JsonObject();
         root.addProperty("schemaVersion", 1);
@@ -185,7 +188,10 @@ public final class SendRequestTool implements McpTool {
         root.addProperty("body", body.text());
         root.addProperty("bodyTruncated", body.truncated());
         root.addProperty("originalBodyBytes", body.originalBytes());
-        if (body.truncated()) {
+        if (suppressBodies) {
+            root.addProperty("bodySuppressed", true);
+            root.addProperty("hint", "Response bodies are suppressed by mcp-policy.json for this project.");
+        } else if (body.truncated()) {
             root.addProperty("hint", "Response body was truncated. Re-call with 'select' JSON path to extract specific fields.");
         }
         root.addProperty("origin", "MCP");

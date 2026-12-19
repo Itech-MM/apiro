@@ -24,7 +24,8 @@ public record Project(String format, int version, String id, String name, String
     public static final int PREREQUISITES_VERSION = 11;
     public static final int STEP_AUTH_VERSION = 12;
     public static final int MOCKS_VERSION = 13;
-    public static final int CURRENT_VERSION = MOCKS_VERSION;
+    public static final int ENVIRONMENT_ACCESS_VERSION = 14;
+    public static final int CURRENT_VERSION = ENVIRONMENT_ACCESS_VERSION;
 
     public Project {
         format = format == null || format.isBlank() ? FORMAT : format;

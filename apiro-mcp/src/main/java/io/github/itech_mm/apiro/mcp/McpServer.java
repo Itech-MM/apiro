@@ -4,6 +4,7 @@ import io.github.itech_mm.apiro.mcp.audit.AuditLog;
 import io.github.itech_mm.apiro.mcp.license.DefaultEntitlementService;
 import io.github.itech_mm.apiro.mcp.license.EntitlementService;
 import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
+import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.mcp.policy.PolicyContext;
 import io.github.itech_mm.apiro.mcp.policy.PolicyEngine;
 import io.github.itech_mm.apiro.mcp.tools.CheckProjectTool;
@@ -62,13 +63,24 @@ public final class McpServer {
             EntitlementService entitlements,
             String licenseSourceName,
             ExecutionContext execution) {
+        this(config, workspace, policy, entitlements, licenseSourceName, execution,
+                new PolicyContext(
+                        config.exposedProjects(),
+                        config.allowUnsafe(),
+                        config.allowedHosts(),
+                        Map.of(),
+                        config.outputBytes()));
+    }
+
+    public McpServer(
+            McpServerConfig config,
+            ProjectWorkspace workspace,
+            PolicyEngine policy,
+            EntitlementService entitlements,
+            String licenseSourceName,
+            ExecutionContext execution,
+            PolicyContext policyContext) {
         this.config = config;
-        PolicyContext policyContext = new PolicyContext(
-                config.exposedProjects(),
-                config.allowUnsafe(),
-                config.allowedHosts(),
-                Map.of(),
-                config.outputBytes());
         String sourceLabel = licenseSourceName == null || licenseSourceName.isBlank() ? "none" : licenseSourceName;
         this.registry = new ToolRegistry(defaultTools(), config.profile(), entitlements);
         this.context = new ToolContext(
@@ -86,10 +98,21 @@ public final class McpServer {
                 ? ProjectWorkspace.standard()
                 : ProjectWorkspace.at(config.workspaceHome());
         Path home = workspace.registry().home();
+        McpPolicyFile.LoadResult loadedPolicy = McpPolicyFile.load(home);
+        McpPolicyFile policyFile = loadedPolicy.policy();
+        McpPolicyFile.Limits limits = policyFile.limits();
         DefaultEntitlementService entitlements = DefaultEntitlementService.standard(home, config.licenseFile());
-        ExecutionContext execution = new ExecutionContext(transport, new ExecutionGuard(), AuditLog.at(home));
+        ExecutionGuard guard = new ExecutionGuard(
+                limits.effectiveTimeoutMillis(),
+                limits.effectiveMaxConcurrency(),
+                limits.effectiveRateLimit(),
+                limits.effectiveSendBudget(),
+                System::currentTimeMillis);
+        ExecutionContext execution = new ExecutionContext(transport, guard, AuditLog.at(home));
+        PolicyContext policyContext = policyFile.toPolicyContext(
+                config.exposedProjects(), config.allowUnsafe(), config.allowedHosts(), config.outputBytes());
         return new McpServer(config, workspace, new DefaultPolicyEngine(), entitlements,
-                entitlements.tokenSourceName(), execution);
+                entitlements.tokenSourceName(), execution, policyContext);
     }
 
     public static List<McpTool> defaultTools() {

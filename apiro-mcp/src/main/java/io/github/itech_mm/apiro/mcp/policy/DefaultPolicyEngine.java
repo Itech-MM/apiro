@@ -11,10 +11,19 @@ public final class DefaultPolicyEngine implements PolicyEngine {
 
     @Override
     public Decision check(ToolCall call, PolicyContext context) {
-        return checkExecute(call, context, false, null);
+        return checkExecute(call, context, false, null, null);
     }
 
     public Decision checkExecute(ToolCall call, PolicyContext context, boolean isMock, String environmentBaseHost) {
+        return checkExecute(call, context, isMock, environmentBaseHost, null);
+    }
+
+    public Decision checkExecute(
+            ToolCall call,
+            PolicyContext context,
+            boolean isMock,
+            String environmentBaseHost,
+            io.github.itech_mm.apiro.model.EnvironmentAccess projectDeclaredAccess) {
         if (call.level() == Level.ORIENT) {
             return Decision.allow();
         }
@@ -33,7 +42,7 @@ public final class DefaultPolicyEngine implements PolicyEngine {
             }
         }
         if (call.environment() != null && !call.environment().isBlank() && call.project() != null) {
-            EnvironmentAccess access = context.accessFor(call.project(), call.environment(), isMock);
+            EnvironmentAccess access = context.accessFor(call.project(), call.environment(), isMock, projectDeclaredAccess);
             if (access == EnvironmentAccess.NONE) {
                 return Decision.deny(
                         "POLICY_DENIED",
@@ -47,12 +56,13 @@ public final class DefaultPolicyEngine implements PolicyEngine {
                         "Use a dev or mock environment, or ask the user to change environment access.");
             }
         }
+        boolean unsafeAllowed = context.allowUnsafeFor(call.project(), call.environment());
         if (call.level() == Level.EXECUTE && call.method() != null && !SAFE_METHODS.contains(call.method())
-                && !context.allowUnsafe()) {
+                && !unsafeAllowed) {
             return Decision.deny(
                     "POLICY_DENIED",
                     "HTTP method " + call.method().name() + " is blocked by default.",
-                    "Ask the user to restart the MCP server with --allow-unsafe if this write is intended.");
+                    "Ask the user to restart the MCP server with --allow-unsafe or allow it for this environment in mcp-policy.json.");
         }
         if (call.host() != null && !call.host().isBlank() && !context.isHostAllowed(call.host(), environmentBaseHost)) {
             return Decision.deny(

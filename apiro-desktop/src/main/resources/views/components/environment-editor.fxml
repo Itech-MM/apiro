@@ -17,6 +17,10 @@
         <Label text="Name" styleClass="settings-field-label" />
         <TextField fx:id="nameField" />
         <CheckBox fx:id="mockCheck" text="Mock environment (use mock rules instead of real network)" />
+        <HBox spacing="8" alignment="CENTER_LEFT">
+            <Label text="MCP access" styleClass="settings-field-label" />
+            <ComboBox fx:id="accessBox" prefWidth="200" />
+        </HBox>
         <Label wrapText="true" styleClass="settings-page-hint"
                text="Secret values are not written to the project file. They are stored in the .apiro folder next to it, so keep that folder out of version control." />
         <ScrollPane fx:id="scroll" fitToWidth="true" styleClass="settings-scroll" VBox.vgrow="ALWAYS" />

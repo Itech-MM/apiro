@@ -319,7 +319,7 @@ class ManifestMockGeneratorTest {
         String serialized = ProjectJson.toJson(project);
         Project restored = ProjectJson.fromJson(serialized);
 
-        assertEquals(Project.CURRENT_VERSION, restored.version());
+        assertEquals(Project.MOCKS_VERSION, restored.version());
         assertEquals(custom, restored.mockProfile());
         assertEquals(MockRule.Drift.OUT_OF_DATE, restored.mocks().get(0).drift());
         assertNotNull(restored.mocks().get(0).latestManifest());

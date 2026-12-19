@@ -95,7 +95,7 @@ public final class OverviewTool implements McpTool {
 
             JsonArray envs = new JsonArray();
             for (Environment env : project.environments()) {
-                EnvironmentAccess access = context.policyContext().accessFor(entry.name(), env.name(), env.mock());
+                EnvironmentAccess access = context.policyContext().accessFor(entry.name(), env.name(), env.mock(), env.access());
                 JsonObject eJson = new JsonObject();
                 eJson.addProperty("id", env.id());
                 eJson.addProperty("name", env.name());

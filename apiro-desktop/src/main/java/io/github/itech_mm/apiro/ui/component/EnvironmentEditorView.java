@@ -6,6 +6,7 @@ import io.github.itech_framework.core.annotations.methods.OnInit;
 import io.github.itech_framework.java_fx.annotations.components.FxComponent;
 import io.github.itech_framework.java_fx.annotations.components.Root;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.EnvironmentAccess;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.ui.settings.VariableTable;
 import javafx.beans.property.ReadOnlyStringProperty;
@@ -15,6 +16,7 @@ import javafx.collections.ObservableList;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.ScrollPane;
@@ -24,6 +26,11 @@ import javafx.scene.layout.VBox;
 
 @FxComponent("/views/components/environment-editor.fxml")
 public class EnvironmentEditorView {
+
+    private static final String ACCESS_DEFAULT = "Default (auto)";
+    private static final String ACCESS_EXECUTE = "Execute";
+    private static final String ACCESS_READ = "Read-only";
+    private static final String ACCESS_NONE = "Blocked";
 
     @FXML
     @Root
@@ -40,6 +47,9 @@ public class EnvironmentEditorView {
 
     @FXML
     private CheckBox mockCheck;
+
+    @FXML
+    private ComboBox<String> accessBox;
 
     @FXML
     private ScrollPane scroll;
@@ -74,7 +84,18 @@ public class EnvironmentEditorView {
             protected void updateItem(Entry item, boolean empty) {
                 super.updateItem(item, empty);
                 setText(empty || item == null ? null
-                        : item.toString() + (item.mock ? "  [mock]" : "") + (item.id.equals(activeId) ? "  (active)" : ""));
+                        : item.toString() + (item.mock ? "  [mock]" : "")
+                        + (item.access != null ? "  [" + item.access.name().toLowerCase() + "]" : "")
+                        + (item.id.equals(activeId) ? "  (active)" : ""));
+            }
+        });
+        accessBox.setItems(FXCollections.observableArrayList(
+                ACCESS_DEFAULT, ACCESS_EXECUTE, ACCESS_READ, ACCESS_NONE));
+        accessBox.valueProperty().addListener((obs, old, next) -> {
+            if (!loading && current != null) {
+                current.access = fromLabel(next);
+                list.refresh();
+                onChange.run();
             }
         });
         list.getSelectionModel().selectedItemProperty().addListener((obs, old, next) -> select(next));
@@ -90,6 +111,7 @@ public class EnvironmentEditorView {
         mockCheck.selectedProperty().addListener((obs, old, selected) -> {
             if (!loading && current != null) {
                 current.mock = selected;
+                accessBox.setDisable(selected);
                 list.refresh();
                 onChange.run();
             }
@@ -141,8 +163,9 @@ public class EnvironmentEditorView {
     public void setEnvironments(List<Environment> environments) {
         current = null;
         entries.clear();
-        environments.forEach(environment ->
-                entries.add(new Entry(environment.id(), environment.name(), environment.variables(), environment.mock())));
+        environments.forEach(environment -> entries.add(new Entry(
+                environment.id(), environment.name(), environment.variables(),
+                environment.mock(), environment.access())));
         if (entries.isEmpty()) {
             select(null);
         } else {
@@ -154,14 +177,14 @@ public class EnvironmentEditorView {
         store();
         return entries.stream()
                 .map(entry -> new Environment(entry.id, entry.name.isBlank() ? "Environment" : entry.name.trim(),
-                        entry.variables, entry.mock))
+                        entry.variables, entry.mock, entry.access))
                 .toList();
     }
 
     @FXML
     private void onAdd() {
         Environment created = Environment.of("New environment", List.of());
-        Entry entry = new Entry(created.id(), created.name(), created.variables(), created.mock());
+        Entry entry = new Entry(created.id(), created.name(), created.variables(), created.mock(), created.access());
         entries.add(entry);
         list.getSelectionModel().select(entry);
         nameField.requestFocus();
@@ -176,7 +199,7 @@ public class EnvironmentEditorView {
         }
         store();
         Environment copy = Environment.of(current.name + " copy", current.variables);
-        Entry entry = new Entry(copy.id(), copy.name(), copy.variables(), current.mock);
+        Entry entry = new Entry(copy.id(), copy.name(), copy.variables(), current.mock, current.access);
         entries.add(entries.indexOf(current) + 1, entry);
         list.getSelectionModel().select(entry);
         onChange.run();
@@ -207,6 +230,8 @@ public class EnvironmentEditorView {
             editor.setDisable(next == null);
             nameField.setText(next == null ? "" : next.name);
             mockCheck.setSelected(next != null && next.mock);
+            accessBox.setValue(toLabel(next == null ? null : next.access));
+            accessBox.setDisable(next == null || next.mock);
             table.setItems(next == null ? List.of() : next.variables);
         } finally {
             loading = false;
@@ -220,6 +245,29 @@ public class EnvironmentEditorView {
         }
     }
 
+    private static String toLabel(EnvironmentAccess access) {
+        if (access == null) {
+            return ACCESS_DEFAULT;
+        }
+        return switch (access) {
+            case EXECUTE -> ACCESS_EXECUTE;
+            case READ -> ACCESS_READ;
+            case NONE -> ACCESS_NONE;
+        };
+    }
+
+    private static EnvironmentAccess fromLabel(String label) {
+        if (label == null || label.equals(ACCESS_DEFAULT)) {
+            return null;
+        }
+        return switch (label) {
+            case ACCESS_EXECUTE -> EnvironmentAccess.EXECUTE;
+            case ACCESS_READ -> EnvironmentAccess.READ;
+            case ACCESS_NONE -> EnvironmentAccess.NONE;
+            default -> null;
+        };
+    }
+
     private static final class Entry {
 
         private final String id;
@@ -230,11 +278,14 @@ public class EnvironmentEditorView {
 
         private boolean mock;
 
-        private Entry(String id, String name, List<Variable> variables, boolean mock) {
+        private EnvironmentAccess access;
+
+        private Entry(String id, String name, List<Variable> variables, boolean mock, EnvironmentAccess access) {
             this.id = id;
             this.name = name;
             this.variables = variables;
             this.mock = mock;
+            this.access = access;
         }
 
         @Override

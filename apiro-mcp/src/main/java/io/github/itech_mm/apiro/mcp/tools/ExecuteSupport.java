@@ -201,7 +201,7 @@ final class ExecuteSupport {
         ToolCall call = new ToolCall(toolName, Level.EXECUTE, projectName, env.name(), method, host, Map.of());
         Decision decision;
         if (context.policy() instanceof DefaultPolicyEngine engine) {
-            decision = engine.checkExecute(call, context.policyContext(), env.mock(), envBaseHost);
+            decision = engine.checkExecute(call, context.policyContext(), env.mock(), envBaseHost, env.access());
         } else {
             decision = context.policy().check(call, context.policyContext());
         }
@@ -216,7 +216,7 @@ final class ExecuteSupport {
         ToolCall baseCall = new ToolCall(toolName, Level.EXECUTE, projectName, env.name(), null, null, Map.of());
         Decision baseDecision;
         if (context.policy() instanceof DefaultPolicyEngine engine) {
-            baseDecision = engine.checkExecute(baseCall, context.policyContext(), env.mock(), envBaseHost);
+            baseDecision = engine.checkExecute(baseCall, context.policyContext(), env.mock(), envBaseHost, env.access());
         } else {
             baseDecision = context.policy().check(baseCall, context.policyContext());
         }
@@ -250,7 +250,7 @@ final class ExecuteSupport {
             }
             String host = extractHost(url);
             List<String> reasons = new ArrayList<>();
-            if (!DefaultPolicyEngine.isSafeMethod(method) && !context.policyContext().allowUnsafe()) {
+            if (!DefaultPolicyEngine.isSafeMethod(method) && !context.policyContext().allowUnsafeFor(projectName, env.name())) {
                 reasons.add("method " + method.name() + " blocked");
             }
             if (!host.isBlank() && !context.policyContext().isHostAllowed(host, envBaseHost)) {
