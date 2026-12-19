@@ -1,5 +1,7 @@
 package io.github.itech_mm.apiro.mcp;
 
+import io.github.itech_framework.api_client.utils.CancelToken;
+import io.github.itech_mm.apiro.mcp.audit.AuditLog;
 import io.github.itech_mm.apiro.mcp.license.EntitlementService;
 import io.github.itech_mm.apiro.mcp.policy.PolicyContext;
 import io.github.itech_mm.apiro.mcp.policy.PolicyEngine;
@@ -18,9 +20,37 @@ public record ToolContext(
         Profile profile,
         String serverVersion,
         EntitlementService entitlements,
-        String licenseSourceName) {
+        String licenseSourceName,
+        ExecutionContext execution,
+        CancelToken cancelToken,
+        ProgressListener progress) {
 
     public record OpenedProject(String name, Path file, ProjectStore.Opened opened, Redactor redactor) {
+    }
+
+    public ToolContext {
+        execution = execution == null
+                ? ExecutionContext.defaults(workspace == null ? AuditLog.noop() : AuditLog.at(workspace.registry().home()))
+                : execution;
+        cancelToken = cancelToken == null ? new CancelToken() : cancelToken;
+        progress = progress == null ? ProgressListener.NONE : progress;
+    }
+
+    public ToolContext(
+            ProjectWorkspace workspace,
+            PolicyEngine policy,
+            PolicyContext policyContext,
+            Profile profile,
+            String serverVersion,
+            EntitlementService entitlements,
+            String licenseSourceName) {
+        this(workspace, policy, policyContext, profile, serverVersion, entitlements, licenseSourceName,
+                null, null, null);
+    }
+
+    public ToolContext withCall(CancelToken token, ProgressListener listener) {
+        return new ToolContext(workspace, policy, policyContext, profile, serverVersion, entitlements,
+                licenseSourceName, execution, token, listener);
     }
 
     public Set<String> exposedProjects() {

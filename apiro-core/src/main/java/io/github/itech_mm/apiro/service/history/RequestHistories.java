@@ -22,22 +22,29 @@ public final class RequestHistories {
 
     public static Optional<RequestHistoryEntry> of(RequestItem sent, String environmentName, long sentAtMillis,
                                                    long elapsedMillis, SendOutcome outcome) {
-        return of(sent, environmentName, sentAtMillis, elapsedMillis, outcome, false);
+        return of(sent, environmentName, sentAtMillis, elapsedMillis, outcome, false, "");
     }
 
     public static Optional<RequestHistoryEntry> of(RequestItem sent, String environmentName, long sentAtMillis,
                                                    long elapsedMillis, SendOutcome outcome, boolean mockedEnvironment) {
+        return of(sent, environmentName, sentAtMillis, elapsedMillis, outcome, mockedEnvironment, "");
+    }
+
+    public static Optional<RequestHistoryEntry> of(RequestItem sent, String environmentName, long sentAtMillis,
+                                                   long elapsedMillis, SendOutcome outcome, boolean mockedEnvironment,
+                                                   String origin) {
+        String safeOrigin = origin == null ? "" : origin;
         if (outcome instanceof SendOutcome.Done done) {
             ResponseData data = done.result().response();
             boolean mocked = mockedEnvironment || done.result().mocked();
             return Optional.of(new RequestHistoryEntry(null, sent.id(), sent.name(), sent.method().name(),
                     sent.url(), environmentName, sentAtMillis, data.status(), data.totalMillis(), data.sizeBytes(),
-                    null, mocked, done.result().mockRuleName()));
+                    null, mocked, done.result().mockRuleName(), safeOrigin));
         }
         if (outcome instanceof SendOutcome.Failed failed) {
             return Optional.of(new RequestHistoryEntry(null, sent.id(), sent.name(), sent.method().name(),
                     sent.url(), environmentName, sentAtMillis, 0, elapsedMillis, 0, failed.kind().name(),
-                    mockedEnvironment, ""));
+                    mockedEnvironment, "", safeOrigin));
         }
         return Optional.empty();
     }
@@ -94,7 +101,8 @@ public final class RequestHistories {
 
     private static String text(RequestHistoryEntry entry) {
         String status = entry.status() > 0 ? String.valueOf(entry.status()) : "";
+        String originTag = entry.origin().isBlank() ? "" : entry.origin();
         return String.join("\n", entry.requestName(), entry.method(), entry.urlTemplate(), entry.environmentName(),
-                status, entry.failure()).toLowerCase(Locale.ROOT);
+                status, entry.failure(), originTag).toLowerCase(Locale.ROOT);
     }
 }

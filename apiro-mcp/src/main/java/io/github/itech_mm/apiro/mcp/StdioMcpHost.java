@@ -4,17 +4,25 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import io.github.itech_framework.api_client.utils.CancelToken;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 public final class StdioMcpHost implements McpHost {
 
@@ -26,6 +34,7 @@ public final class StdioMcpHost implements McpHost {
     private final ToolRegistry registry;
     private final ToolContext context;
     private final Set<String> cancelledIds = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, CancelToken> activeTokens = new ConcurrentHashMap<>();
 
     public StdioMcpHost(ToolRegistry registry, ToolContext context) {
         this.registry = registry;
@@ -34,6 +43,12 @@ public final class StdioMcpHost implements McpHost {
 
     @Override
     public void serve(InputStream in, PrintStream out, PrintStream err) {
+        ExecutorService workers = Executors.newCachedThreadPool(runnable -> {
+            Thread thread = new Thread(runnable, "apiro-mcp-worker");
+            thread.setDaemon(true);
+            return thread;
+        });
+        List<Future<?>> inflight = new ArrayList<>();
         BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         try {
             String line;
@@ -42,30 +57,90 @@ public final class StdioMcpHost implements McpHost {
                 if (trimmed.isEmpty()) {
                     continue;
                 }
-                JsonObject response = handleLine(trimmed, err);
-                if (response != null) {
-                    writeLine(out, response);
+                JsonObject parsed = parseLine(trimmed);
+                if (parsed == null) {
+                    writeLine(out, rpcError(null, -32700, "Parse error"));
+                    continue;
+                }
+                String method = parsed.has("method") && parsed.get("method").isJsonPrimitive()
+                        ? parsed.get("method").getAsString()
+                        : null;
+                if ("tools/call".equals(method) && parsed.has("id")) {
+                    final JsonObject request = parsed;
+                    Future<?> future = workers.submit(() -> {
+                        JsonObject response = dispatchObject(request, out, err);
+                        if (response != null) {
+                            writeLine(out, response);
+                        }
+                    });
+                    inflight.add(future);
+                    inflight.removeIf(Future::isDone);
+                } else {
+                    JsonObject response = dispatchObject(parsed, out, err);
+                    if (response != null) {
+                        writeLine(out, response);
+                    }
+                }
+            }
+            for (Future<?> future : inflight) {
+                try {
+                    future.get();
+                } catch (Exception ignored) {
+                    Thread.currentThread().interrupt();
                 }
             }
         } catch (IOException error) {
             err.println("apiro-mcp: stdin read error: " + error.getMessage());
+        } finally {
+            workers.shutdown();
+            try {
+                workers.awaitTermination(2, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
     public JsonObject handleLine(String rawLine, PrintStream err) {
-        JsonObject request;
+        return handleLine(rawLine, err, null);
+    }
+
+    public JsonObject handleLine(String rawLine, PrintStream err, PrintStream notificationOut) {
+        JsonObject request = parseLine(rawLine);
+        if (request == null) {
+            return rpcError(null, -32700, "Parse error");
+        }
+        return dispatchObject(request, notificationOut, err);
+    }
+
+    public void cancelRequest(String requestIdJson) {
+        if (requestIdJson == null || requestIdJson.isBlank()) {
+            return;
+        }
+        CancelToken active = activeTokens.get(requestIdJson);
+        if (active != null) {
+            active.cancel();
+        } else {
+            cancelledIds.add(requestIdJson);
+        }
+    }
+
+    private JsonObject parseLine(String rawLine) {
         try {
             JsonElement parsed = JsonParser.parseString(rawLine);
             if (!parsed.isJsonObject()) {
-                return rpcError(null, -32600, "Invalid Request");
+                return new JsonObject();
             }
-            request = parsed.getAsJsonObject();
+            return parsed.getAsJsonObject();
         } catch (JsonParseException error) {
-            return rpcError(null, -32700, "Parse error");
+            return null;
         }
+    }
+
+    private JsonObject dispatchObject(JsonObject request, PrintStream notificationOut, PrintStream err) {
         JsonElement id = request.has("id") ? request.get("id") : null;
         if (!request.has("method") || !request.get("method").isJsonPrimitive()) {
-            return id == null ? null : rpcError(id, -32600, "Invalid Request");
+            return id == null ? rpcError(null, -32600, "Invalid Request") : rpcError(id, -32600, "Invalid Request");
         }
         String method = request.get("method").getAsString();
         JsonObject params = request.has("params") && request.get("params").isJsonObject()
@@ -83,7 +158,7 @@ public final class StdioMcpHost implements McpHost {
             case "server/discover" -> rpcResult(id, handleDiscover(params));
             case "ping" -> rpcResult(id, new JsonObject());
             case "tools/list" -> rpcResult(id, handleToolsList());
-            case "tools/call" -> handleToolsCall(id, params);
+            case "tools/call" -> handleToolsCall(id, params, notificationOut);
             case "resources/list" -> rpcResult(id, emptyList("resources"));
             case "prompts/list" -> rpcResult(id, emptyList("prompts"));
             default -> rpcError(id, -32601, "Method not found: " + method);
@@ -92,7 +167,7 @@ public final class StdioMcpHost implements McpHost {
 
     private void handleNotification(String method, JsonObject params) {
         if (method.equals("notifications/cancelled") && params.has("requestId")) {
-            cancelledIds.add(params.get("requestId").toString());
+            cancelRequest(params.get("requestId").toString());
         }
     }
 
@@ -100,6 +175,13 @@ public final class StdioMcpHost implements McpHost {
         String protocol = params.has("protocolVersion") && params.get("protocolVersion").isJsonPrimitive()
                 ? params.get("protocolVersion").getAsString()
                 : PROTOCOL_CLASSIC;
+        if (params.has("clientInfo") && params.get("clientInfo").isJsonObject()) {
+            JsonObject info = params.getAsJsonObject("clientInfo");
+            String name = info.has("name") && info.get("name").isJsonPrimitive() ? info.get("name").getAsString() : "";
+            String version = info.has("version") && info.get("version").isJsonPrimitive()
+                    ? info.get("version").getAsString() : "";
+            context.execution().setClientInfo(name, version);
+        }
         JsonObject result = new JsonObject();
         result.addProperty("protocolVersion", protocol.equals(PROTOCOL_LATEST) ? PROTOCOL_LATEST : PROTOCOL_CLASSIC);
         result.add("capabilities", capabilities());
@@ -160,7 +242,7 @@ public final class StdioMcpHost implements McpHost {
         return result;
     }
 
-    private JsonObject handleToolsCall(JsonElement id, JsonObject params) {
+    private JsonObject handleToolsCall(JsonElement id, JsonObject params, PrintStream notificationOut) {
         if (!params.has("name") || !params.get("name").isJsonPrimitive()) {
             return rpcError(id, -32602, "Missing required parameter 'name'.");
         }
@@ -168,22 +250,60 @@ public final class StdioMcpHost implements McpHost {
         JsonObject args = params.has("arguments") && params.get("arguments").isJsonObject()
                 ? params.getAsJsonObject("arguments")
                 : new JsonObject();
-        if (cancelledIds.remove(id.toString())) {
+        String idKey = id.toString();
+        if (cancelledIds.remove(idKey)) {
             return rpcError(id, -32800, "Request cancelled.");
         }
-        ToolResult toolResult = registry.call(name, args, context);
-        JsonObject contentItem = new JsonObject();
-        contentItem.addProperty("type", "text");
-        contentItem.addProperty("text", toolResult.text());
-        JsonArray content = new JsonArray();
-        content.add(contentItem);
-        JsonObject payload = new JsonObject();
-        payload.add("content", content);
-        if (toolResult.structuredContent() != null) {
-            payload.add("structuredContent", toolResult.structuredContent());
+        CancelToken token = new CancelToken();
+        activeTokens.put(idKey, token);
+        ProgressListener progress = buildProgressListener(params, notificationOut);
+        try {
+            ToolResult toolResult = registry.call(name, args, context.withCall(token, progress));
+            if (cancelledIds.remove(idKey)) {
+                return rpcError(id, -32800, "Request cancelled.");
+            }
+            JsonObject contentItem = new JsonObject();
+            contentItem.addProperty("type", "text");
+            contentItem.addProperty("text", toolResult.text());
+            JsonArray content = new JsonArray();
+            content.add(contentItem);
+            JsonObject payload = new JsonObject();
+            payload.add("content", content);
+            if (toolResult.structuredContent() != null) {
+                payload.add("structuredContent", toolResult.structuredContent());
+            }
+            payload.addProperty("isError", toolResult.isError());
+            return rpcResult(id, payload);
+        } finally {
+            activeTokens.remove(idKey);
         }
-        payload.addProperty("isError", toolResult.isError());
-        return rpcResult(id, payload);
+    }
+
+    private static ProgressListener buildProgressListener(JsonObject params, PrintStream out) {
+        if (out == null || !params.has("_meta") || !params.get("_meta").isJsonObject()) {
+            return ProgressListener.NONE;
+        }
+        JsonObject meta = params.getAsJsonObject("_meta");
+        if (!meta.has("progressToken") || meta.get("progressToken").isJsonNull()) {
+            return ProgressListener.NONE;
+        }
+        JsonElement token = meta.get("progressToken").deepCopy();
+        return (progress, total, message) -> {
+            JsonObject notifParams = new JsonObject();
+            notifParams.add("progressToken", token);
+            notifParams.addProperty("progress", progress);
+            if (total != null) {
+                notifParams.addProperty("total", total);
+            }
+            if (message != null && !message.isBlank()) {
+                notifParams.addProperty("message", message);
+            }
+            JsonObject notification = new JsonObject();
+            notification.addProperty("jsonrpc", "2.0");
+            notification.addProperty("method", "notifications/progress");
+            notification.add("params", notifParams);
+            writeLine(out, notification);
+        };
     }
 
     private static JsonObject emptyList(String key) {
@@ -206,7 +326,7 @@ public final class StdioMcpHost implements McpHost {
         err.addProperty("message", message);
         JsonObject response = new JsonObject();
         response.addProperty("jsonrpc", "2.0");
-        response.add("id", id == null ? com.google.gson.JsonNull.INSTANCE : id);
+        response.add("id", id == null ? JsonNull.INSTANCE : id);
         response.add("error", err);
         return response;
     }

@@ -7,9 +7,9 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.function.Consumer;
-
 import io.github.itech_framework.java_fx.annotations.components.FxComponent;
 import io.github.itech_framework.java_fx.annotations.components.Root;
+import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.service.history.HistoryItem;
 import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.scenario.StepSummary;
@@ -24,40 +24,31 @@ import javafx.scene.layout.HBox;
 public class HistoryRowView {
 
     private static final DateTimeFormatter TODAY_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
-
     private static final DateTimeFormatter OTHER_DAY_FORMAT = DateTimeFormatter.ofPattern("MMM d, HH:mm:ss");
 
     @FXML
     @Root
     private HBox root;
-
     @FXML
     private CheckBox selectBox;
-
     @FXML
     private Label methodLabel;
-
     @FXML
     private Label nameLabel;
-
     @FXML
     private Label urlLabel;
-
+    @FXML
+    private Label originLabel;
     @FXML
     private Label mockLabel;
-
     @FXML
     private Label environmentLabel;
-
     @FXML
     private Label statusLabel;
-
     @FXML
     private Label durationLabel;
-
     @FXML
     private Label sizeLabel;
-
     @FXML
     private Label timeLabel;
 
@@ -95,6 +86,12 @@ public class HistoryRowView {
         nameLabel.setText(item.name().isBlank() ? (item.scenario() ? "Untitled scenario" : "Untitled request")
                 : item.name());
         urlLabel.setText(item.detail());
+        boolean viaMcp = RequestHistoryEntry.ORIGIN_MCP.equals(item.origin());
+        if (originLabel != null) {
+            originLabel.setVisible(viaMcp);
+            originLabel.setManaged(viaMcp);
+            originLabel.setTooltip(viaMcp ? new Tooltip("Triggered via MCP") : null);
+        }
         boolean mocked = item.mocked();
         mockLabel.setVisible(mocked);
         mockLabel.setManaged(mocked);
@@ -119,12 +116,12 @@ public class HistoryRowView {
         if (!item.failure().isEmpty()) {
             return failureText(item.failure());
         }
-        return item.status() > 0 ? String.valueOf(item.status()) : "\u2014";
+        return item.status() > 0 ? String.valueOf(item.status()) : "—";
     }
 
     private static String stateText(String state) {
         if (state.isEmpty()) {
-            return "\u2014";
+            return "—";
         }
         String lower = state.toLowerCase(Locale.ROOT);
         return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);

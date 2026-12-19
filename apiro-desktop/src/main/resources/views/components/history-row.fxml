@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-
 <?import javafx.scene.control.*?>
 <?import javafx.scene.layout.*?>
-
 <HBox xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
       fx:id="root" alignment="CENTER_LEFT" spacing="12">
     <CheckBox fx:id="selectBox" />
@@ -11,6 +9,7 @@
         <Label fx:id="nameLabel" styleClass="history-name" />
         <Label fx:id="urlLabel" styleClass="history-url" />
     </VBox>
+    <Label fx:id="originLabel" text="via MCP" styleClass="mock-chip" visible="false" managed="false" minWidth="-Infinity" />
     <Label fx:id="mockLabel" text="MOCK" styleClass="mock-chip" visible="false" managed="false" minWidth="-Infinity" />
     <Label fx:id="environmentLabel" styleClass="history-meta" minWidth="80" prefWidth="80" />
     <Label fx:id="statusLabel" styleClass="status-text" minWidth="104" prefWidth="104" />

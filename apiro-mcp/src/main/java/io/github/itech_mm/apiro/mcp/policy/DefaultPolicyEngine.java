@@ -11,6 +11,10 @@ public final class DefaultPolicyEngine implements PolicyEngine {
 
     @Override
     public Decision check(ToolCall call, PolicyContext context) {
+        return checkExecute(call, context, false, null);
+    }
+
+    public Decision checkExecute(ToolCall call, PolicyContext context, boolean isMock, String environmentBaseHost) {
         if (call.level() == Level.ORIENT) {
             return Decision.allow();
         }
@@ -29,7 +33,7 @@ public final class DefaultPolicyEngine implements PolicyEngine {
             }
         }
         if (call.environment() != null && !call.environment().isBlank() && call.project() != null) {
-            EnvironmentAccess access = context.accessFor(call.project(), call.environment(), false);
+            EnvironmentAccess access = context.accessFor(call.project(), call.environment(), isMock);
             if (access == EnvironmentAccess.NONE) {
                 return Decision.deny(
                         "POLICY_DENIED",
@@ -50,12 +54,16 @@ public final class DefaultPolicyEngine implements PolicyEngine {
                     "HTTP method " + call.method().name() + " is blocked by default.",
                     "Ask the user to restart the MCP server with --allow-unsafe if this write is intended.");
         }
-        if (call.host() != null && !call.host().isBlank() && !context.isHostAllowed(call.host(), null)) {
+        if (call.host() != null && !call.host().isBlank() && !context.isHostAllowed(call.host(), environmentBaseHost)) {
             return Decision.deny(
                     "POLICY_DENIED",
                     "Host '" + call.host() + "' is not in the allowed host list.",
                     "Ask the user to pass --allow-host " + call.host() + " when starting the MCP server.");
         }
         return Decision.allow();
+    }
+
+    public static boolean isSafeMethod(HttpMethod method) {
+        return method == null || SAFE_METHODS.contains(method);
     }
 }

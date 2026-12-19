@@ -1,12 +1,21 @@
 package io.github.itech_mm.apiro.mcp;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.itech_mm.apiro.mcp.audit.AuditEntry;
 import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
 import io.github.itech_mm.apiro.mcp.license.EntitlementService;
 import io.github.itech_mm.apiro.mcp.license.Feature;
 import io.github.itech_mm.apiro.mcp.policy.Decision;
+import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.mcp.policy.ToolCall;
+import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.workspace.WorkspaceException;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,45 +64,134 @@ public final class ToolRegistry {
     }
 
     public ToolResult call(String name, JsonObject args, ToolContext context) {
+        long startedAt = System.currentTimeMillis();
+        JsonObject safeArgs = args == null ? new JsonObject() : args;
+        String project = stringArg(safeArgs, "project");
+        String environment = stringArg(safeArgs, "environment");
+        List<String> itemIds = extractItemIds(safeArgs);
+
         McpTool tool = tools.get(name);
         if (tool == null) {
-            return ToolResult.error(McpError.notFound(
+            ToolResult result = ToolResult.error(McpError.notFound(
                     "Unknown or unavailable tool '" + name + "'.",
                     "Call tools/list to see tools enabled for profile '" + profile.name().toLowerCase() + "'."));
+            audit(context, name, project, environment, itemIds, "DENY", "NOT_FOUND", startedAt, "ERROR");
+            return result;
         }
+
         Feature required = tool.requiredFeature();
         if (required != null && context.entitlements() != null) {
             EntitlementResult entitlement = context.entitlements().check(required);
             if (!entitlement.allowed()) {
-                return ToolResult.error(licenseError(entitlement, required));
+                McpError error = licenseError(entitlement, required);
+                audit(context, tool.name(), project, environment, itemIds, "DENY", error.code(), startedAt, "ERROR");
+                return ToolResult.error(error);
             }
         }
-        JsonObject safeArgs = args == null ? new JsonObject() : args;
-        String project = stringArg(safeArgs, "project");
-        String environment = stringArg(safeArgs, "environment");
-        Decision decision = context.policy().check(
-                new ToolCall(tool.name(), tool.level(), project, environment, null, null, Map.of()),
-                context.policyContext());
+
+        ToolCall policyCall = new ToolCall(tool.name(), tool.level(), project, environment, null, null, Map.of());
+        Decision decision = checkPolicy(context, policyCall, tool);
         if (!decision.allowed()) {
+            audit(context, tool.name(), project, environment, itemIds, "DENY", decision.code(), startedAt, "ERROR");
             return ToolResult.error(new McpError(decision.code(), decision.message(), decision.hint()));
         }
+
         try {
-            return tool.execute(safeArgs, context);
+            if (tool.level() == Level.EXECUTE && !tool.readOnly()) {
+                context.execution().guard().checkRateLimit();
+            }
+            ToolResult result = tool.execute(safeArgs, context);
+            String decisionLabel = result.isError() && result.error() != null
+                    && "POLICY_DENIED".equals(result.error().code()) ? "DENY" : "ALLOW";
+            String code = result.isError() && result.error() != null ? result.error().code() : "";
+            audit(context, tool.name(), project, environment, itemIds, decisionLabel, code, startedAt,
+                    result.isError() ? "ERROR" : "OK");
+            return result;
         } catch (McpException error) {
+            String decisionLabel = "POLICY_DENIED".equals(error.error().code()) ? "DENY" : "ALLOW";
+            audit(context, tool.name(), project, environment, itemIds, decisionLabel, error.error().code(),
+                    startedAt, "ERROR");
             return ToolResult.error(error.error());
         } catch (WorkspaceException error) {
+            audit(context, tool.name(), project, environment, itemIds, "ALLOW", "NOT_FOUND", startedAt, "ERROR");
             return ToolResult.error(McpError.notFound(
                     error.getMessage(),
                     "Check the project and item ids using apiro_list_projects, apiro_list_requests, or apiro_list_scenarios."));
         } catch (IllegalArgumentException error) {
+            audit(context, tool.name(), project, environment, itemIds, "ALLOW", "VALIDATION", startedAt, "ERROR");
             return ToolResult.error(McpError.validation(
                     error.getMessage() == null ? "Invalid arguments." : error.getMessage(),
                     "Review the tool inputSchema and retry with valid arguments."));
         } catch (Exception error) {
+            audit(context, tool.name(), project, environment, itemIds, "ALLOW", "INTERNAL", startedAt, "ERROR");
             return ToolResult.error(McpError.internal(
                     "Unexpected server error.",
                     "Check stderr logs for details."));
         }
+    }
+
+    private static Decision checkPolicy(ToolContext context, ToolCall call, McpTool tool) {
+        if (tool.level() == Level.EXECUTE && !tool.readOnly()
+                && call.project() != null && call.environment() != null
+                && context.policyContext().isProjectExposed(call.project())
+                && context.policy() instanceof DefaultPolicyEngine engine) {
+            boolean isMock = isMockEnvironment(context, call.project(), call.environment());
+            return engine.checkExecute(call, context.policyContext(), isMock, null);
+        }
+        return context.policy().check(call, context.policyContext());
+    }
+
+    private static boolean isMockEnvironment(ToolContext context, String projectName, String envRef) {
+        try {
+            ProjectStore.Opened opened = context.workspace().open(projectName);
+            Project project = opened.project();
+            Environment env = context.workspace().findEnvironment(project, envRef);
+            return env.mock();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static void audit(ToolContext context, String toolName, String project, String environment,
+                              List<String> itemIds, String decision, String code, long startedAt, String outcome) {
+        if (context == null || context.execution() == null || context.execution().auditLog() == null) {
+            return;
+        }
+        long elapsed = Math.max(0, System.currentTimeMillis() - startedAt);
+        context.execution().auditLog().append(new AuditEntry(
+                Instant.now().toString(),
+                toolName,
+                project,
+                environment,
+                itemIds,
+                decision,
+                code,
+                elapsed,
+                outcome,
+                context.execution().clientName(),
+                context.execution().clientVersion()));
+    }
+
+    private static List<String> extractItemIds(JsonObject args) {
+        List<String> ids = new ArrayList<>();
+        for (String key : List.of("requestId", "scenarioId", "folderId", "baselineRunId", "currentRunId")) {
+            String value = stringArg(args, key);
+            if (value != null) {
+                ids.add(value);
+            }
+        }
+        if (args.has("scenarioIds") && args.get("scenarioIds").isJsonArray()) {
+            JsonArray arr = args.getAsJsonArray("scenarioIds");
+            for (JsonElement elem : arr) {
+                if (elem != null && elem.isJsonPrimitive()) {
+                    String value = elem.getAsString();
+                    if (!value.isBlank()) {
+                        ids.add(value);
+                    }
+                }
+            }
+        }
+        return ids;
     }
 
     private static McpError licenseError(EntitlementResult result, Feature required) {

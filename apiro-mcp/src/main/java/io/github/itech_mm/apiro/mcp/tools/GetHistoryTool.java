@@ -70,25 +70,21 @@ public final class GetHistoryTool implements McpTool {
         ToolContext.OpenedProject opened = context.openProject(Schemas.str(args, "project"));
         Project project = opened.opened().project();
         Redactor redactor = opened.redactor();
-
         List<HistoryItem> requestItems = new ArrayList<>();
         for (RequestHistoryEntry entry : RequestHistoryStore.load(opened.file(), project.id())) {
             requestItems.add(HistoryItems.ofRequest(entry));
         }
-
         List<HistoryItem> runItems = new ArrayList<>();
         for (ProjectLookup.FoundScenario found : context.workspace().scenarios(project)) {
             for (RunRecord run : RunHistoryStore.load(opened.file(), project.id(), found.scenario().id())) {
                 runItems.add(HistoryItems.ofRun(found.scenario().id(), run));
             }
         }
-
         List<HistoryItem> merged = HistoryItems.merge(requestItems, runItems);
         String query = Schemas.str(args, "query");
         if (query != null) {
             merged = HistoryItems.matching(merged, query);
         }
-
         Pagination.Page<HistoryItem> page = Pagination.slice(
                 merged, Schemas.str(args, "cursor"), Schemas.intArg(args, "limit"));
         JsonArray out = new JsonArray();
@@ -108,9 +104,9 @@ public final class GetHistoryTool implements McpTool {
             obj.addProperty("durationMillis", item.durationMillis());
             obj.addProperty("sizeBytes", item.sizeBytes());
             obj.addProperty("mocked", item.mocked());
+            obj.addProperty("origin", item.origin());
             out.add(obj);
         }
-
         JsonObject root = new JsonObject();
         root.addProperty("schemaVersion", 1);
         root.add("items", out);

@@ -1,12 +1,14 @@
 package io.github.itech_mm.apiro.cli;
 
 import io.github.itech_framework.core.annotations.components.levels.Presentation;
+import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_mm.apiro.mcp.McpServer;
 import io.github.itech_mm.apiro.mcp.McpServerConfig;
 import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.Profile;
 import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
 import io.github.itech_mm.apiro.mcp.license.Feature;
+import io.github.itech_mm.apiro.service.http.RequestExecutor;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import java.io.PrintStream;
 import java.nio.file.Path;
@@ -28,6 +30,9 @@ public final class McpCommand implements Command {
     private static final String ALLOW_UNSAFE = "--allow-unsafe";
     private static final String REQUIRE_LICENSE = "--require-license";
     private static final String JSON = "--json";
+
+    @Use
+    private RequestExecutor executor;
 
     @Override
     public String name() {
@@ -95,11 +100,11 @@ public final class McpCommand implements Command {
         };
     }
 
-    private static int serve(McpServerConfig config, PrintStream out, PrintStream err) {
+    private int serve(McpServerConfig config, PrintStream out, PrintStream err) {
         PrintStream previousOut = System.out;
         System.setOut(err);
         try {
-            McpServer server = McpServer.create(config);
+            McpServer server = McpServer.create(config, executor);
             if (config.requireLicense()) {
                 EntitlementResult entitlement = server.context().entitlements().check(Feature.MCP_SERVER);
                 if (!entitlement.allowed()) {
@@ -137,7 +142,6 @@ public final class McpCommand implements Command {
             licenseMap.put("proposalsEnabled", proposals.allowed());
             licenseMap.put("source", server.context().licenseSourceName());
             licenseMap.put("message", license.message());
-
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("version", config.serverVersion());
             payload.put("profile", config.profile().name().toLowerCase());

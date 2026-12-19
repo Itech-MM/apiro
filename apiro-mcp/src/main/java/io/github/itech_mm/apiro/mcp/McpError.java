@@ -34,6 +34,22 @@ public record McpError(String code, String message, String hint) {
         return new McpError("TOO_LARGE", message, hint);
     }
 
+    public static McpError rateLimited(String message, String hint) {
+        return new McpError("RATE_LIMITED", message, hint);
+    }
+
+    public static McpError cancelled(String message, String hint) {
+        return new McpError("CANCELLED", message, hint);
+    }
+
+    public static McpError timeout(String message, String hint) {
+        return new McpError("TIMEOUT", message, hint);
+    }
+
+    public static McpError sendFailed(String message, String hint) {
+        return new McpError("SEND_FAILED", message, hint);
+    }
+
     public static McpError internal(String message, String hint) {
         return new McpError("INTERNAL", message, hint);
     }
