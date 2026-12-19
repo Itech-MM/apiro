@@ -10,6 +10,13 @@ import io.github.itech_mm.apiro.mcp.policy.PolicyEngine;
 import io.github.itech_mm.apiro.mcp.tools.CheckProjectTool;
 import io.github.itech_mm.apiro.mcp.tools.CompareContractTool;
 import io.github.itech_mm.apiro.mcp.tools.CompareRunsTool;
+import io.github.itech_mm.apiro.mcp.tools.CoverageTool;
+import io.github.itech_mm.apiro.mcp.tools.GetProposalTool;
+import io.github.itech_mm.apiro.mcp.tools.ImportPreviewTool;
+import io.github.itech_mm.apiro.mcp.tools.ListProposalsTool;
+import io.github.itech_mm.apiro.mcp.tools.ProposeChangesTool;
+import io.github.itech_mm.apiro.mcp.tools.SuggestScenariosTool;
+import io.github.itech_mm.apiro.mcp.tools.SyncPreviewTool;
 import io.github.itech_mm.apiro.mcp.tools.DiffResponsesTool;
 import io.github.itech_mm.apiro.mcp.tools.DryRunRequestTool;
 import io.github.itech_mm.apiro.mcp.tools.ExplainVariableTool;
@@ -144,7 +151,14 @@ public final class McpServer {
                 new CompareRunsTool(),
                 new MockStartTool(),
                 new MockStatusTool(),
-                new MockStopTool());
+                new MockStopTool(),
+                new CoverageTool(),
+                new SuggestScenariosTool(),
+                new ImportPreviewTool(),
+                new SyncPreviewTool(),
+                new ProposeChangesTool(),
+                new ListProposalsTool(),
+                new GetProposalTool());
     }
 
     public McpServerConfig config() {

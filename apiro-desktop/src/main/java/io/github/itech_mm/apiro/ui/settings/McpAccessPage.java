@@ -9,6 +9,15 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.service.assist.FileProposalStore;
+import io.github.itech_mm.apiro.service.assist.ProposalApplier;
+import io.github.itech_mm.apiro.service.assist.ProposalSet;
+import io.github.itech_mm.apiro.service.assist.ProposalValidator;
+import io.github.itech_mm.apiro.service.assist.ProposedChange;
+import java.time.Instant;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import io.github.itech_mm.apiro.repository.AtomicFiles;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
@@ -104,6 +113,19 @@ final class McpAccessPage {
     private final VBox projectCardsBox = new VBox(8);
     private final List<ProjectRow> projectRows = new ArrayList<>();
     private final Map<String, JsonElement> extraRootFields = new LinkedHashMap<>();
+
+    // Proposals inbox section
+    private final FileProposalStore proposalStore;
+    private final VBox proposalsList = new VBox(6);
+    private final VBox proposalDetailBox = new VBox(8);
+    private final Label proposalMetaLabel = new Label();
+    private final VBox proposalChecksBox = new VBox(4);
+    private final CodeEditor proposalDiffEditor = new CodeEditor();
+    private final Button acceptProposalButton = new Button("Accept selected");
+    private final Button rejectProposalButton = new Button("Reject");
+    private final Label proposalStatusLabel = new Label();
+    private final Map<String, CheckBox> proposalCheckboxes = new LinkedHashMap<>();
+    private ProposalSet selectedProposal;
 
     // Audit section
     private final VBox auditList = new VBox(4);
@@ -211,6 +233,7 @@ final class McpAccessPage {
         this.status = status;
         this.registry = ProjectRegistry.standard();
         this.home = registry.home();
+        this.proposalStore = FileProposalStore.at(this.home);
 
         List<String> projectNames = loadRegisteredProjectNames();
         projectBox.setItems(FXCollections.observableArrayList(projectNames));
@@ -230,6 +253,7 @@ final class McpAccessPage {
                 licenseSection(),
                 clientConfigSection(),
                 policySection(),
+                proposalsSection(),
                 auditSection());
         ScrollPane scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
@@ -243,6 +267,7 @@ final class McpAccessPage {
         clientBox.setValue("claude-desktop");
         refreshSnippet(comboText(projectBox));
         loadPolicy();
+        refreshProposals();
         refreshAudit();
     }
 
@@ -472,6 +497,227 @@ final class McpAccessPage {
         jsonPane.setManaged(true);
         formatJsonButton.setVisible(true);
         formatJsonButton.setManaged(true);
+    }
+
+    private VBox proposalsSection() {
+        Label heading = sectionTitle("Proposals inbox");
+        Button refresh = new Button("Refresh");
+        refresh.getStyleClass().add("link-button");
+        refresh.setOnAction(event -> refreshProposals());
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox header = new HBox(8, heading, spacer, refresh);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        Label hint = new Label(
+                "Review proposed MCP changes before applying them to a project. Select which changes to accept.");
+        hint.setWrapText(true);
+        hint.getStyleClass().add("settings-page-hint");
+
+        EditorStyle.applyInset(proposalDiffEditor);
+        proposalDiffEditor.getStyleClass().add("override-editor");
+        proposalDiffEditor.setEditable(false);
+        proposalDiffEditor.setShowLineNumbers(true);
+        proposalDiffEditor.setLanguage("json");
+        proposalDiffEditor.setMinHeight(140);
+        proposalDiffEditor.setPrefHeight(190);
+
+        proposalMetaLabel.setWrapText(true);
+        proposalMetaLabel.getStyleClass().add("settings-page-hint");
+
+        acceptProposalButton.getStyleClass().add("settings-browse-button");
+        acceptProposalButton.setOnAction(event -> acceptSelectedProposal());
+
+        rejectProposalButton.getStyleClass().addAll("plugin-action-button", "plugin-danger-button");
+        rejectProposalButton.setOnAction(event -> rejectSelectedProposal());
+
+        proposalStatusLabel.getStyleClass().add("settings-page-hint");
+        HBox actions = new HBox(8, acceptProposalButton, rejectProposalButton, proposalStatusLabel);
+        actions.setAlignment(Pos.CENTER_LEFT);
+
+        proposalDetailBox.getStyleClass().add("mock-section");
+        proposalDetailBox.getChildren().setAll(
+                proposalMetaLabel,
+                proposalChecksBox,
+                proposalDiffEditor,
+                actions);
+        proposalDetailBox.setVisible(false);
+        proposalDetailBox.setManaged(false);
+
+        return new VBox(6, header, hint, proposalsList, proposalDetailBox);
+    }
+
+    private void refreshProposals() {
+        proposalsList.getChildren().clear();
+        List<ProposalSet> all = proposalStore.list(null, null);
+        if (all.isEmpty()) {
+            Label empty = new Label("No MCP proposals waiting for review.");
+            empty.getStyleClass().add("settings-page-hint");
+            proposalsList.getChildren().add(empty);
+            selectedProposal = null;
+            proposalDetailBox.setVisible(false);
+            proposalDetailBox.setManaged(false);
+            return;
+        }
+        int shown = 0;
+        for (ProposalSet raw : all) {
+            if (shown >= 20) {
+                break;
+            }
+            ProposalSet effective = effectiveProposal(raw);
+            Button row = new Button("[" + effective.status().name() + "]  "
+                    + effective.title() + "  ·  " + effective.project()
+                    + "  (" + effective.changes().size() + " change(s))");
+            row.setMaxWidth(Double.MAX_VALUE);
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.getStyleClass().add("link-button");
+            row.setOnAction(event -> selectProposal(effective));
+            proposalsList.getChildren().add(row);
+            shown++;
+        }
+        if (selectedProposal != null) {
+            String targetId = selectedProposal.id();
+            String targetProj = selectedProposal.project();
+            proposalStore.find(targetProj, targetId)
+                    .map(this::effectiveProposal)
+                    .ifPresentOrElse(this::selectProposal, () -> {
+                        selectedProposal = null;
+                        proposalDetailBox.setVisible(false);
+                        proposalDetailBox.setManaged(false);
+                    });
+        }
+    }
+
+    private ProposalSet effectiveProposal(ProposalSet raw) {
+        try {
+            ProjectRegistry.Entry entry = registry.find(raw.project()).orElse(null);
+            if (entry != null && entry.file() != null && !entry.file().isBlank()) {
+                Project project = ProjectStore.open(Path.of(entry.file())).project();
+                if (raw.status() == ProposalSet.Status.PENDING && ProposalValidator.isStale(raw, project)) {
+                    return raw.withStatus(ProposalSet.Status.STALE);
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+        }
+        return raw;
+    }
+
+    private void selectProposal(ProposalSet set) {
+        this.selectedProposal = set;
+        proposalCheckboxes.clear();
+        proposalChecksBox.getChildren().clear();
+
+        StringBuilder meta = new StringBuilder();
+        meta.append(set.title()).append("  ·  ").append(set.status().name());
+        if (!set.rationale().isBlank()) {
+            meta.append("\n").append(set.rationale());
+        }
+        if (!set.validation().valid()) {
+            meta.append("\nValidation errors: ").append(String.join("; ", set.validation().errors()));
+        } else if (!set.validation().warnings().isEmpty()) {
+            meta.append("\nWarnings: ").append(String.join("; ", set.validation().warnings()));
+        }
+        if (set.verification().attempted()) {
+            meta.append("\nVerification: ").append(set.verification().environment())
+                    .append(" → ").append(set.verification().outcome());
+        }
+        proposalMetaLabel.setText(meta.toString());
+
+        boolean canDecide = set.status() == ProposalSet.Status.PENDING;
+        for (ProposedChange change : set.changes()) {
+            CheckBox box = new CheckBox(change.type() + ": "
+                    + (change.summary().isBlank() ? change.targetId() : change.summary()));
+            box.setSelected(canDecide ? set.validation().valid() : set.acceptedChangeIds().contains(change.id()));
+            box.setDisable(!canDecide);
+            box.selectedProperty().addListener((obs, oldV, newV) -> updateProposalDiff());
+            proposalCheckboxes.put(change.id(), box);
+            proposalChecksBox.getChildren().add(box);
+        }
+
+        acceptProposalButton.setDisable(!canDecide || !set.validation().valid() || set.changes().isEmpty());
+        rejectProposalButton.setDisable(!canDecide);
+        proposalStatusLabel.setText(set.status() == ProposalSet.Status.STALE
+                ? "Project changed since this proposal was created. Re-propose from MCP."
+                : "");
+        updateProposalDiff();
+        proposalDetailBox.setVisible(true);
+        proposalDetailBox.setManaged(true);
+    }
+
+    private void updateProposalDiff() {
+        if (selectedProposal == null) {
+            proposalDiffEditor.setText("");
+            return;
+        }
+        Set<String> checked = new LinkedHashSet<>();
+        for (Map.Entry<String, CheckBox> entry : proposalCheckboxes.entrySet()) {
+            if (entry.getValue().isSelected()) {
+                checked.add(entry.getKey());
+            }
+        }
+        proposalDiffEditor.setText(ProposalApplier.previewDiffJson(selectedProposal, checked));
+    }
+
+    private void acceptSelectedProposal() {
+        if (selectedProposal == null || selectedProposal.status() != ProposalSet.Status.PENDING) {
+            return;
+        }
+        Set<String> acceptedIds = new LinkedHashSet<>();
+        for (Map.Entry<String, CheckBox> entry : proposalCheckboxes.entrySet()) {
+            if (entry.getValue().isSelected()) {
+                acceptedIds.add(entry.getKey());
+            }
+        }
+        if (acceptedIds.isEmpty()) {
+            proposalStatusLabel.setText("Select at least one change to accept.");
+            return;
+        }
+        ProjectRegistry.Entry entry = registry.find(selectedProposal.project()).orElse(null);
+        if (entry == null || entry.file() == null || entry.file().isBlank()) {
+            proposalStatusLabel.setText("Project '" + selectedProposal.project() + "' is not registered.");
+            return;
+        }
+        Path projectFile = Path.of(entry.file());
+        try {
+            ProjectStore.Opened opened = ProjectStore.open(projectFile);
+            if (ProposalValidator.isStale(selectedProposal, opened.project())) {
+                ProposalSet stale = selectedProposal.withStatus(ProposalSet.Status.STALE);
+                proposalStore.save(stale);
+                proposalStatusLabel.setText("Proposal is stale because the project changed.");
+                refreshProposals();
+                return;
+            }
+            Project updated = ProposalApplier.applySelected(
+                    opened.project(), selectedProposal.changes(), acceptedIds);
+            ProjectStore.save(updated, opened.state(), projectFile);
+            ProposalSet.Status nextStatus = acceptedIds.size() == selectedProposal.changes().size()
+                    ? ProposalSet.Status.ACCEPTED
+                    : ProposalSet.Status.PARTIAL;
+            ProposalSet decided = selectedProposal.withStatus(
+                    nextStatus, List.copyOf(acceptedIds), Instant.now().toString());
+            proposalStore.save(decided);
+            if (status != null) {
+                status.show("Applied " + acceptedIds.size() + " proposed change(s) to "
+                        + selectedProposal.project() + ".");
+            }
+            refreshProposals();
+        } catch (IOException | RuntimeException error) {
+            proposalStatusLabel.setText("Failed to apply proposal: " + error.getMessage());
+        }
+    }
+
+    private void rejectSelectedProposal() {
+        if (selectedProposal == null || selectedProposal.status() != ProposalSet.Status.PENDING) {
+            return;
+        }
+        ProposalSet rejected = selectedProposal.withStatus(
+                ProposalSet.Status.REJECTED, List.of(), Instant.now().toString());
+        proposalStore.save(rejected);
+        if (status != null) {
+            status.show("Rejected proposal '" + rejected.title() + "'.");
+        }
+        refreshProposals();
     }
 
     private VBox auditSection() {

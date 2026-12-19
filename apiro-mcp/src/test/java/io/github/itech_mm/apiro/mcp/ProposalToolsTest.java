@@ -1,0 +1,296 @@
+package io.github.itech_mm.apiro.mcp;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import io.github.itech_mm.apiro.mcp.audit.AuditLog;
+import io.github.itech_mm.apiro.mcp.license.ChainedTokenSource;
+import io.github.itech_mm.apiro.mcp.license.ClaimMapping;
+import io.github.itech_mm.apiro.mcp.license.ClockGuard;
+import io.github.itech_mm.apiro.mcp.license.DefaultEntitlementService;
+import io.github.itech_mm.apiro.mcp.license.Rs256TokenVerifier;
+import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
+import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.MockMatch;
+import io.github.itech_mm.apiro.model.MockResponse;
+import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestBody;
+import io.github.itech_mm.apiro.model.RequestHistoryEntry;
+import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.repository.LocalState;
+import io.github.itech_mm.apiro.repository.ProjectStore;
+import io.github.itech_mm.apiro.repository.RequestHistoryStore;
+import io.github.itech_mm.apiro.service.assist.FileProposalStore;
+import io.github.itech_mm.apiro.service.assist.ProposalApplier;
+import io.github.itech_mm.apiro.service.assist.ProposalSet;
+import io.github.itech_mm.apiro.service.assist.ProposedChange;
+import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
+import io.github.itech_mm.apiro.service.workspace.ProjectWorkspace;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ProposalToolsTest {
+
+    @TempDir
+    Path tempDir;
+
+    private record Fixture(McpServer server, Path projectFile, Path home, Project project) {
+    }
+
+    private Fixture createFixture(Profile profile, boolean includeWriteFeature) throws Exception {
+        Environment dev = Environment.of("dev", List.of(
+                Variable.of("baseUrl", "https://api.example.com")));
+        Environment mock = Environment.mock("mock-env", List.of(
+                Variable.of("baseUrl", "https://mock.local")));
+        RequestItem health = new RequestItem(
+                "r-health", "Health", HttpMethod.GET, "${baseUrl}/health",
+                List.of(), List.of(), null, RequestBody.none(), null);
+        RequestItem orders = new RequestItem(
+                "r-orders", "List Orders", HttpMethod.GET, "${baseUrl}/orders",
+                List.of(), List.of(), null, RequestBody.none(), null);
+        ScenarioItem smoke = new ScenarioItem(
+                "s-smoke", "Smoke", List.of(),
+                List.of(new Step("st-1", "r-health", "Check health", List.of(),
+                        List.of(new Assertion(Assertion.Source.STATUS, "", Assertion.Operator.EQUALS, "200")),
+                        List.of(), List.of(), "", 0, null, 0, 0, null, null)),
+                List.of(), null, null);
+        MockRule healthMock = new MockRule(
+                "m-health", "Health mock", true, 10, MockRule.Source.MANUAL, "",
+                MockMatch.of(HttpMethod.GET, "/health"),
+                List.of(MockResponse.of(200, "{\"status\":\"UP\"}")),
+                "", false);
+        Project project = Project.create("shop")
+                .withEnvironments(List.of(dev, mock))
+                .withItems(List.of(health, orders, smoke))
+                .withMocks(List.of(healthMock));
+
+        Path root = Files.createTempDirectory(tempDir, "prop-");
+        Path projectFile = root.resolve("shop.apiro.json");
+        ProjectStore.save(project, LocalState.empty().withActiveEnvironment(dev.id()), projectFile);
+        Path home = root.resolve("home");
+        ProjectWorkspace workspace = ProjectWorkspace.at(home);
+        workspace.registry().add(new ProjectRegistry.Entry("shop", projectFile.toString(), null));
+        DefaultEntitlementService entitlements = buildEntitlements(home, includeWriteFeature);
+        McpServerConfig config = new McpServerConfig(
+                profile, Set.of("shop"), false, Set.of(), 65536, home, "1.0.1");
+        ExecutionContext execution = new ExecutionContext(null, new ExecutionGuard(), AuditLog.at(home));
+        McpServer server = new McpServer(config, workspace, new DefaultPolicyEngine(), entitlements, "env", execution);
+        return new Fixture(server, projectFile, home, project);
+    }
+
+    private static DefaultEntitlementService buildEntitlements(Path home, boolean includeWrite) throws Exception {
+        KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
+        gen.initialize(2048);
+        KeyPair keys = gen.generateKeyPair();
+        Instant now = Instant.now();
+        JsonObject header = new JsonObject();
+        header.addProperty("typ", "JWT");
+        header.addProperty("alg", "RS256");
+        JsonObject payload = new JsonObject();
+        payload.addProperty("lid", "LIC-PROP");
+        payload.addProperty("prd", "APIRO");
+        payload.addProperty("pkg", "PRO");
+        JsonArray feats = new JsonArray();
+        feats.add("mcp");
+        if (includeWrite) {
+            feats.add("mcp-write");
+        }
+        payload.add("features", feats);
+        payload.addProperty("validFrom", now.minus(Duration.ofDays(1)).getEpochSecond());
+        payload.addProperty("validUntil", now.plus(Duration.ofDays(30)).getEpochSecond());
+        payload.addProperty("graceDays", 7);
+        Base64.Encoder enc = Base64.getUrlEncoder().withoutPadding();
+        String signingInput = enc.encodeToString(header.toString().getBytes(StandardCharsets.UTF_8))
+                + "." + enc.encodeToString(payload.toString().getBytes(StandardCharsets.UTF_8));
+        Signature signer = Signature.getInstance("SHA256withRSA");
+        signer.initSign(keys.getPrivate());
+        signer.update(signingInput.getBytes(StandardCharsets.UTF_8));
+        String token = signingInput + "." + enc.encodeToString(signer.sign());
+        Rs256TokenVerifier verifier = new Rs256TokenVerifier(
+                Map.of(), List.of(keys.getPublic()), ClaimMapping.prime(),
+                Clock.systemUTC(), Duration.ofMinutes(5), null);
+        return new DefaultEntitlementService(
+                new ChainedTokenSource(List.of(() -> Optional.of(token))),
+                verifier,
+                new ClockGuard(home, Duration.ofMinutes(5)),
+                Clock.systemUTC(),
+                Duration.ofMinutes(5));
+    }
+
+    @Test
+    void gatesAuthorToolsByProfileAndMcpWriteFeature() throws Exception {
+        assertEquals(18, createFixture(Profile.EXPLORE, true).server().registry().list().size());
+        assertEquals(25, createFixture(Profile.TEST, true).server().registry().list().size());
+        assertEquals(25, createFixture(Profile.BUILD, false).server().registry().list().size());
+        assertEquals(32, createFixture(Profile.BUILD, true).server().registry().list().size());
+    }
+
+    @Test
+    void computesCoverageAndValidatesAndVerifiesProposalsAndDetectsStale() throws Exception {
+        Fixture fx = createFixture(Profile.BUILD, true);
+
+        JsonObject covArgs = new JsonObject();
+        covArgs.addProperty("project", "shop");
+        JsonObject cov = callTool(fx.server(), "apiro_coverage", covArgs);
+        assertFalse(cov.get("isError").getAsBoolean());
+        JsonObject covBody = cov.getAsJsonObject("structuredContent");
+        assertEquals(2, covBody.get("totalRequests").getAsInt());
+        assertEquals(1, covBody.get("coveredRequests").getAsInt());
+        assertEquals(1, covBody.get("uncoveredRequests").getAsInt());
+
+        // Reject delete & secret proposals
+        JsonArray badChanges = new JsonArray();
+        JsonObject del = new JsonObject();
+        del.addProperty("type", "DeleteRequest");
+        del.addProperty("targetId", "r-orders");
+        badChanges.add(del);
+
+        JsonObject secret = new JsonObject();
+        secret.addProperty("type", "SetVariable");
+        JsonObject secretPayload = new JsonObject();
+        secretPayload.addProperty("key", "apiToken");
+        secretPayload.addProperty("value", "shh");
+        secretPayload.addProperty("secret", true);
+        secret.add("payload", secretPayload);
+        badChanges.add(secret);
+
+        JsonObject badArgs = new JsonObject();
+        badArgs.addProperty("project", "shop");
+        badArgs.addProperty("title", "Bad proposal");
+        badArgs.add("changes", badChanges);
+        JsonObject badRes = callTool(fx.server(), "apiro_propose_changes", badArgs)
+                .getAsJsonObject("structuredContent");
+        assertFalse(badRes.getAsJsonObject("validation").get("valid").getAsBoolean());
+        assertEquals(2, badRes.getAsJsonObject("validation").getAsJsonArray("errors").size());
+
+        // Valid proposal with in-memory verification against mock-env
+        JsonArray goodChanges = new JsonArray();
+        JsonObject newReq = new JsonObject();
+        newReq.addProperty("id", "c-req");
+        newReq.addProperty("type", "CreateRequest");
+        newReq.addProperty("summary", "Add ping request");
+        JsonObject reqPayload = new JsonObject();
+        reqPayload.addProperty("id", "r-ping");
+        reqPayload.addProperty("name", "Ping");
+        reqPayload.addProperty("method", "GET");
+        reqPayload.addProperty("url", "${baseUrl}/health");
+        newReq.add("payload", reqPayload);
+        goodChanges.add(newReq);
+
+        JsonObject newScn = new JsonObject();
+        newScn.addProperty("id", "c-scn");
+        newScn.addProperty("type", "CreateScenario");
+        newScn.addProperty("summary", "Add health regression scenario");
+        JsonObject scnPayload = new JsonObject();
+        scnPayload.addProperty("name", "Health Regression");
+        JsonArray steps = new JsonArray();
+        JsonObject st = new JsonObject();
+        st.addProperty("requestId", "r-health");
+        st.addProperty("name", "Check health");
+        JsonArray asserts = new JsonArray();
+        JsonObject a = new JsonObject();
+        a.addProperty("source", "STATUS");
+        a.addProperty("operator", "EQUALS");
+        a.addProperty("expected", "200");
+        asserts.add(a);
+        st.add("assertions", asserts);
+        steps.add(st);
+        scnPayload.add("steps", steps);
+        newScn.add("payload", scnPayload);
+        goodChanges.add(newScn);
+
+        JsonObject goodArgs = new JsonObject();
+        goodArgs.addProperty("project", "shop");
+        goodArgs.addProperty("title", "Add Ping & Regression");
+        goodArgs.add("changes", goodChanges);
+        goodArgs.addProperty("verifyEnvironment", "mock-env");
+
+        JsonObject goodRes = callTool(fx.server(), "apiro_propose_changes", goodArgs)
+                .getAsJsonObject("structuredContent");
+        assertTrue(goodRes.getAsJsonObject("validation").get("valid").getAsBoolean());
+        assertEquals("PENDING", goodRes.get("status").getAsString());
+        assertTrue(goodRes.getAsJsonObject("verification").get("attempted").getAsBoolean());
+        assertEquals("PASSED", goodRes.getAsJsonObject("verification").get("outcome").getAsString());
+        String proposalId = goodRes.get("id").getAsString();
+
+        // Base project file must remain untouched
+        Project onDisk = ProjectStore.open(fx.projectFile()).project();
+        assertTrue(onDisk.findItem("r-ping").isEmpty());
+
+        // Partial apply on immutable copy
+        ProposalSet stored = FileProposalStore.at(fx.home()).find("shop", proposalId).orElseThrow();
+        Project partial = ProposalApplier.applySelected(onDisk, stored.changes(), Set.of("c-req"));
+        assertTrue(partial.findItem("r-ping").isPresent());
+        assertTrue(onDisk.findItem("r-ping").isEmpty());
+
+        // Modify project on disk -> proposal automatically reports STALE
+        ProjectStore.save(onDisk.withVariables(List.of(Variable.of("changed", "yes"))),
+                LocalState.empty(), fx.projectFile());
+        JsonObject getArgs = new JsonObject();
+        getArgs.addProperty("project", "shop");
+        getArgs.addProperty("id", proposalId);
+        JsonObject staleRes = callTool(fx.server(), "apiro_get_proposal", getArgs)
+                .getAsJsonObject("structuredContent");
+        assertEquals("STALE", staleRes.get("status").getAsString());
+    }
+
+    @Test
+    void suggestsScenariosFromRequestHistory() throws Exception {
+        Fixture fx = createFixture(Profile.BUILD, true);
+        RequestHistoryEntry entry = new RequestHistoryEntry(
+                "h-1", "r-health", "Health", "GET", "${baseUrl}/health", "dev",
+                System.currentTimeMillis(), 200, 12L, 15L, "", false, "", "APP");
+        RequestHistoryStore.save(fx.projectFile(), fx.project().id(), List.of(entry));
+
+        JsonObject args = new JsonObject();
+        args.addProperty("project", "shop");
+        args.addProperty("name", "History Draft");
+        JsonObject result = callTool(fx.server(), "apiro_suggest_scenarios", args);
+        assertFalse(result.get("isError").getAsBoolean());
+        JsonObject body = result.getAsJsonObject("structuredContent");
+        assertEquals("PENDING", body.get("status").getAsString());
+        assertEquals(1, body.getAsJsonArray("changes").size());
+        assertEquals(ProposedChange.CREATE_SCENARIO,
+                body.getAsJsonArray("changes").get(0).getAsJsonObject().get("type").getAsString());
+    }
+
+    private static JsonObject callTool(McpServer server, String name, JsonObject args) {
+        JsonObject params = new JsonObject();
+        params.addProperty("name", name);
+        params.add("arguments", args);
+        JsonObject request = new JsonObject();
+        request.addProperty("jsonrpc", "2.0");
+        request.addProperty("id", 1);
+        request.addProperty("method", "tools/call");
+        request.add("params", params);
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        JsonObject response = server.host().handleLine(
+                request.toString(), new PrintStream(err, true, StandardCharsets.UTF_8));
+        return response.getAsJsonObject("result");
+    }
+}

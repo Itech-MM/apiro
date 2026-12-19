@@ -25,7 +25,17 @@ import java.util.Set;
 public final class Rs256TokenVerifier implements TokenVerifier {
 
     private static final String REQUIRED_ALG = "RS256";
-    private static final List<String> EMBEDDED_PUBLIC_KEYS_PEM = List.of();
+    private static final List<String> EMBEDDED_PUBLIC_KEYS_PEM = List.of("""
+-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjJsu9iA7FFNp7oy7Ohwz
+O1mMe+ji6N1FaN1fStgwOUSqD5Kf4nocpMbA7/hJVuFGcGZ/DuDNNXV5diDO0HWo
+pPLB0ZzeosKBUKFCcOOdS2HoOyTGMLp5alDgN9zrtld0JPiFfSdyi4ovCkTcEG7Q
+1ynQL3E/TG/7AouuLDK2uGR9m+ysa0ACnAkH7gl1YL65w00LEv/FYbbqYCob+QR7
+LIfWbijhTONEl4+wY58/B3gSku7bYdocmSq0FV2VaNxoiMQMjf9InDocVbaFaXTd
+1PnZfJzjNaxZrYz7WyWz3qyWTS5BprkTnw12Qe4nA/ihM4Ne68+9Ia779bKibUOA
+lQIDAQAB
+-----END PUBLIC KEY-----
+            """);
     public static final Duration DEFAULT_CLOCK_SKEW = Duration.ofMinutes(5);
 
     private final Map<String, PublicKey> keysById;

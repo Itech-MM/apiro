@@ -1,0 +1,595 @@
+package io.github.itech_mm.apiro.service.assist;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.Capture;
+import io.github.itech_mm.apiro.model.ComputedVariable;
+import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.Extractor;
+import io.github.itech_mm.apiro.model.Folder;
+import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.MockMatch;
+import io.github.itech_mm.apiro.model.MockResponse;
+import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.ProjectItem;
+import io.github.itech_mm.apiro.model.RequestBody;
+import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.project.ProjectTree;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * Pure, non-destructive applier that transforms an immutable Project copy using selected ProposedChanges.
+ */
+public final class ProposalApplier {
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+
+    private ProposalApplier() {
+    }
+
+    public static Project applyAll(Project base, List<ProposedChange> changes) {
+        Project next = base;
+        if (changes == null) {
+            return next;
+        }
+        for (ProposedChange change : changes) {
+            next = applyOne(next, change);
+        }
+        return next;
+    }
+
+    public static Project applySelected(Project base, List<ProposedChange> changes, Set<String> acceptedIds) {
+        Project next = base;
+        if (changes == null || acceptedIds == null || acceptedIds.isEmpty()) {
+            return next;
+        }
+        for (ProposedChange change : changes) {
+            if (acceptedIds.contains(change.id())) {
+                next = applyOne(next, change);
+            }
+        }
+        return next;
+    }
+
+    public static String previewDiffJson(ProposalSet set, Set<String> selectedIds) {
+        JsonObject doc = new JsonObject();
+        doc.addProperty("proposalId", set.id());
+        doc.addProperty("project", set.project());
+        doc.addProperty("title", set.title());
+        doc.addProperty("status", set.status().name());
+        if (!set.rationale().isBlank()) {
+            doc.addProperty("rationale", set.rationale());
+        }
+        JsonArray arr = new JsonArray();
+        for (ProposedChange change : set.changes()) {
+            if (selectedIds != null && !selectedIds.isEmpty() && !selectedIds.contains(change.id())) {
+                continue;
+            }
+            JsonObject item = new JsonObject();
+            item.addProperty("id", change.id());
+            item.addProperty("type", change.type());
+            item.addProperty("summary", change.summary());
+            if (!change.targetId().isBlank()) {
+                item.addProperty("targetId", change.targetId());
+            }
+            item.add("payload", change.payload());
+            arr.add(item);
+        }
+        doc.add("changes", arr);
+        return GSON.toJson(doc);
+    }
+
+    private static Project applyOne(Project project, ProposedChange change) {
+        JsonObject p = change.payload();
+        return switch (change.type()) {
+            case ProposedChange.CREATE_FOLDER -> {
+                Folder folder = new Folder(
+                        opt(p, "id"),
+                        str(p, "name", "New Folder"),
+                        null,
+                        keyValues(p, "headers"),
+                        variables(p, "variables"),
+                        null,
+                        List.of(),
+                        List.of());
+                yield ProjectTree.withAdded(project, opt(p, "parentId"), folder);
+            }
+            case ProposedChange.CREATE_REQUEST -> {
+                RequestItem req = new RequestItem(
+                        opt(p, "id"),
+                        str(p, "name", "New Request"),
+                        parseMethod(opt(p, "method"), HttpMethod.GET),
+                        str(p, "url", ""),
+                        keyValues(p, "query"),
+                        keyValues(p, "headers"),
+                        null,
+                        parseBody(p),
+                        null);
+                yield ProjectTree.withAdded(project, opt(p, "parentId"), req);
+            }
+            case ProposedChange.UPDATE_REQUEST -> {
+                String id = first(change.targetId(), opt(p, "requestId"));
+                Optional<ProjectItem> existing = project.findItem(id);
+                if (existing.isEmpty() || !(existing.get() instanceof RequestItem req)) {
+                    yield project;
+                }
+                RequestItem updated = new RequestItem(
+                        req.id(),
+                        opt(p, "name") == null ? req.name() : opt(p, "name"),
+                        opt(p, "method") == null ? req.method() : parseMethod(opt(p, "method"), req.method()),
+                        opt(p, "url") == null ? req.url() : opt(p, "url"),
+                        p.has("query") ? keyValues(p, "query") : req.query(),
+                        p.has("headers") ? keyValues(p, "headers") : req.headers(),
+                        req.auth(),
+                        p.has("body") || p.has("bodyType") ? parseBody(p) : req.body(),
+                        req.settings(),
+                        req.manifestEndpointId(),
+                        req.imported(),
+                        req.computed(),
+                        req.captures(),
+                        req.prerequisites());
+                yield ProjectTree.withRequest(project, updated);
+            }
+            case ProposedChange.CREATE_ENVIRONMENT -> {
+                Environment env = Environment.of(str(p, "name", "new-env"), variables(p, "variables"));
+                List<Environment> next = new ArrayList<>(project.environments());
+                next.add(env);
+                yield project.withEnvironments(next);
+            }
+            case ProposedChange.SET_VARIABLE -> {
+                String key = str(p, "key", "");
+                String value = str(p, "value", "");
+                String envRef = opt(p, "environment");
+                Variable nextVar = Variable.of(key, value);
+                if (envRef != null && !envRef.isBlank()) {
+                    List<Environment> envs = new ArrayList<>();
+                    for (Environment env : project.environments()) {
+                        if (env.id().equals(envRef) || env.name().equalsIgnoreCase(envRef)) {
+                            envs.add(env.withVariables(upsertVar(env.variables(), nextVar)));
+                        } else {
+                            envs.add(env);
+                        }
+                    }
+                    yield project.withEnvironments(envs);
+                }
+                yield project.withVariables(upsertVar(project.variables(), nextVar));
+            }
+            case ProposedChange.CREATE_SCENARIO -> {
+                List<Step> steps = new ArrayList<>();
+                if (p.has("steps") && p.get("steps").isJsonArray()) {
+                    for (JsonElement elem : p.getAsJsonArray("steps")) {
+                        if (elem != null && elem.isJsonObject()) {
+                            steps.add(parseStep(elem.getAsJsonObject()));
+                        }
+                    }
+                }
+                ScenarioItem scenario = new ScenarioItem(
+                        opt(p, "id"),
+                        str(p, "name", "New Scenario"),
+                        variables(p, "variables"),
+                        steps,
+                        List.of(),
+                        null,
+                        null);
+                yield ProjectTree.withAdded(project, opt(p, "parentId"), scenario);
+            }
+            case ProposedChange.ADD_SCENARIO_STEP -> {
+                String scenarioId = first(change.targetId(), opt(p, "scenarioId"));
+                Optional<ProjectItem> existing = project.findItem(scenarioId);
+                if (existing.isEmpty() || !(existing.get() instanceof ScenarioItem scenario)) {
+                    yield project;
+                }
+                List<Step> steps = new ArrayList<>(scenario.steps());
+                steps.add(parseStep(p));
+                yield ProjectTree.withScenario(project, new ScenarioItem(
+                        scenario.id(), scenario.name(), scenario.variables(), steps, scenario.edges(),
+                        scenario.onFailure(), scenario.dataset()));
+            }
+            case ProposedChange.UPDATE_SCENARIO_STEP -> {
+                String scenarioId = first(change.targetId(), opt(p, "scenarioId"));
+                String stepId = str(p, "stepId", "");
+                Optional<ProjectItem> existing = project.findItem(scenarioId);
+                if (existing.isEmpty() || !(existing.get() instanceof ScenarioItem scenario)) {
+                    yield project;
+                }
+                List<Step> steps = new ArrayList<>();
+                for (Step step : scenario.steps()) {
+                    if (step.id().equals(stepId)) {
+                        steps.add(new Step(
+                                step.id(),
+                                opt(p, "requestId") == null ? step.requestId() : opt(p, "requestId"),
+                                opt(p, "name") == null ? step.name() : opt(p, "name"),
+                                step.extractors(),
+                                step.assertions(),
+                                p.has("headers") ? keyValues(p, "headers") : step.headers(),
+                                p.has("query") ? keyValues(p, "query") : step.query(),
+                                opt(p, "urlOverride") == null ? step.urlOverride() : opt(p, "urlOverride"),
+                                step.delayMillis(),
+                                step.onFailure(),
+                                step.x(),
+                                step.y(),
+                                step.bodyOverride(),
+                                step.auth()));
+                    } else {
+                        steps.add(step);
+                    }
+                }
+                yield ProjectTree.withScenario(project, new ScenarioItem(
+                        scenario.id(), scenario.name(), scenario.variables(), steps, scenario.edges(),
+                        scenario.onFailure(), scenario.dataset()));
+            }
+            case ProposedChange.ADD_ASSERTION -> {
+                String scenarioId = first(change.targetId(), opt(p, "scenarioId"));
+                String stepId = str(p, "stepId", "");
+                Assertion assertion = parseAssertion(p);
+                yield updateScenarioStep(project, scenarioId, stepId, step -> {
+                    List<Assertion> next = new ArrayList<>(step.assertions());
+                    next.add(assertion);
+                    return new Step(step.id(), step.requestId(), step.name(), step.extractors(), next,
+                            step.headers(), step.query(), step.urlOverride(), step.delayMillis(),
+                            step.onFailure(), step.x(), step.y(), step.bodyOverride(), step.auth());
+                });
+            }
+            case ProposedChange.ADD_CAPTURE -> {
+                String target = first(change.targetId(), opt(p, "requestId"));
+                Optional<ProjectItem> existing = target.isBlank() ? Optional.empty() : project.findItem(target);
+                Extractor.Source source = parseEnum(Extractor.Source.class, opt(p, "source"), Extractor.Source.JSON_PATH);
+                if (existing.isPresent() && existing.get() instanceof RequestItem req) {
+                    List<Capture> next = new ArrayList<>(req.captures());
+                    next.add(Capture.of(str(p, "name", "var"), source, str(p, "expression", "")));
+                    yield ProjectTree.withRequest(project, req.withCaptures(next));
+                }
+                String scenarioId = opt(p, "scenarioId");
+                String stepId = opt(p, "stepId");
+                if (scenarioId != null && stepId != null) {
+                    Extractor extractor = new Extractor(str(p, "name", "var"), source, str(p, "expression", ""));
+                    yield updateScenarioStep(project, scenarioId, stepId, step -> {
+                        List<Extractor> next = new ArrayList<>(step.extractors());
+                        next.add(extractor);
+                        return new Step(step.id(), step.requestId(), step.name(), next, step.assertions(),
+                                step.headers(), step.query(), step.urlOverride(), step.delayMillis(),
+                                step.onFailure(), step.x(), step.y(), step.bodyOverride(), step.auth());
+                    });
+                }
+                yield project;
+            }
+            case ProposedChange.ADD_COMPUTED_VARIABLE -> {
+                Map<String, String> inputs = new LinkedHashMap<>();
+                if (p.has("inputs") && p.get("inputs").isJsonObject()) {
+                    for (Map.Entry<String, JsonElement> entry : p.getAsJsonObject("inputs").entrySet()) {
+                        if (entry.getValue() != null && entry.getValue().isJsonPrimitive()) {
+                            inputs.put(entry.getKey(), entry.getValue().getAsString());
+                        }
+                    }
+                }
+                ComputedVariable computed = ComputedVariable.of(
+                        str(p, "name", "computed"), str(p, "function", "template"), inputs);
+                List<ComputedVariable> next = new ArrayList<>(project.computed());
+                next.add(computed);
+                yield project.withComputed(next);
+            }
+            case ProposedChange.SET_BODY -> {
+                String reqId = first(change.targetId(), opt(p, "requestId"));
+                Optional<ProjectItem> existing = project.findItem(reqId);
+                if (existing.isEmpty() || !(existing.get() instanceof RequestItem req)) {
+                    yield project;
+                }
+                BodyType type = parseEnum(BodyType.class, opt(p, "bodyType"), BodyType.JSON);
+                yield ProjectTree.withRequest(project, req.withBody(RequestBody.of(type, str(p, "text", ""))));
+            }
+            case ProposedChange.ADD_MOCK_RULE -> {
+                HttpMethod method = opt(p, "method") == null ? null : parseMethod(opt(p, "method"), null);
+                int status = p.has("status") && p.get("status").isJsonPrimitive() ? p.get("status").getAsInt() : 200;
+                String responseBody = str(p, "responseBody", "{}");
+                MockRule rule = new MockRule(
+                        opt(p, "id"),
+                        str(p, "name", "Mock Rule"),
+                        true,
+                        p.has("priority") && p.get("priority").isJsonPrimitive() ? p.get("priority").getAsInt() : 10,
+                        MockRule.Source.MANUAL,
+                        "",
+                        MockMatch.of(method, str(p, "path", "/")),
+                        List.of(MockResponse.of(status, responseBody)),
+                        "",
+                        false);
+                List<MockRule> mocks = new ArrayList<>(project.mocks());
+                mocks.add(rule);
+                yield project.withMocks(mocks);
+            }
+            case ProposedChange.IMPORT_ITEMS -> applyImportItems(project, p);
+            case ProposedChange.APPLY_MANIFEST_SYNC -> applyManifestSync(project, p);
+            default -> project;
+        };
+    }
+
+    private static Project applyImportItems(Project project, JsonObject payload) {
+        Project next = project;
+        if (payload.has("folders") && payload.get("folders").isJsonArray()) {
+            for (JsonElement elem : payload.getAsJsonArray("folders")) {
+                if (elem != null && elem.isJsonObject()) {
+                    JsonObject f = elem.getAsJsonObject();
+                    List<ProjectItem> children = new ArrayList<>();
+                    if (f.has("requests") && f.get("requests").isJsonArray()) {
+                        for (JsonElement re : f.getAsJsonArray("requests")) {
+                            if (re != null && re.isJsonObject()) {
+                                children.add(requestFromJson(re.getAsJsonObject()));
+                            }
+                        }
+                    }
+                    Folder folder = new Folder(
+                            opt(f, "id"), str(f, "name", "Imported"), null, List.of(), List.of(),
+                            null, children, List.of());
+                    next = ProjectTree.withAdded(next, "", folder);
+                }
+            }
+        }
+        if (payload.has("requests") && payload.get("requests").isJsonArray()) {
+            for (JsonElement re : payload.getAsJsonArray("requests")) {
+                if (re != null && re.isJsonObject()) {
+                    next = ProjectTree.withAdded(next, "", requestFromJson(re.getAsJsonObject()));
+                }
+            }
+        }
+        return next;
+    }
+
+    private static Project applyManifestSync(Project project, JsonObject payload) {
+        Project next = project;
+        if (payload.has("added") && payload.get("added").isJsonArray()) {
+            for (JsonElement elem : payload.getAsJsonArray("added")) {
+                if (elem != null && elem.isJsonObject()) {
+                    JsonObject item = elem.getAsJsonObject();
+                    RequestItem req = requestFromJson(item);
+                    String folderName = str(item, "folder", "General");
+                    Folder existingFolder = findFolderByName(next.items(), folderName);
+                    if (existingFolder != null) {
+                        next = ProjectTree.withAdded(next, existingFolder.id(), req);
+                    } else {
+                        Folder created = new Folder(null, folderName, null, List.of(), List.of(),
+                                null, List.of(req), List.of());
+                        next = ProjectTree.withAdded(next, "", created);
+                    }
+                }
+            }
+        }
+        if (payload.has("updated") && payload.get("updated").isJsonArray()) {
+            for (JsonElement elem : payload.getAsJsonArray("updated")) {
+                if (elem != null && elem.isJsonObject()) {
+                    JsonObject item = elem.getAsJsonObject();
+                    String id = opt(item, "requestId");
+                    if (id == null) {
+                        continue;
+                    }
+                    Optional<ProjectItem> existing = next.findItem(id);
+                    if (existing.isPresent() && existing.get() instanceof RequestItem old) {
+                        RequestItem updated = new RequestItem(
+                                old.id(),
+                                opt(item, "name") == null ? old.name() : opt(item, "name"),
+                                opt(item, "method") == null ? old.method() : parseMethod(opt(item, "method"), old.method()),
+                                opt(item, "url") == null ? old.url() : opt(item, "url"),
+                                old.query(), old.headers(), old.auth(), old.body(), old.settings(),
+                                old.manifestEndpointId(), old.imported(), old.computed(), old.captures(),
+                                old.prerequisites());
+                        next = ProjectTree.withRequest(next, updated);
+                    }
+                }
+            }
+        }
+        return next;
+    }
+
+    private static Folder findFolderByName(List<ProjectItem> items, String name) {
+        for (ProjectItem item : items) {
+            if (item instanceof Folder folder) {
+                if (folder.name().equalsIgnoreCase(name)) {
+                    return folder;
+                }
+                Folder nested = findFolderByName(folder.items(), name);
+                if (nested != null) {
+                    return nested;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static RequestItem requestFromJson(JsonObject obj) {
+        return new RequestItem(
+                opt(obj, "id"),
+                str(obj, "name", "Request"),
+                parseMethod(opt(obj, "method"), HttpMethod.GET),
+                str(obj, "url", ""),
+                keyValues(obj, "query"),
+                keyValues(obj, "headers"),
+                null,
+                parseBody(obj),
+                null,
+                opt(obj, "manifestEndpointId"),
+                null);
+    }
+
+    private static Project updateScenarioStep(
+            Project project, String scenarioId, String stepId,
+            java.util.function.UnaryOperator<Step> updater) {
+        Optional<ProjectItem> existing = project.findItem(scenarioId);
+        if (existing.isEmpty() || !(existing.get() instanceof ScenarioItem scenario)) {
+            return project;
+        }
+        List<Step> steps = new ArrayList<>();
+        for (Step step : scenario.steps()) {
+            steps.add(step.id().equals(stepId) ? updater.apply(step) : step);
+        }
+        return ProjectTree.withScenario(project, new ScenarioItem(
+                scenario.id(), scenario.name(), scenario.variables(), steps, scenario.edges(),
+                scenario.onFailure(), scenario.dataset()));
+    }
+
+    private static Step parseStep(JsonObject p) {
+        List<Assertion> assertions = new ArrayList<>();
+        if (p.has("assertions") && p.get("assertions").isJsonArray()) {
+            for (JsonElement elem : p.getAsJsonArray("assertions")) {
+                if (elem != null && elem.isJsonObject()) {
+                    assertions.add(parseAssertion(elem.getAsJsonObject()));
+                }
+            }
+        }
+        List<Extractor> extractors = new ArrayList<>();
+        if (p.has("extractors") && p.get("extractors").isJsonArray()) {
+            for (JsonElement elem : p.getAsJsonArray("extractors")) {
+                if (elem != null && elem.isJsonObject()) {
+                    JsonObject e = elem.getAsJsonObject();
+                    extractors.add(new Extractor(
+                            str(e, "variable", str(e, "name", "")),
+                            parseEnum(Extractor.Source.class, opt(e, "source"), Extractor.Source.JSON_PATH),
+                            str(e, "expression", "")));
+                }
+            }
+        }
+        return new Step(
+                opt(p, "id"),
+                str(p, "requestId", ""),
+                str(p, "name", ""),
+                extractors,
+                assertions,
+                keyValues(p, "headers"),
+                keyValues(p, "query"),
+                str(p, "urlOverride", ""),
+                0,
+                null,
+                0,
+                0,
+                null,
+                null);
+    }
+
+    private static Assertion parseAssertion(JsonObject obj) {
+        return new Assertion(
+                parseEnum(Assertion.Source.class, opt(obj, "source"), Assertion.Source.STATUS),
+                str(obj, "expression", ""),
+                parseEnum(Assertion.Operator.class, opt(obj, "operator"), Assertion.Operator.EQUALS),
+                str(obj, "expected", "200"));
+    }
+
+    private static RequestBody parseBody(JsonObject obj) {
+        if (obj.has("body") && obj.get("body").isJsonPrimitive()) {
+            BodyType type = parseEnum(BodyType.class, opt(obj, "bodyType"), BodyType.JSON);
+            return RequestBody.of(type, obj.get("body").getAsString());
+        }
+        if (obj.has("text") && obj.get("text").isJsonPrimitive()) {
+            BodyType type = parseEnum(BodyType.class, opt(obj, "bodyType"), BodyType.JSON);
+            return RequestBody.of(type, obj.get("text").getAsString());
+        }
+        return RequestBody.none();
+    }
+
+    private static List<KeyValue> keyValues(JsonObject obj, String key) {
+        List<KeyValue> list = new ArrayList<>();
+        if (!obj.has(key) || !obj.get(key).isJsonArray()) {
+            return list;
+        }
+        for (JsonElement elem : obj.getAsJsonArray(key)) {
+            if (elem != null && elem.isJsonObject()) {
+                JsonObject kv = elem.getAsJsonObject();
+                String k = str(kv, "key", "");
+                String v = str(kv, "value", "");
+                if (!k.isBlank()) {
+                    list.add(KeyValue.of(k, v));
+                }
+            }
+        }
+        return list;
+    }
+
+    private static List<Variable> variables(JsonObject obj, String key) {
+        List<Variable> list = new ArrayList<>();
+        if (!obj.has(key) || !obj.get(key).isJsonArray()) {
+            return list;
+        }
+        for (JsonElement elem : obj.getAsJsonArray(key)) {
+            if (elem != null && elem.isJsonObject()) {
+                JsonObject v = elem.getAsJsonObject();
+                String k = str(v, "key", "");
+                String val = str(v, "value", "");
+                if (!k.isBlank()) {
+                    list.add(Variable.of(k, val));
+                }
+            }
+        }
+        return list;
+    }
+
+    private static List<Variable> upsertVar(List<Variable> existing, Variable next) {
+        List<Variable> out = new ArrayList<>();
+        boolean replaced = false;
+        for (Variable v : existing) {
+            if (v.key().equals(next.key())) {
+                out.add(next);
+                replaced = true;
+            } else {
+                out.add(v);
+            }
+        }
+        if (!replaced) {
+            out.add(next);
+        }
+        return out;
+    }
+
+    private static HttpMethod parseMethod(String raw, HttpMethod fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            return HttpMethod.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ignored) {
+            return fallback == null ? HttpMethod.GET : fallback;
+        }
+    }
+
+    private static <E extends Enum<E>> E parseEnum(Class<E> type, String raw, E fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Enum.valueOf(type, raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ignored) {
+            return fallback;
+        }
+    }
+
+    private static String opt(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull() || !obj.get(key).isJsonPrimitive()) {
+            return null;
+        }
+        String value = obj.get(key).getAsString();
+        return value.isBlank() ? null : value.trim();
+    }
+
+    private static String str(JsonObject obj, String key, String fallback) {
+        String val = opt(obj, key);
+        return val == null ? fallback : val;
+    }
+
+    private static String first(String a, String b) {
+        if (a != null && !a.isBlank()) {
+            return a.trim();
+        }
+        return b == null ? "" : b.trim();
+    }
+}
