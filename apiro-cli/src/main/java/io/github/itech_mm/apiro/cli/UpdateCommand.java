@@ -10,6 +10,8 @@ import io.github.itech_mm.apiro.service.manifest.ManifestDocument;
 import io.github.itech_mm.apiro.service.manifest.ManifestImporter;
 import io.github.itech_mm.apiro.service.manifest.ManifestReimport;
 
+import io.github.itech_mm.apiro.service.workspace.ProjectFiles;
+import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;

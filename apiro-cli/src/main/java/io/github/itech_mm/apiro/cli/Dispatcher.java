@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.cli;
 import io.github.itech_framework.core.annotations.components.levels.Presentation;
 import io.github.itech_framework.core.annotations.dependency.Use;
 import io.github.itech_framework.core.annotations.methods.OnInit;
+import io.github.itech_mm.apiro.service.workspace.WorkspaceException;
 import java.io.PrintStream;
 import java.util.List;
 
@@ -80,7 +81,7 @@ public class Dispatcher {
         try {
             Arguments arguments = Arguments.parse(rest, command.valueOptions(), command.flagOptions());
             return command.run(arguments, out, err);
-        } catch (CliException error) {
+        } catch (CliException | WorkspaceException error) {
             err.println("apiro: " + error.getMessage());
             err.println("Run 'apiro help " + command.name() + "' for usage.");
             return 2;

@@ -1,4 +1,4 @@
-package io.github.itech_mm.apiro.cli;
+package io.github.itech_mm.apiro.service.workspace;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
-final class ProjectRegistry {
+public final class ProjectRegistry {
 
     private static final String HOME_VARIABLE = "APIRO_HOME";
     private static final String HOME_DIRECTORY = ".apiro-cli";
@@ -26,7 +26,7 @@ final class ProjectRegistry {
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
-    record Entry(String name, String file, String source) {
+    public record Entry(String name, String file, String source) {
     }
 
     private record Content(List<Entry> projects) {
@@ -35,30 +35,34 @@ final class ProjectRegistry {
     private final Path home;
     private final Path file;
 
-    ProjectRegistry(Path home) {
+    public ProjectRegistry(Path home) {
         this.home = home;
         this.file = home.resolve(FILE_NAME);
     }
 
-    static ProjectRegistry standard() {
+    public static ProjectRegistry standard() {
         return new ProjectRegistry(home(System.getenv(), System.getProperty("user.home")));
     }
 
-    static Path home(Map<String, String> environment, String userHome) {
+    public static Path home(Map<String, String> environment, String userHome) {
         String custom = environment.getOrDefault(HOME_VARIABLE, "").trim();
         try {
             Path home = custom.isEmpty() ? Path.of(userHome, HOME_DIRECTORY) : Path.of(custom);
             return home.toAbsolutePath().normalize();
         } catch (InvalidPathException error) {
-            throw new CliException("Invalid " + HOME_VARIABLE + " folder: " + custom);
+            throw new WorkspaceException("Invalid " + HOME_VARIABLE + " folder: " + custom);
         }
     }
 
-    static boolean isName(String text) {
+    public static boolean isName(String text) {
         return NAME.matcher(text).matches();
     }
 
-    List<Entry> entries() {
+    public Path home() {
+        return home;
+    }
+
+    public List<Entry> entries() {
         if (!Files.exists(file)) {
             return List.of();
         }
@@ -72,55 +76,55 @@ final class ProjectRegistry {
                     .sorted(Comparator.comparing(Entry::name, String.CASE_INSENSITIVE_ORDER))
                     .toList();
         } catch (IOException | JsonParseException error) {
-            throw new CliException("Cannot read " + file + ": " + error.getMessage());
+            throw new WorkspaceException("Cannot read " + file + ": " + error.getMessage());
         }
     }
 
-    Optional<Entry> find(String name) {
+    public Optional<Entry> find(String name) {
         return entries().stream()
                 .filter(entry -> entry.name().equalsIgnoreCase(name))
                 .findFirst();
     }
 
-    Path projectFile(String name) {
+    public Path projectFile(String name) {
         return home.resolve(PROJECTS_DIRECTORY).resolve(name).resolve(name + PROJECT_SUFFIX);
     }
 
-    void requireAvailable(String name) {
+    public void requireAvailable(String name) {
         if (!isName(name)) {
-            throw new CliException("Invalid project name '" + name + "'. Use up to 64 letters, digits, "
+            throw new WorkspaceException("Invalid project name '" + name + "'. Use up to 64 letters, digits, "
                     + "'-' or '_', starting with a letter or digit.");
         }
         Optional<Entry> existing = find(name);
         if (existing.isPresent()) {
-            throw new CliException("A project named '" + existing.get().name() + "' already exists: "
+            throw new WorkspaceException("A project named '" + existing.get().name() + "' already exists: "
                     + existing.get().file());
         }
     }
 
-    void add(Entry added) throws IOException {
+    public void add(Entry added) throws IOException {
         requireAvailable(added.name());
         List<Entry> updated = new ArrayList<>(entries());
         updated.add(added);
         write(updated);
     }
 
-    void replace(Entry changed) throws IOException {
+    public void replace(Entry changed) throws IOException {
         List<Entry> updated = new ArrayList<>(entries());
         updated.removeIf(entry -> entry.name().equalsIgnoreCase(changed.name()));
         updated.add(changed);
         write(updated);
     }
 
-    Entry remove(String name) throws IOException {
-        Entry removed = find(name).orElseThrow(() -> new CliException(unknown(name)));
+    public Entry remove(String name) throws IOException {
+        Entry removed = find(name).orElseThrow(() -> new WorkspaceException(unknown(name)));
         List<Entry> updated = new ArrayList<>(entries());
         updated.remove(removed);
         write(updated);
         return removed;
     }
 
-    static String unknown(String name) {
+    public static String unknown(String name) {
         return "No project named '" + name + "'. Run 'apiro projects' to see them.";
     }
 

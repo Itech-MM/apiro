@@ -9,6 +9,7 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.service.workspace.ProjectFiles;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.List;

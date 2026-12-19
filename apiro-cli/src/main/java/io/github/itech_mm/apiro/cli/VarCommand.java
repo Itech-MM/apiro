@@ -10,6 +10,8 @@ import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
 
+import io.github.itech_mm.apiro.service.workspace.ProjectFiles;
+import io.github.itech_mm.apiro.service.workspace.ProjectLookup;
 import java.io.BufferedReader;
 import java.io.Console;
 import java.io.IOException;

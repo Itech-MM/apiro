@@ -11,6 +11,8 @@ import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.mock.MockHttpServer;
 import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.service.mock.MockServerLog;
+import io.github.itech_mm.apiro.service.workspace.ProjectFiles;
+import io.github.itech_mm.apiro.service.workspace.ProjectLookup;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;

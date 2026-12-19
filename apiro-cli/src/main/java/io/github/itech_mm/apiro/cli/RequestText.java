@@ -1,5 +1,6 @@
 package io.github.itech_mm.apiro.cli;
 
+import io.github.itech_mm.apiro.service.workspace.RequestDetails;
 import java.util.List;
 
 final class RequestText {

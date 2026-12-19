@@ -1,4 +1,4 @@
-package io.github.itech_mm.apiro.cli;
+package io.github.itech_mm.apiro.service.workspace;
 
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.Environment;
@@ -25,29 +25,29 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-record RequestDetails(String id, String request, String method, String url, List<Entry> query, List<Entry> headers,
+public record RequestDetails(String id, String request, String method, String url, List<Entry> query, List<Entry> headers,
                       Auth auth, Body body, List<Used> variables) {
 
     private static final Pattern ONLY_REFERENCES = Pattern.compile("(\\$\\{[^}]+})+");
     private static final String HIDDEN = "(hidden)";
 
-    record Entry(String name, String value, boolean enabled) {
+    public record Entry(String name, String value, boolean enabled) {
     }
 
-    record Auth(String type, String username, String password, String token, String keyName, String keyValue,
+    public record Auth(String type, String username, String password, String token, String keyName, String keyValue,
                 String from) {
     }
 
-    record Part(String name, String value, String file, boolean enabled) {
+    public record Part(String name, String value, String file, boolean enabled) {
     }
 
-    record Body(String type, String contentType, String text, List<Entry> form, List<Part> parts, String file) {
+    public record Body(String type, String contentType, String text, List<Entry> form, List<Part> parts, String file) {
     }
 
-    record Used(String name, String value, String from, boolean secret) {
+    public record Used(String name, String value, String from, boolean secret) {
     }
 
-    static RequestDetails of(Project project, ProjectLookup.Found found, Environment environment) {
+    public static RequestDetails of(Project project, ProjectLookup.Found found, Environment environment) {
         RequestItem request = found.request();
         Inheritance.Effective effective = Inheritance.forItem(project, request.id()).orElseThrow();
         List<Folder> folders = foldersAround(project.items(), request.id()).orElse(List.of());
@@ -95,7 +95,7 @@ record RequestDetails(String id, String request, String method, String url, List
         return value.isEmpty() || ONLY_REFERENCES.matcher(value).matches() ? value : HIDDEN;
     }
 
-    static Body body(RequestBody body) {
+    public static Body body(RequestBody body) {
         List<Entry> form = body.form().stream().map(RequestDetails::entry).toList();
         List<Part> parts = body.parts().stream()
                 .map(part -> part.kind() == PartKind.FILE

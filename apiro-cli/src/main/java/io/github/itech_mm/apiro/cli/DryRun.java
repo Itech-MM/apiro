@@ -14,6 +14,8 @@ import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.project.Inheritance;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
 
+import io.github.itech_mm.apiro.service.workspace.ProjectLookup;
+import io.github.itech_mm.apiro.service.workspace.RequestDetails;
 import java.io.PrintStream;
 import java.util.ArrayList;
 import java.util.HashSet;

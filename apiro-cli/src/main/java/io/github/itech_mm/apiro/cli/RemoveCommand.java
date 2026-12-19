@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.cli;
 
 import io.github.itech_framework.core.annotations.components.levels.Presentation;
+import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.util.Set;

@@ -8,6 +8,8 @@ import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.LocalState;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 
+import io.github.itech_mm.apiro.service.workspace.ProjectFiles;
+import io.github.itech_mm.apiro.service.workspace.ProjectLookup;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Path;

@@ -7,6 +7,8 @@ import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.project.ProjectDoctor;
 import io.github.itech_mm.apiro.service.project.ProjectDoctor.Issue;
 import io.github.itech_mm.apiro.service.project.ProjectDoctor.Report;
+import io.github.itech_mm.apiro.service.workspace.ProjectFiles;
+import io.github.itech_mm.apiro.service.workspace.ProjectLookup;
 import java.io.PrintStream;
 import java.util.Set;
 
