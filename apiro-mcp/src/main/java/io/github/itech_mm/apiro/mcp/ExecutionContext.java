@@ -9,13 +9,23 @@ public final class ExecutionContext {
     private final RequestTransport transport;
     private final ExecutionGuard guard;
     private final AuditLog auditLog;
+    private final MockServerManager mockServers;
     private final AtomicReference<String> clientName = new AtomicReference<>("");
     private final AtomicReference<String> clientVersion = new AtomicReference<>("");
 
     public ExecutionContext(RequestTransport transport, ExecutionGuard guard, AuditLog auditLog) {
+        this(transport, guard, auditLog, new MockServerManager());
+    }
+
+    public ExecutionContext(
+            RequestTransport transport,
+            ExecutionGuard guard,
+            AuditLog auditLog,
+            MockServerManager mockServers) {
         this.transport = transport;
         this.guard = guard == null ? new ExecutionGuard() : guard;
         this.auditLog = auditLog == null ? AuditLog.noop() : auditLog;
+        this.mockServers = mockServers == null ? new MockServerManager() : mockServers;
     }
 
     public static ExecutionContext defaults(AuditLog auditLog) {
@@ -32,6 +42,10 @@ public final class ExecutionContext {
 
     public AuditLog auditLog() {
         return auditLog;
+    }
+
+    public MockServerManager mockServers() {
+        return mockServers;
     }
 
     public String clientName() {

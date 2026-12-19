@@ -23,6 +23,9 @@ import io.github.itech_mm.apiro.mcp.tools.ListProjectsTool;
 import io.github.itech_mm.apiro.mcp.tools.ListRequestsTool;
 import io.github.itech_mm.apiro.mcp.tools.ListScenariosTool;
 import io.github.itech_mm.apiro.mcp.tools.ListVariablesTool;
+import io.github.itech_mm.apiro.mcp.tools.MockStartTool;
+import io.github.itech_mm.apiro.mcp.tools.MockStatusTool;
+import io.github.itech_mm.apiro.mcp.tools.MockStopTool;
 import io.github.itech_mm.apiro.mcp.tools.OverviewTool;
 import io.github.itech_mm.apiro.mcp.tools.RunScenarioTool;
 import io.github.itech_mm.apiro.mcp.tools.RunSuiteTool;
@@ -138,7 +141,10 @@ public final class McpServer {
                 new SendRequestTool(),
                 new RunScenarioTool(),
                 new RunSuiteTool(),
-                new CompareRunsTool());
+                new CompareRunsTool(),
+                new MockStartTool(),
+                new MockStatusTool(),
+                new MockStopTool());
     }
 
     public McpServerConfig config() {

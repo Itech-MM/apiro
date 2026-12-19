@@ -92,6 +92,9 @@ public final class StdioMcpHost implements McpHost {
         } catch (IOException error) {
             err.println("apiro-mcp: stdin read error: " + error.getMessage());
         } finally {
+            if (context != null && context.execution() != null) {
+                context.execution().mockServers().stopAll();
+            }
             workers.shutdown();
             try {
                 workers.awaitTermination(2, TimeUnit.SECONDS);
@@ -160,7 +163,8 @@ public final class StdioMcpHost implements McpHost {
             case "tools/list" -> rpcResult(id, handleToolsList());
             case "tools/call" -> handleToolsCall(id, params, notificationOut);
             case "resources/list" -> rpcResult(id, emptyList("resources"));
-            case "prompts/list" -> rpcResult(id, emptyList("prompts"));
+            case "prompts/list" -> rpcResult(id, PromptRegistry.listJson());
+            case "prompts/get" -> handlePromptsGet(id, params);
             default -> rpcError(id, -32601, "Method not found: " + method);
         };
     }
@@ -205,8 +209,11 @@ public final class StdioMcpHost implements McpHost {
     private JsonObject capabilities() {
         JsonObject toolsCap = new JsonObject();
         toolsCap.addProperty("listChanged", false);
+        JsonObject promptsCap = new JsonObject();
+        promptsCap.addProperty("listChanged", false);
         JsonObject caps = new JsonObject();
         caps.add("tools", toolsCap);
+        caps.add("prompts", promptsCap);
         return caps;
     }
 
@@ -304,6 +311,21 @@ public final class StdioMcpHost implements McpHost {
             notification.add("params", notifParams);
             writeLine(out, notification);
         };
+    }
+
+    private JsonObject handlePromptsGet(JsonElement id, JsonObject params) {
+        if (!params.has("name") || !params.get("name").isJsonPrimitive()) {
+            return rpcError(id, -32602, "Missing required parameter 'name'.");
+        }
+        String name = params.get("name").getAsString();
+        JsonObject args = params.has("arguments") && params.get("arguments").isJsonObject()
+                ? params.getAsJsonObject("arguments")
+                : new JsonObject();
+        try {
+            return rpcResult(id, PromptRegistry.getJson(name, args));
+        } catch (IllegalArgumentException error) {
+            return rpcError(id, -32602, error.getMessage());
+        }
     }
 
     private static JsonObject emptyList(String key) {

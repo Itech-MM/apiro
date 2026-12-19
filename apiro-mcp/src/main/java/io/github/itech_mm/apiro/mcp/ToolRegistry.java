@@ -135,20 +135,21 @@ public final class ToolRegistry {
                 && call.project() != null && call.environment() != null
                 && context.policyContext().isProjectExposed(call.project())
                 && context.policy() instanceof DefaultPolicyEngine engine) {
-            boolean isMock = isMockEnvironment(context, call.project(), call.environment());
-            return engine.checkExecute(call, context.policyContext(), isMock, null);
+            Environment env = findEnvironmentOrNull(context, call.project(), call.environment());
+            boolean isMock = env != null && env.mock();
+            io.github.itech_mm.apiro.model.EnvironmentAccess declaredAccess = env == null ? null : env.access();
+            return engine.checkExecute(call, context.policyContext(), isMock, null, declaredAccess);
         }
         return context.policy().check(call, context.policyContext());
     }
 
-    private static boolean isMockEnvironment(ToolContext context, String projectName, String envRef) {
+    private static Environment findEnvironmentOrNull(ToolContext context, String projectName, String envRef) {
         try {
             ProjectStore.Opened opened = context.workspace().open(projectName);
             Project project = opened.project();
-            Environment env = context.workspace().findEnvironment(project, envRef);
-            return env.mock();
+            return context.workspace().findEnvironment(project, envRef);
         } catch (RuntimeException ignored) {
-            return false;
+            return null;
         }
     }
 
