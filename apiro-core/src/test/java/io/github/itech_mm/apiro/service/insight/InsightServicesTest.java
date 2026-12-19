@@ -1,0 +1,99 @@
+package io.github.itech_mm.apiro.service.insight;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.Extractor;
+import io.github.itech_mm.apiro.model.Folder;
+import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestBody;
+import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.repository.LocalState;
+import io.github.itech_mm.apiro.service.assist.Redactor;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class InsightServicesTest {
+
+    @Test
+    void tracesVariablePrecedenceAndMasksSecrets() {
+        Environment dev = Environment.of("dev", List.of(
+                Variable.of("baseUrl", "https://dev.example.com"),
+                new Variable("apiToken", "super-secret", true, true)));
+        RequestItem req = new RequestItem(
+                "r-1", "Get", HttpMethod.GET, "${baseUrl}/items",
+                List.of(), List.of(), AuthConfig.bearer("${apiToken}"), RequestBody.of(BodyType.NONE, ""), null);
+        Folder folder = new Folder("f-1", "Items", null, List.of(),
+                List.of(Variable.of("baseUrl", "https://folder.example.com")), null, List.of(req));
+        Project project = Project.create("shop")
+                .withVariables(List.of(Variable.of("baseUrl", "https://root.example.com")))
+                .withEnvironments(List.of(dev))
+                .withItems(List.of(folder));
+        LocalState state = LocalState.empty()
+                .withActiveEnvironment(dev.id())
+                .withSecret(dev.id(), "apiToken", "super-secret");
+
+        VariableTrace.Result folderWin = VariableTrace.explain(project, state, dev.id(), "r-1", "${baseUrl}", Map.of());
+        assertTrue(folderWin.found());
+        assertEquals("folder:Items", folderWin.winnerScope());
+        assertEquals("https://folder.example.com", folderWin.winnerValue());
+
+        VariableTrace.Result overrideWin = VariableTrace.explain(
+                project, state, dev.id(), "r-1", "baseUrl", Map.of("baseUrl", "https://override.example.com"));
+        assertEquals("override", overrideWin.winnerScope());
+
+        VariableTrace.Result secretTrace = VariableTrace.explain(project, state, dev.id(), "r-1", "apiToken", Map.of());
+        assertTrue(secretTrace.secret());
+        assertEquals("***", secretTrace.winnerValue());
+        assertFalse(secretTrace.steps().toString().contains("super-secret"));
+
+        VariableTrace.Result missing = VariableTrace.explain(project, state, dev.id(), "r-1", "nope", Map.of());
+        assertFalse(missing.found());
+        assertTrue(missing.reason().contains("not defined"));
+    }
+
+    @Test
+    void diffsJsonStructuresAndRedactsSecrets() {
+        Redactor redactor = Redactor.of(Map.of("tok", "secret-val-123"));
+        JsonDiff.Result result = JsonDiff.diff(
+                "{\"id\":1,\"name\":\"old\",\"token\":\"secret-val-123\",\"drop\":true}",
+                "{\"id\":1,\"name\":\"new\",\"token\":\"secret-val-123\",\"added\":\"x\"}",
+                redactor);
+        assertTrue(result.jsonCompared());
+        assertFalse(result.equal());
+        assertFalse(result.differences().toString().contains("secret-val-123"));
+        assertEquals(3, result.differences().size());
+    }
+
+    @Test
+    void checksDuplicatesMissingRequestsUnusedCapturesAndUnresolvedVars() {
+        Environment dev = Environment.of("dev", List.of(Variable.of("baseUrl", "https://dev.example.com")));
+        RequestItem a = new RequestItem("r-a", "Users", HttpMethod.GET, "${baseUrl}/${missingVar}",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.of(BodyType.NONE, ""), null);
+        RequestItem b = new RequestItem("r-b", "Users", HttpMethod.GET, "${baseUrl}/users",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.of(BodyType.NONE, ""), null);
+        Step broken = new Step("s-1", "r-gone", "Broken",
+                List.of(new Extractor("unusedId", Extractor.Source.JSON_PATH, "$.id")),
+                List.of(), List.of(), List.of(), "", 0, null, 0, 0, null, null);
+        ScenarioItem scenario = new ScenarioItem("sc-1", "Flow", List.of(), List.of(broken), List.of(), null, null);
+        Project project = Project.create("shop")
+                .withEnvironments(List.of(dev))
+                .withItems(List.of(a, b, scenario));
+
+        ProjectCheck.Report report = ProjectCheck.check(project, LocalState.empty(), dev.id());
+        assertTrue(report.errors() >= 1);
+        assertTrue(report.findings().stream().anyMatch(f -> "DUPLICATE_REQUEST_NAME".equals(f.code())));
+        assertTrue(report.findings().stream().anyMatch(f -> "MISSING_STEP_REQUEST".equals(f.code())));
+        assertTrue(report.findings().stream().anyMatch(f -> "UNUSED_CAPTURE".equals(f.code())));
+        assertTrue(report.findings().stream().anyMatch(f -> "UNRESOLVED_VARIABLE".equals(f.code())));
+    }
+}

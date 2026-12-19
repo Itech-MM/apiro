@@ -193,7 +193,7 @@ class McpServerToolsTest {
 
         JsonObject list = JsonParser.parseString(lines[2]).getAsJsonObject();
         JsonArray tools = list.getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(9, tools.size());
+        assertEquals(18, tools.size());
         assertTrue(list.getAsJsonObject("result").has("_cache"));
         String previousName = "";
         for (int i = 0; i < tools.size(); i++) {

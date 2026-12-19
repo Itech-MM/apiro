@@ -5,6 +5,15 @@ import io.github.itech_mm.apiro.mcp.license.EntitlementService;
 import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.mcp.policy.PolicyContext;
 import io.github.itech_mm.apiro.mcp.policy.PolicyEngine;
+import io.github.itech_mm.apiro.mcp.tools.CheckProjectTool;
+import io.github.itech_mm.apiro.mcp.tools.CompareContractTool;
+import io.github.itech_mm.apiro.mcp.tools.DiffResponsesTool;
+import io.github.itech_mm.apiro.mcp.tools.DryRunRequestTool;
+import io.github.itech_mm.apiro.mcp.tools.ExplainVariableTool;
+import io.github.itech_mm.apiro.mcp.tools.ExportCurlTool;
+import io.github.itech_mm.apiro.mcp.tools.GetHistoryTool;
+import io.github.itech_mm.apiro.mcp.tools.GetRunReportTool;
+import io.github.itech_mm.apiro.mcp.tools.GetStepDetailTool;
 import io.github.itech_mm.apiro.mcp.tools.LicenseStatusTool;
 import io.github.itech_mm.apiro.mcp.tools.ListEnvironmentsTool;
 import io.github.itech_mm.apiro.mcp.tools.ListProjectsTool;
@@ -70,7 +79,16 @@ public final class McpServer {
                 new ListScenariosTool(),
                 new ShowScenarioTool(),
                 new ListEnvironmentsTool(),
-                new ListVariablesTool());
+                new ListVariablesTool(),
+                new CheckProjectTool(),
+                new ExplainVariableTool(),
+                new DryRunRequestTool(),
+                new GetHistoryTool(),
+                new DiffResponsesTool(),
+                new GetRunReportTool(),
+                new GetStepDetailTool(),
+                new ExportCurlTool(),
+                new CompareContractTool());
     }
 
     public McpServerConfig config() {
