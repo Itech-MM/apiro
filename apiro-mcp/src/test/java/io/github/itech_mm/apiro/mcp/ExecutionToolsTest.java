@@ -55,6 +55,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -155,14 +156,15 @@ class ExecutionToolsTest {
         signer.initSign(keys.getPrivate());
         signer.update(signingInput.getBytes(StandardCharsets.UTF_8));
         String token = signingInput + "." + enc.encodeToString(signer.sign());
-        String pem = "-----BEGIN PUBLIC KEY-----\n"
-                + Base64.getEncoder().encodeToString(keys.getPublic().getEncoded())
-                + "\n-----END PUBLIC KEY-----";
+        Rs256TokenVerifier verifier = new Rs256TokenVerifier(
+                Map.of(), List.of(keys.getPublic()), ClaimMapping.prime(),
+                Clock.systemUTC(), Duration.ofMinutes(5), null);
         return new DefaultEntitlementService(
-                new ChainedTokenSource(() -> Optional.of(token), null),
-                new Rs256TokenVerifier(pem, ClaimMapping.defaults()),
-                new ClockGuard(home.resolve("clock.json"), Clock.systemUTC()),
-                Clock.systemUTC());
+                new ChainedTokenSource(List.of(() -> Optional.of(token))),
+                verifier,
+                new ClockGuard(home, Duration.ofMinutes(5)),
+                Clock.systemUTC(),
+                Duration.ofMinutes(5));
     }
 
     private static SendOutcome okOutcome(int status, String body) {
