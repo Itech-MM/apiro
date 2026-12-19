@@ -11,6 +11,7 @@
 
     <modules>
         <module>apiro-core</module>
+        <module>apiro-mcp</module>
         <module>apiro-cli</module>
         <module>apiro-desktop</module>
     </modules>

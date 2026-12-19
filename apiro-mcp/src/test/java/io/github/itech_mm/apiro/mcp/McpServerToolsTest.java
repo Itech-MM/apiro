@@ -1,0 +1,257 @@
+package io.github.itech_mm.apiro.mcp;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.Extractor;
+import io.github.itech_mm.apiro.model.Folder;
+import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestBody;
+import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.repository.LocalState;
+import io.github.itech_mm.apiro.repository.ProjectStore;
+import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
+import io.github.itech_mm.apiro.service.workspace.ProjectWorkspace;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class McpServerToolsTest {
+
+    private static final String SECRET_VALUE = "sk_live_ultra_secret_987654";
+
+    @TempDir
+    Path tempDir;
+
+    private McpServer createServer(Profile profile, Set<String> exposed) throws Exception {
+        Environment dev = Environment.of("dev", List.of(
+                Variable.of("baseUrl", "https://api.example.com"),
+                new Variable("apiToken", SECRET_VALUE, true, true)));
+        Environment prod = Environment.of("prod", List.of(
+                Variable.of("baseUrl", "https://prod.example.com")));
+        Environment mock = Environment.mock("mock", List.of(
+                Variable.of("baseUrl", "http://localhost:8080")));
+
+        RequestItem listUsers = new RequestItem(
+                "r-users",
+                "List Users",
+                HttpMethod.GET,
+                "${baseUrl}/users",
+                List.of(KeyValue.of("limit", "10")),
+                List.of(KeyValue.of("Authorization", "Bearer " + SECRET_VALUE),
+                        KeyValue.of("X-Note", "uses " + SECRET_VALUE)),
+                AuthConfig.bearer("${apiToken}"),
+                RequestBody.of(BodyType.NONE, ""),
+                null);
+        RequestItem createUser = new RequestItem(
+                "r-create",
+                "Create User",
+                HttpMethod.POST,
+                "${baseUrl}/users",
+                List.of(),
+                List.of(),
+                AuthConfig.none(),
+                RequestBody.of(BodyType.JSON, "{\"token\":\"" + SECRET_VALUE + "\"}"),
+                null);
+        Folder usersFolder = new Folder("f-users", "Users", null, List.of(), List.of(), null,
+                List.of(listUsers, createUser));
+
+        Step step = new Step(
+                "st-1",
+                "r-users",
+                "Fetch users",
+                List.of(new Extractor("userId", Extractor.Source.JSON_PATH, "$.items[0].id")),
+                List.of(new Assertion(Assertion.Source.STATUS, "", Assertion.Operator.EQUALS, "200")),
+                List.of(),
+                List.of(),
+                "",
+                0,
+                null,
+                0,
+                0,
+                null,
+                null);
+        ScenarioItem smoke = new ScenarioItem(
+                "s-smoke", "Smoke", List.of(), List.of(step), List.of(), null, null);
+
+        Project project = Project.create("shop")
+                .withVariables(List.of(Variable.of("appName", "ApiroShop")))
+                .withEnvironments(List.of(dev, prod, mock))
+                .withItems(List.of(usersFolder, smoke));
+
+        Path projectFile = tempDir.resolve("shop.apiro.json");
+        LocalState state = LocalState.empty()
+                .withActiveEnvironment(dev.id())
+                .withSecret(dev.id(), "apiToken", SECRET_VALUE);
+        ProjectStore.save(project, state, projectFile);
+
+        Path home = tempDir.resolve("home");
+        ProjectWorkspace workspace = ProjectWorkspace.at(home);
+        workspace.registry().add(new ProjectRegistry.Entry("shop", projectFile.toString(), null));
+
+        McpServerConfig config = new McpServerConfig(
+                profile, exposed, false, Set.of(), 65536, home, "1.0.1");
+        return McpServer.create(config);
+    }
+
+    @Test
+    void servesClassicAndLatestDiscoveryAndOnlyJsonRpcOnStdout() throws Exception {
+        McpServer server = createServer(Profile.EXPLORE, Set.of("shop"));
+        String input = String.join("\n",
+                "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\"}}",
+                "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"server/discover\",\"params\":{}}",
+                "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\",\"params\":{}}",
+                "{malformed-json",
+                "") ;
+        ByteArrayOutputStream outBytes = new ByteArrayOutputStream();
+        ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
+
+        server.serveStdio(
+                new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(outBytes, true, StandardCharsets.UTF_8),
+                new PrintStream(errBytes, true, StandardCharsets.UTF_8));
+
+        String[] lines = outBytes.toString(StandardCharsets.UTF_8).strip().split("\n");
+        assertEquals(4, lines.length);
+
+        JsonObject init = JsonParser.parseString(lines[0]).getAsJsonObject();
+        assertEquals("2024-11-05", init.getAsJsonObject("result").get("protocolVersion").getAsString());
+
+        JsonObject discover = JsonParser.parseString(lines[1]).getAsJsonObject();
+        assertEquals(StdioMcpHost.PROTOCOL_LATEST,
+                discover.getAsJsonObject("result").get("protocolVersion").getAsString());
+        assertEquals("explore", discover.getAsJsonObject("result").get("profile").getAsString());
+
+        JsonObject list = JsonParser.parseString(lines[2]).getAsJsonObject();
+        JsonArray tools = list.getAsJsonObject("result").getAsJsonArray("tools");
+        assertEquals(8, tools.size());
+        assertTrue(list.getAsJsonObject("result").has("_cache"));
+        String previousName = "";
+        for (int i = 0; i < tools.size(); i++) {
+            String name = tools.get(i).getAsJsonObject().get("name").getAsString();
+            assertTrue(name.compareTo(previousName) > 0);
+            previousName = name;
+        }
+
+        JsonObject parseError = JsonParser.parseString(lines[3]).getAsJsonObject();
+        assertEquals(-32700, parseError.getAsJsonObject("error").get("code").getAsInt());
+    }
+
+    @Test
+    void executesAllOrientAndInspectToolsWithRedactionAndPagination() throws Exception {
+        McpServer server = createServer(Profile.EXPLORE, Set.of("shop"));
+
+        JsonObject overview = callTool(server, "apiro_overview", new JsonObject());
+        assertFalse(overview.get("isError").getAsBoolean());
+        JsonObject projectSummary = overview.getAsJsonObject("structuredContent")
+                .getAsJsonArray("projects").get(0).getAsJsonObject();
+        assertEquals(2, projectSummary.get("requestCount").getAsInt());
+        assertEquals(1, projectSummary.get("scenarioCount").getAsInt());
+        assertEquals(1, projectSummary.get("untestedRequestCount").getAsInt());
+
+        JsonObject projects = callTool(server, "apiro_list_projects", new JsonObject());
+        assertEquals(1, projects.getAsJsonObject("structuredContent").get("total").getAsInt());
+
+        JsonObject listArgs = new JsonObject();
+        listArgs.addProperty("project", "shop");
+        listArgs.addProperty("limit", 1);
+        JsonObject firstPage = callTool(server, "apiro_list_requests", listArgs)
+                .getAsJsonObject("structuredContent");
+        assertEquals(2, firstPage.get("total").getAsInt());
+        assertEquals(1, firstPage.getAsJsonArray("requests").size());
+        assertTrue(firstPage.has("nextCursor"));
+
+        JsonObject secondArgs = new JsonObject();
+        secondArgs.addProperty("project", "shop");
+        secondArgs.addProperty("cursor", firstPage.get("nextCursor").getAsString());
+        JsonObject secondPage = callTool(server, "apiro_list_requests", secondArgs)
+                .getAsJsonObject("structuredContent");
+        assertEquals(1, secondPage.getAsJsonArray("requests").size());
+
+        JsonObject showReqArgs = new JsonObject();
+        showReqArgs.addProperty("project", "shop");
+        showReqArgs.addProperty("requestId", "r-users");
+        showReqArgs.addProperty("environment", "dev");
+        JsonObject reqResult = callTool(server, "apiro_show_request", showReqArgs);
+        assertFalse(reqResult.get("isError").getAsBoolean());
+        assertFalse(reqResult.toString().contains(SECRET_VALUE));
+
+        JsonObject createArgs = new JsonObject();
+        createArgs.addProperty("project", "shop");
+        createArgs.addProperty("requestId", "r-create");
+        JsonObject createResult = callTool(server, "apiro_show_request", createArgs);
+        assertFalse(createResult.toString().contains(SECRET_VALUE));
+        assertTrue(createResult.toString().contains("${apiToken}"));
+
+        JsonObject scenListArgs = new JsonObject();
+        scenListArgs.addProperty("project", "shop");
+        JsonObject scenarios = callTool(server, "apiro_list_scenarios", scenListArgs)
+                .getAsJsonObject("structuredContent");
+        assertEquals(1, scenarios.get("total").getAsInt());
+
+        JsonObject showScenArgs = new JsonObject();
+        showScenArgs.addProperty("project", "shop");
+        showScenArgs.addProperty("scenarioId", "s-smoke");
+        JsonObject scenario = callTool(server, "apiro_show_scenario", showScenArgs)
+                .getAsJsonObject("structuredContent");
+        assertEquals(1, scenario.getAsJsonArray("steps").size());
+
+        JsonObject envArgs = new JsonObject();
+        envArgs.addProperty("project", "shop");
+        JsonArray envs = callTool(server, "apiro_list_environments", envArgs)
+                .getAsJsonObject("structuredContent").getAsJsonArray("environments");
+        assertEquals(3, envs.size());
+        assertEquals("read", envs.get(1).getAsJsonObject().get("access").getAsString());
+        assertEquals("execute", envs.get(2).getAsJsonObject().get("access").getAsString());
+
+        JsonObject varArgs = new JsonObject();
+        varArgs.addProperty("project", "shop");
+        JsonObject varsResult = callTool(server, "apiro_list_variables", varArgs);
+        assertFalse(varsResult.toString().contains(SECRET_VALUE));
+        assertTrue(varsResult.toString().contains("apiToken"));
+    }
+
+    @Test
+    void deniesUnexposedProjectViaPolicy() throws Exception {
+        McpServer server = createServer(Profile.EXPLORE, Set.of("shop"));
+        JsonObject args = new JsonObject();
+        args.addProperty("project", "other");
+        JsonObject result = callTool(server, "apiro_list_requests", args);
+        assertTrue(result.get("isError").getAsBoolean());
+        assertTrue(result.toString().contains("POLICY_DENIED"));
+    }
+
+    private static JsonObject callTool(McpServer server, String name, JsonObject args) {
+        JsonObject params = new JsonObject();
+        params.addProperty("name", name);
+        params.add("arguments", args);
+        JsonObject request = new JsonObject();
+        request.addProperty("jsonrpc", "2.0");
+        request.addProperty("id", 1);
+        request.addProperty("method", "tools/call");
+        request.add("params", params);
+        ByteArrayOutputStream errBytes = new ByteArrayOutputStream();
+        JsonObject response = server.host().handleLine(
+                request.toString(), new PrintStream(errBytes, true, StandardCharsets.UTF_8));
+        return response.getAsJsonObject("result");
+    }
+}

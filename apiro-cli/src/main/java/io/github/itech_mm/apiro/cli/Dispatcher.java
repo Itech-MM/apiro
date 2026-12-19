@@ -48,17 +48,23 @@ public class Dispatcher {
     @Use
     private DoctorCommand doctorCommand;
 
+    @Use
+    private McpCommand mcpCommand;
+
     private List<Command> commands = List.of();
 
     @OnInit
     private void collectCommands() {
         commands = List.of(listCommand, showCommand, sendCommand, scenarioCommand, mockCommand, importCommand, updateCommand,
-                envCommand, varCommand, projectsCommand, addCommand, removeCommand, doctorCommand);
+                envCommand, varCommand, projectsCommand, addCommand, removeCommand, doctorCommand, mcpCommand);
     }
 
     int dispatch(List<String> raw, PrintStream out, PrintStream err) {
-        Banner.printIfWanted(raw, err);
-        raw = Banner.withoutGlobalFlags(raw);
+        List<String> withoutGlobals = Banner.withoutGlobalFlags(raw);
+        if (!isMcpServe(withoutGlobals)) {
+            Banner.printIfWanted(raw, err);
+        }
+        raw = withoutGlobals;
         if (raw.isEmpty()) {
             err.print(Usage.general(commands));
             return 2;
@@ -129,6 +135,10 @@ public class Dispatcher {
             }
         }
         return false;
+    }
+
+    static boolean isMcpServe(List<String> arguments) {
+        return arguments.size() >= 2 && arguments.get(0).equals("mcp") && arguments.get(1).equals("serve");
     }
 
     private static boolean isHelp(String token) {
