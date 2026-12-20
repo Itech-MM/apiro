@@ -6,17 +6,23 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.BranchRule;
 import io.github.itech_mm.apiro.model.Capture;
 import io.github.itech_mm.apiro.model.ComputedVariable;
+import io.github.itech_mm.apiro.model.Edge;
+import io.github.itech_mm.apiro.model.EdgeCondition;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Extractor;
+import io.github.itech_mm.apiro.model.FieldOverride;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.MockMatch;
 import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestBody;
@@ -32,6 +38,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Pure, non-destructive applier that transforms an immutable Project copy using selected ProposedChanges.
@@ -179,13 +186,22 @@ public final class ProposalApplier {
                         }
                     }
                 }
+                List<Edge> edges = new ArrayList<>();
+                if (p.has("edges") && p.get("edges").isJsonArray()) {
+                    for (JsonElement elem : p.getAsJsonArray("edges")) {
+                        if (elem != null && elem.isJsonObject()) {
+                            edges.add(parseEdge(elem.getAsJsonObject()));
+                        }
+                    }
+                }
+                OnFailure onFailure = parseEnum(OnFailure.class, opt(p, "onFailure"), OnFailure.STOP);
                 ScenarioItem scenario = new ScenarioItem(
                         opt(p, "id"),
                         str(p, "name", "New Scenario"),
                         variables(p, "variables"),
                         steps,
-                        List.of(),
-                        null,
+                        edges,
+                        onFailure,
                         null);
                 yield ProjectTree.withAdded(project, opt(p, "parentId"), scenario);
             }
@@ -220,11 +236,11 @@ public final class ProposalApplier {
                                 p.has("headers") ? keyValues(p, "headers") : step.headers(),
                                 p.has("query") ? keyValues(p, "query") : step.query(),
                                 opt(p, "urlOverride") == null ? step.urlOverride() : opt(p, "urlOverride"),
-                                step.delayMillis(),
-                                step.onFailure(),
-                                step.x(),
-                                step.y(),
-                                step.bodyOverride(),
+                                p.has("delayMillis") ? intVal(p, "delayMillis", step.delayMillis()) : step.delayMillis(),
+                                opt(p, "onFailure") == null ? step.onFailure() : parseEnum(OnFailure.class, opt(p, "onFailure"), step.onFailure()),
+                                p.has("x") ? doubleVal(p, "x", step.x()) : step.x(),
+                                p.has("y") ? doubleVal(p, "y", step.y()) : step.y(),
+                                p.has("bodyOverride") ? parseBodyOverride(p) : step.bodyOverride(),
                                 step.auth()));
                     } else {
                         steps.add(step);
@@ -232,6 +248,52 @@ public final class ProposalApplier {
                 }
                 yield ProjectTree.withScenario(project, new ScenarioItem(
                         scenario.id(), scenario.name(), scenario.variables(), steps, scenario.edges(),
+                        scenario.onFailure(), scenario.dataset()));
+            }
+            case ProposedChange.ADD_EDGE -> {
+                String scenarioId = first(change.targetId(), opt(p, "scenarioId"));
+                Optional<ProjectItem> existing = project.findItem(scenarioId);
+                if (existing.isEmpty() || !(existing.get() instanceof ScenarioItem scenario)) {
+                    yield project;
+                }
+                List<Edge> edges = new ArrayList<>(scenario.edges());
+                edges.add(parseEdge(p));
+                yield ProjectTree.withScenario(project, new ScenarioItem(
+                        scenario.id(), scenario.name(), scenario.variables(), scenario.steps(), edges,
+                        scenario.onFailure(), scenario.dataset()));
+            }
+            case ProposedChange.UPDATE_EDGE -> {
+                String scenarioId = first(change.targetId(), opt(p, "scenarioId"));
+                Optional<ProjectItem> existing = project.findItem(scenarioId);
+                if (existing.isEmpty() || !(existing.get() instanceof ScenarioItem scenario)) {
+                    yield project;
+                }
+                String edgeId = opt(p, "edgeId");
+                String matchFrom = opt(p, "from");
+                String matchTo = opt(p, "to");
+                boolean hasConditionUpdate = (p.has("condition") && p.get("condition").isJsonObject())
+                        || p.has("mode") || p.has("rules");
+                List<Edge> edges = new ArrayList<>();
+                for (Edge edge : scenario.edges()) {
+                    boolean matches = edgeId != null
+                            ? edge.id().equals(edgeId)
+                            : (matchFrom != null && matchTo != null
+                                    && edge.from().equals(matchFrom) && edge.to().equals(matchTo));
+                    if (matches) {
+                        edges.add(new Edge(
+                                edge.id(),
+                                matchFrom == null ? edge.from() : matchFrom,
+                                matchTo == null ? edge.to() : matchTo,
+                                hasConditionUpdate ? parseEdgeCondition(p) : edge.condition(),
+                                p.has("label") ? str(p, "label", "") : edge.label(),
+                                p.has("maxIterations") ? intVal(p, "maxIterations", edge.maxIterations()) : edge.maxIterations(),
+                                p.has("delayMillis") ? intVal(p, "delayMillis", edge.delayMillis()) : edge.delayMillis()));
+                    } else {
+                        edges.add(edge);
+                    }
+                }
+                yield ProjectTree.withScenario(project, new ScenarioItem(
+                        scenario.id(), scenario.name(), scenario.variables(), scenario.steps(), edges,
                         scenario.onFailure(), scenario.dataset()));
             }
             case ProposedChange.ADD_ASSERTION -> {
@@ -470,12 +532,81 @@ public final class ProposalApplier {
                 keyValues(p, "headers"),
                 keyValues(p, "query"),
                 str(p, "urlOverride", ""),
-                0,
-                null,
-                0,
-                0,
-                null,
+                intVal(p, "delayMillis", 0),
+                opt(p, "onFailure") == null ? null : parseEnum(OnFailure.class, opt(p, "onFailure"), null),
+                doubleVal(p, "x", 0),
+                doubleVal(p, "y", 0),
+                parseBodyOverride(p),
                 null);
+    }
+
+    private static Edge parseEdge(JsonObject e) {
+        String rawId = opt(e, "id");
+        String id = rawId == null ? UUID.randomUUID().toString() : rawId;
+        return new Edge(
+                id,
+                str(e, "from", ""),
+                str(e, "to", ""),
+                parseEdgeCondition(e),
+                str(e, "label", ""),
+                intVal(e, "maxIterations", 0),
+                intVal(e, "delayMillis", 0));
+    }
+
+    private static EdgeCondition parseEdgeCondition(JsonObject edge) {
+        JsonObject condObj = edge.has("condition") && edge.get("condition").isJsonObject()
+                ? edge.getAsJsonObject("condition")
+                : edge;
+        List<BranchRule> rules = new ArrayList<>();
+        if (condObj.has("rules") && condObj.get("rules").isJsonArray()) {
+            for (JsonElement elem : condObj.getAsJsonArray("rules")) {
+                if (elem != null && elem.isJsonObject()) {
+                    JsonObject r = elem.getAsJsonObject();
+                    rules.add(new BranchRule(
+                            parseEnum(BranchRule.Source.class, opt(r, "source"), BranchRule.Source.STATUS),
+                            str(r, "expression", ""),
+                            parseEnum(BranchRule.Operator.class, opt(r, "operator"), BranchRule.Operator.EQUALS),
+                            str(r, "expected", "")));
+                }
+            }
+        }
+        EdgeCondition.MatchMode fallbackMode = rules.isEmpty()
+                ? EdgeCondition.MatchMode.ALWAYS
+                : EdgeCondition.MatchMode.ALL;
+        EdgeCondition.MatchMode mode = parseEnum(EdgeCondition.MatchMode.class, opt(condObj, "mode"), fallbackMode);
+        return new EdgeCondition(mode, rules);
+    }
+
+    private static BodyOverride parseBodyOverride(JsonObject step) {
+        if (step == null || !step.has("bodyOverride") || !step.get("bodyOverride").isJsonObject()) {
+            return null;
+        }
+        JsonObject o = step.getAsJsonObject("bodyOverride");
+        List<FieldOverride> fields = new ArrayList<>();
+        if (o.has("fields") && o.get("fields").isJsonArray()) {
+            for (JsonElement elem : o.getAsJsonArray("fields")) {
+                if (elem != null && elem.isJsonObject()) {
+                    JsonObject f = elem.getAsJsonObject();
+                    String path = str(f, "path", "");
+                    if (!path.isBlank()) {
+                        boolean enabled = !f.has("enabled") || !f.get("enabled").isJsonPrimitive()
+                                || !f.get("enabled").getAsJsonPrimitive().isBoolean()
+                                || f.get("enabled").getAsBoolean();
+                        fields.add(new FieldOverride(
+                                path,
+                                parseEnum(FieldOverride.ValueType.class, opt(f, "type"), FieldOverride.ValueType.STRING),
+                                str(f, "value", ""),
+                                enabled));
+                    }
+                }
+            }
+        }
+        String text = str(o, "text", "");
+        BodyOverride.Mode fallback = !text.isEmpty() && fields.isEmpty()
+                ? BodyOverride.Mode.REPLACE
+                : BodyOverride.Mode.PATCH;
+        BodyOverride.Mode mode = parseEnum(BodyOverride.Mode.class, opt(o, "mode"), fallback);
+        return new BodyOverride(mode, text, fields);
     }
 
     private static Assertion parseAssertion(JsonObject obj) {
@@ -591,5 +722,27 @@ public final class ProposalApplier {
             return a.trim();
         }
         return b == null ? "" : b.trim();
+    }
+
+    private static int intVal(JsonObject obj, String key, int fallback) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull() || !obj.get(key).isJsonPrimitive()) {
+            return fallback;
+        }
+        try {
+            return Math.max(0, obj.get(key).getAsInt());
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private static double doubleVal(JsonObject obj, String key, double fallback) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull() || !obj.get(key).isJsonPrimitive()) {
+            return fallback;
+        }
+        try {
+            return obj.get(key).getAsDouble();
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 }

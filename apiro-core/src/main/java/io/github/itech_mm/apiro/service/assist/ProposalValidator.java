@@ -6,21 +6,29 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.BranchRule;
+import io.github.itech_mm.apiro.model.EdgeCondition;
 import io.github.itech_mm.apiro.model.Extractor;
+import io.github.itech_mm.apiro.model.FieldOverride;
 import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.repository.ProjectJson;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -65,6 +73,7 @@ public final class ProposalValidator {
         Set<String> pendingFolderIds = new HashSet<>();
         Set<String> pendingRequestIds = new HashSet<>();
         Set<String> pendingScenarioIds = new HashSet<>();
+        Map<String, Set<String>> pendingScenarioStepIds = new HashMap<>();
 
         for (int i = 0; i < changes.size(); i++) {
             ProposedChange change = changes.get(i);
@@ -127,10 +136,12 @@ public final class ProposalValidator {
                 }
                 case ProposedChange.CREATE_SCENARIO -> {
                     requireText(payload, "name", prefix, errors);
+                    validateOnFailure(optText(payload, "onFailure"), prefix, errors);
                     String id = optText(payload, "id");
                     if (id != null) {
                         pendingScenarioIds.add(id);
                     }
+                    Set<String> declaredStepIds = new HashSet<>();
                     if (payload.has("steps") && payload.get("steps").isJsonArray()) {
                         JsonArray steps = payload.getAsJsonArray("steps");
                         if (steps.isEmpty()) {
@@ -142,10 +153,28 @@ public final class ProposalValidator {
                                 continue;
                             }
                             JsonObject step = elem.getAsJsonObject();
+                            String stepId = optText(step, "id");
+                            if (stepId != null) {
+                                declaredStepIds.add(stepId);
+                            }
                             String stepReq = optText(step, "requestId");
                             if (stepReq == null || (!hasRequest(project, stepReq) && !pendingRequestIds.contains(stepReq))) {
                                 errors.add(prefix + "step references unknown requestId '" + (stepReq == null ? "" : stepReq) + "'.");
                             }
+                            validateStepOptions(step, prefix, errors);
+                        }
+                    }
+                    if (id != null) {
+                        pendingScenarioStepIds.computeIfAbsent(id, key -> new HashSet<>()).addAll(declaredStepIds);
+                    }
+                    if (payload.has("edges") && payload.get("edges").isJsonArray()) {
+                        JsonArray edges = payload.getAsJsonArray("edges");
+                        for (JsonElement elem : edges) {
+                            if (!elem.isJsonObject()) {
+                                errors.add(prefix + "each edge must be an object.");
+                                continue;
+                            }
+                            validateEdge(elem.getAsJsonObject(), declaredStepIds, true, prefix, errors, warnings);
                         }
                     }
                 }
@@ -158,6 +187,11 @@ public final class ProposalValidator {
                     if (reqId == null || (!hasRequest(project, reqId) && !pendingRequestIds.contains(reqId))) {
                         errors.add(prefix + "unknown requestId '" + (reqId == null ? "" : reqId) + "'.");
                     }
+                    String stepId = optText(payload, "id");
+                    if (stepId != null && !scenarioId.isBlank()) {
+                        pendingScenarioStepIds.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(stepId);
+                    }
+                    validateStepOptions(payload, prefix, errors);
                 }
                 case ProposedChange.UPDATE_SCENARIO_STEP -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -165,6 +199,29 @@ public final class ProposalValidator {
                         errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
                     }
                     requireText(payload, "stepId", prefix, errors);
+                    validateStepOptions(payload, prefix, errors);
+                }
+                case ProposedChange.ADD_EDGE -> {
+                    String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
+                    if (scenarioId.isBlank() || (!hasScenario(project, scenarioId) && !pendingScenarioIds.contains(scenarioId))) {
+                        errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
+                    }
+                    Set<String> knownSteps = knownStepIds(project, scenarioId, pendingScenarioStepIds);
+                    validateEdge(payload, knownSteps, true, prefix, errors, warnings);
+                }
+                case ProposedChange.UPDATE_EDGE -> {
+                    String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
+                    if (scenarioId.isBlank() || (!hasScenario(project, scenarioId) && !pendingScenarioIds.contains(scenarioId))) {
+                        errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
+                    }
+                    String edgeId = optText(payload, "edgeId");
+                    String from = optText(payload, "from");
+                    String to = optText(payload, "to");
+                    if (edgeId == null && (from == null || to == null)) {
+                        errors.add(prefix + "specify 'edgeId' or both 'from' and 'to' to identify the edge.");
+                    }
+                    Set<String> knownSteps = knownStepIds(project, scenarioId, pendingScenarioStepIds);
+                    validateEdge(payload, knownSteps, false, prefix, errors, warnings);
                 }
                 case ProposedChange.ADD_ASSERTION -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -280,6 +337,164 @@ public final class ProposalValidator {
         } catch (IllegalArgumentException ignored) {
             errors.add(prefix + "invalid HTTP method '" + method + "'.");
         }
+    }
+
+    private static void validateOnFailure(String raw, String prefix, List<String> errors) {
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        try {
+            OnFailure.valueOf(raw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ignored) {
+            errors.add(prefix + "invalid onFailure '" + raw + "'. Use STOP or CONTINUE.");
+        }
+    }
+
+    private static void validateStepOptions(JsonObject step, String prefix, List<String> errors) {
+        validateOnFailure(optText(step, "onFailure"), prefix, errors);
+        validateNonNegativeInt(step, "delayMillis", prefix, errors);
+        if (step.has("bodyOverride") && step.get("bodyOverride").isJsonObject()) {
+            JsonObject override = step.getAsJsonObject("bodyOverride");
+            String modeRaw = optText(override, "mode");
+            if (modeRaw != null) {
+                try {
+                    BodyOverride.Mode.valueOf(modeRaw.trim().toUpperCase(Locale.ROOT));
+                } catch (IllegalArgumentException ignored) {
+                    errors.add(prefix + "invalid bodyOverride mode '" + modeRaw + "'. Use PATCH or REPLACE.");
+                }
+            }
+            if (override.has("fields") && override.get("fields").isJsonArray()) {
+                for (JsonElement elem : override.getAsJsonArray("fields")) {
+                    if (elem == null || !elem.isJsonObject()) {
+                        errors.add(prefix + "each bodyOverride field must be an object.");
+                        continue;
+                    }
+                    JsonObject field = elem.getAsJsonObject();
+                    requireText(field, "path", prefix, errors);
+                    String typeRaw = optText(field, "type");
+                    if (typeRaw != null) {
+                        try {
+                            FieldOverride.ValueType.valueOf(typeRaw.trim().toUpperCase(Locale.ROOT));
+                        } catch (IllegalArgumentException ignored) {
+                            errors.add(prefix + "invalid field override type '" + typeRaw + "'.");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void validateEdge(
+            JsonObject edge,
+            Set<String> knownStepIds,
+            boolean requireEndpoints,
+            String prefix,
+            List<String> errors,
+            List<String> warnings) {
+        String from = optText(edge, "from");
+        String to = optText(edge, "to");
+        if (requireEndpoints) {
+            if (from == null) {
+                errors.add(prefix + "edge missing required field 'from'.");
+            }
+            if (to == null) {
+                errors.add(prefix + "edge missing required field 'to'.");
+            }
+        }
+        if (from != null && !knownStepIds.contains(from)) {
+            errors.add(prefix + "edge 'from' references unknown stepId '" + from + "' (ensure steps have matching explicit 'id' values).");
+        }
+        if (to != null && !knownStepIds.contains(to)) {
+            errors.add(prefix + "edge 'to' references unknown stepId '" + to + "' (ensure steps have matching explicit 'id' values).");
+        }
+        validateNonNegativeInt(edge, "maxIterations", prefix, errors);
+        validateNonNegativeInt(edge, "delayMillis", prefix, errors);
+
+        JsonObject condObj = edge.has("condition") && edge.get("condition").isJsonObject()
+                ? edge.getAsJsonObject("condition")
+                : edge;
+        String modeRaw = optText(condObj, "mode");
+        EdgeCondition.MatchMode mode = null;
+        if (modeRaw != null) {
+            try {
+                mode = EdgeCondition.MatchMode.valueOf(modeRaw.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+                errors.add(prefix + "invalid edge condition mode '" + modeRaw + "'. Use ALWAYS, ALL, ANY, or ELSE.");
+            }
+        }
+        if (condObj.has("rules") && condObj.get("rules").isJsonArray()) {
+            JsonArray rules = condObj.getAsJsonArray("rules");
+            if ((mode == EdgeCondition.MatchMode.ALWAYS || mode == EdgeCondition.MatchMode.ELSE) && !rules.isEmpty()) {
+                warnings.add(prefix + "edge mode '" + mode.name() + "' ignores branch rules.");
+            }
+            for (JsonElement elem : rules) {
+                if (elem == null || !elem.isJsonObject()) {
+                    errors.add(prefix + "each branch rule must be an object.");
+                    continue;
+                }
+                JsonObject rule = elem.getAsJsonObject();
+                BranchRule.Source source = BranchRule.Source.STATUS;
+                String srcRaw = optText(rule, "source");
+                if (srcRaw != null) {
+                    try {
+                        source = BranchRule.Source.valueOf(srcRaw.trim().toUpperCase(Locale.ROOT));
+                    } catch (IllegalArgumentException ignored) {
+                        errors.add(prefix + "invalid branch rule source '" + srcRaw + "'.");
+                    }
+                }
+                BranchRule.Operator operator = BranchRule.Operator.EQUALS;
+                String opRaw = optText(rule, "operator");
+                if (opRaw != null) {
+                    try {
+                        operator = BranchRule.Operator.valueOf(opRaw.trim().toUpperCase(Locale.ROOT));
+                    } catch (IllegalArgumentException ignored) {
+                        errors.add(prefix + "invalid branch rule operator '" + opRaw + "'.");
+                    }
+                }
+                BranchRule sample = new BranchRule(source, optText(rule, "expression"), operator, optText(rule, "expected"));
+                if (sample.needsExpression() && sample.expression().isBlank()) {
+                    errors.add(prefix + "branch rule with source '" + source.name() + "' requires 'expression'.");
+                }
+            }
+        }
+    }
+
+    private static void validateNonNegativeInt(JsonObject obj, String key, String prefix, List<String> errors) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return;
+        }
+        if (!obj.get(key).isJsonPrimitive() || !obj.get(key).getAsJsonPrimitive().isNumber()) {
+            errors.add(prefix + "field '" + key + "' must be a non-negative integer.");
+            return;
+        }
+        try {
+            if (obj.get(key).getAsInt() < 0) {
+                errors.add(prefix + "field '" + key + "' must be a non-negative integer.");
+            }
+        } catch (NumberFormatException ignored) {
+            errors.add(prefix + "field '" + key + "' must be a non-negative integer.");
+        }
+    }
+
+    private static Set<String> knownStepIds(
+            Project project, String scenarioId, Map<String, Set<String>> pendingScenarioStepIds) {
+        Set<String> ids = new HashSet<>();
+        if (scenarioId == null || scenarioId.isBlank()) {
+            return ids;
+        }
+        project.findItem(scenarioId)
+                .filter(ScenarioItem.class::isInstance)
+                .map(ScenarioItem.class::cast)
+                .ifPresent(scenario -> {
+                    for (Step step : scenario.steps()) {
+                        ids.add(step.id());
+                    }
+                });
+        Set<String> pending = pendingScenarioStepIds.get(scenarioId);
+        if (pending != null) {
+            ids.addAll(pending);
+        }
+        return ids;
     }
 
     private static void rejectSecretPayload(JsonObject payload, String prefix, List<String> errors) {

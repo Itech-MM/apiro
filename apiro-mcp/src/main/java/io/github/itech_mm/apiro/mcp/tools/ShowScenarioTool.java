@@ -7,6 +7,7 @@ import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.ToolContext;
 import io.github.itech_mm.apiro.mcp.ToolResult;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.BranchRule;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.Extractor;
 import io.github.itech_mm.apiro.model.Project;
@@ -114,11 +115,23 @@ public final class ShowScenarioTool implements McpTool {
         JsonArray edges = new JsonArray();
         for (Edge edge : scenario.edges()) {
             JsonObject e = new JsonObject();
+            e.addProperty("id", edge.id());
             e.addProperty("from", edge.from());
             e.addProperty("to", edge.to());
             e.addProperty("mode", edge.condition().mode().name());
             e.addProperty("label", edge.label());
             e.addProperty("maxIterations", edge.maxIterations());
+            e.addProperty("delayMillis", edge.delayMillis());
+            JsonArray rules = new JsonArray();
+            for (BranchRule rule : edge.condition().rules()) {
+                JsonObject r = new JsonObject();
+                r.addProperty("source", rule.source().name());
+                r.addProperty("expression", rule.expression());
+                r.addProperty("operator", rule.operator().name());
+                r.addProperty("expected", redactor.redactText(rule.expected()));
+                rules.add(r);
+            }
+            e.add("rules", rules);
             edges.add(e);
         }
 

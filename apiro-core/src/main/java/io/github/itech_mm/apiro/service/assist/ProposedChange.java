@@ -23,6 +23,8 @@ public record ProposedChange(
     public static final String CREATE_SCENARIO = "CreateScenario";
     public static final String ADD_SCENARIO_STEP = "AddScenarioStep";
     public static final String UPDATE_SCENARIO_STEP = "UpdateScenarioStep";
+    public static final String ADD_EDGE = "AddEdge";
+    public static final String UPDATE_EDGE = "UpdateEdge";
     public static final String ADD_ASSERTION = "AddAssertion";
     public static final String ADD_CAPTURE = "AddCapture";
     public static final String ADD_COMPUTED_VARIABLE = "AddComputedVariable";
@@ -41,6 +43,8 @@ public record ProposedChange(
             CREATE_SCENARIO,
             ADD_SCENARIO_STEP,
             UPDATE_SCENARIO_STEP,
+            ADD_EDGE,
+            UPDATE_EDGE,
             ADD_ASSERTION,
             ADD_CAPTURE,
             ADD_COMPUTED_VARIABLE,

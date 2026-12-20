@@ -39,7 +39,7 @@ public final class ProposeChangesTool implements McpTool {
 
     @Override
     public String description() {
-        return "Validate, optionally verify in-memory against a mock/allowed environment, and save a ProposalSet for human review.";
+        return "Validate, optionally verify in-memory against a mock/allowed environment, and save a ProposalSet (including conditional scenario edges/branches via CreateScenario, AddEdge, and UpdateEdge) for human review.";
     }
 
     @Override
@@ -58,7 +58,14 @@ public final class ProposeChangesTool implements McpTool {
         props.add("project", Schemas.string("Exposed project name."));
         props.add("title", Schemas.string("Short human-readable proposal title."));
         props.add("rationale", Schemas.string("Why these changes are proposed."));
-        props.add("changes", Schemas.array("Array of {id?, type, summary?, targetId?, payload} change objects."));
+        props.add("changes", Schemas.array(
+                "Array of {id?, type, summary?, targetId?, payload} change objects. "
+                        + "For branching scenarios, CreateScenario supports payload.onFailure (STOP|CONTINUE), "
+                        + "steps[] with explicit id, requestId, name, assertions, extractors, headers, query, "
+                        + "urlOverride, delayMillis, onFailure, bodyOverride ({mode: PATCH|REPLACE, text?, fields?}), "
+                        + "and edges[] with {id?, from, to, label?, maxIterations?, delayMillis?, "
+                        + "condition: {mode: ALWAYS|ALL|ANY|ELSE, rules: [{source: STATUS|JSON_PATH|HEADER|RESPONSE_TIME|BODY|VARIABLE|STEP_OUTCOME, expression?, operator, expected?}]}}. "
+                        + "Use AddEdge or UpdateEdge (targetId or payload.scenarioId; UpdateEdge matches by edgeId or from+to) to add or edit branches on existing scenarios."));
         props.add("evidence", Schemas.array("Optional array of {kind, reference} evidence objects."));
         props.add("verifyEnvironment", Schemas.string("Optional environment name or id to run new scenarios against in-memory."));
         return Schemas.object(props, List.of("project", "title", "changes"));
