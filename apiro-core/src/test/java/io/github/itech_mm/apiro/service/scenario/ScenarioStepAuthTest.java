@@ -67,4 +67,26 @@ class ScenarioStepAuthTest {
         assertEquals(Project.STEP_AUTH_VERSION, loaded.version());
         assertEquals(bearer("x"), ((ScenarioItem) loaded.items().get(0)).steps().get(0).auth());
     }
+
+    @Test
+    void apiKeyStepAuthReplacesRequestApiKeyHeader() {
+        RequestItem request = new RequestItem("r", "r", HttpMethod.GET, "http://x", null,
+                List.of(KeyValue.of("X-API-Key", "old-key")), null, null, null);
+        Project project = Project.create("p").withItems(List.of(request));
+        List<String> sent = new ArrayList<>();
+        ScenarioRunner runner = new ScenarioRunner((prepared, token) -> {
+            sent.add(prepared.headers().stream().filter(h -> h.key().equalsIgnoreCase("X-API-Key"))
+                    .map(KeyValue::value).findFirst().orElse(""));
+            String body = "{}";
+            return new SendOutcome.Done(new ExchangeResult(
+                    new ResponseData(200, "", 1, 1, body.length(), 1, List.of(), List.of(), body), null, List.of()));
+        });
+        ScenarioItem scenario = new ScenarioItem("s", "s", List.of(),
+                List.of(
+                        step("override", AuthConfig.apiKey("X-API-Key", "step-key")),
+                        step("inherit", null)),
+                List.of(), null);
+        runner.run(project, "", scenario, new CancelToken());
+        assertEquals(List.of("step-key", "step-key"), sent);
+    }
 }
