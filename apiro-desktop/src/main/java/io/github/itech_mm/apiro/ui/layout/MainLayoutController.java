@@ -202,6 +202,9 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private Button mocksRailButton;
 
 	@FXML
+	private Button mcpRailButton;
+
+	@FXML
 	private Label projectTitleLabel;
 
 	@FXML
@@ -399,6 +402,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		case Pages.ENVIRONMENTS -> "/views/page/environments-view.fxml";
 		case Pages.HISTORY -> "/views/page/history-view.fxml";
 		case Pages.MOCKS -> "/views/page/mocks-view.fxml";
+		case Pages.MCP -> "/views/page/mcp-view.fxml";
 		default -> null;
 		};
 	}
@@ -420,6 +424,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		historyRailButton.setTooltip(new Tooltip("History"));
 		environmentsRailButton.setTooltip(new Tooltip("Environments"));
 		mocksRailButton.setTooltip(new Tooltip("Mocks"));
+		mcpRailButton.setTooltip(new Tooltip("MCP"));
 		Tooltip.install(mockBadgeLabel, new Tooltip("Mock environment active: requests run against mock rules instead of the real network"));
 		Tooltip.install(envStatusLabel, new Tooltip("Switch environment"));
 		statusLabel.textProperty().bind(status.messageProperty());
@@ -860,6 +865,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		case Pages.HISTORY -> historyRailButton;
 		case Pages.ENVIRONMENTS -> environmentsRailButton;
 		case Pages.MOCKS -> mocksRailButton;
+		case Pages.MCP -> mcpRailButton;
 		case Pages.WORKSPACE -> viewState.treeVisibleProperty().get() ? requestsRailButton : null;
 		default -> null;
 		};
@@ -867,7 +873,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 	}
 
 	private void setActiveRail(Button active) {
-		List<Button> buttons = List.of(requestsRailButton, historyRailButton, environmentsRailButton, mocksRailButton);
+		List<Button> buttons = List.of(requestsRailButton, historyRailButton, environmentsRailButton, mocksRailButton,
+				mcpRailButton);
 		buttons.forEach(button -> button.getStyleClass().remove(RAIL_ACTIVE));
 		if (active != null) {
 			active.getStyleClass().add(RAIL_ACTIVE);
@@ -1316,6 +1323,13 @@ public class MainLayoutController extends LayoutController implements Routable {
 				"",
 				"navigate page mocks rules server stubs",
 				() -> navigation.go(Pages.MOCKS)));
+		list.add(new PaletteCommand(
+				"cmd:go-mcp", "GO", "search-badge-project",
+				"Go to MCP",
+				"Manage per-project MCP overrides, proposals, and activity",
+				"",
+				"navigate page mcp policy overrides proposals audit logs",
+				() -> navigation.go(Pages.MCP)));
 
 		// Project & Diagnostics
 		list.add(new PaletteCommand(
@@ -1681,6 +1695,11 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@FXML
 	private void onRailMocks() {
 		selectRail(Pages.MOCKS);
+	}
+
+	@FXML
+	private void onRailMcp() {
+		selectRail(Pages.MCP);
 	}
 
 	private void rebuildRecentMenu() {

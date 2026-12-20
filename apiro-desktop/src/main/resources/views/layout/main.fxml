@@ -36,6 +36,7 @@
                             <MenuItem text="History" onAction="#onRailHistory" />
                             <MenuItem text="Environments" onAction="#onRailEnvironments" />
                             <MenuItem text="Mocks" onAction="#onRailMocks" />
+                            <MenuItem text="MCP" onAction="#onRailMcp" />
                             <SeparatorMenuItem />
                             <MenuItem fx:id="quickSettingsItem" text="Quick Settings" onAction="#onToggleQuickSettings" />
                             <MenuItem fx:id="toggleSidebarItem" text="Toggle Requests Sidebar" onAction="#onToggleSidebar" />
@@ -131,6 +132,13 @@
             <Button fx:id="mocksRailButton" styleClass="rail-button" onAction="#onRailMocks">
                 <graphic>
                     <Region styleClass="icon, icon-mock" />
+                </graphic>
+            </Button>
+            <Region VBox.vgrow="ALWAYS" />
+            <Separator orientation="HORIZONTAL" styleClass="rail-separator" />
+            <Button fx:id="mcpRailButton" styleClass="rail-button" onAction="#onRailMcp">
+                <graphic>
+                    <Region styleClass="icon, icon-mcp" />
                 </graphic>
             </Button>
         </VBox>

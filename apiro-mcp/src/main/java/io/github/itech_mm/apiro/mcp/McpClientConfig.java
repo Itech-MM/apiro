@@ -88,6 +88,10 @@ public final class McpClientConfig {
             args.add("--allow-host");
             args.add(host);
         }
+        if (config.budget() != null && config.budget().isPreset()) {
+            args.add("--budget");
+            args.add(config.budget().id());
+        }
         if (config.outputBytes() != McpServerConfig.DEFAULT_OUTPUT_BYTES) {
             args.add("--output-bytes");
             args.add(Integer.toString(config.outputBytes()));

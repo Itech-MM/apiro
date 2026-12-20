@@ -50,38 +50,93 @@ public record McpPolicyFile(Map<String, ProjectPolicy> projects, Limits limits) 
     }
 
     public record Limits(
+            String preset,
             Integer timeoutSeconds,
             Integer maxConcurrentRuns,
             Integer outputBytes,
             Integer maxSendsPerSession,
-            Integer rateLimitPerMinute) {
+            Integer rateLimitPerMinute,
+            Boolean suppressBodies) {
+
+        public Limits(
+                Integer timeoutSeconds,
+                Integer maxConcurrentRuns,
+                Integer outputBytes,
+                Integer maxSendsPerSession,
+                Integer rateLimitPerMinute) {
+            this(null, timeoutSeconds, maxConcurrentRuns, outputBytes, maxSendsPerSession, rateLimitPerMinute, null);
+        }
 
         public static Limits defaults() {
-            return new Limits(120, 2, 65536, 500, 60);
+            return new Limits(
+                    UsageBudget.HIGH.id(),
+                    UsageBudget.HIGH.timeoutSeconds(),
+                    UsageBudget.HIGH.maxConcurrentRuns(),
+                    UsageBudget.HIGH.outputBytes(),
+                    UsageBudget.HIGH.maxSendsPerSession(),
+                    UsageBudget.HIGH.rateLimitPerMinute(),
+                    UsageBudget.HIGH.suppressBodies());
+        }
+
+        public UsageBudget parsedPreset() {
+            if (preset == null || preset.isBlank()) {
+                return null;
+            }
+            return UsageBudget.parse(preset);
+        }
+
+        public UsageBudget baseBudget() {
+            UsageBudget parsed = parsedPreset();
+            if (parsed != null && parsed.isPreset()) {
+                return parsed;
+            }
+            return UsageBudget.HIGH;
         }
 
         public long effectiveTimeoutMillis() {
-            int sec = timeoutSeconds == null || timeoutSeconds <= 0 ? 120 : timeoutSeconds;
+            int sec = timeoutSeconds == null || timeoutSeconds <= 0 ? baseBudget().timeoutSeconds() : timeoutSeconds;
             return sec * 1000L;
         }
 
         public int effectiveMaxConcurrency() {
-            return maxConcurrentRuns == null || maxConcurrentRuns <= 0 ? 2 : maxConcurrentRuns;
+            return maxConcurrentRuns == null || maxConcurrentRuns <= 0
+                    ? baseBudget().maxConcurrentRuns()
+                    : maxConcurrentRuns;
         }
 
         public int effectiveOutputBytes(int cliCap) {
-            if (outputBytes == null || outputBytes <= 0) {
-                return cliCap <= 0 ? 65536 : cliCap;
-            }
-            return cliCap <= 0 ? outputBytes : Math.min(cliCap, outputBytes);
+            int resolved = outputBytes == null || outputBytes <= 0 ? baseBudget().outputBytes() : outputBytes;
+            return cliCap <= 0 ? resolved : Math.min(cliCap, resolved);
         }
 
         public int effectiveSendBudget() {
-            return maxSendsPerSession == null || maxSendsPerSession <= 0 ? 500 : maxSendsPerSession;
+            return maxSendsPerSession == null || maxSendsPerSession <= 0
+                    ? baseBudget().maxSendsPerSession()
+                    : maxSendsPerSession;
         }
 
         public int effectiveRateLimit() {
-            return rateLimitPerMinute == null || rateLimitPerMinute <= 0 ? 60 : rateLimitPerMinute;
+            return rateLimitPerMinute == null || rateLimitPerMinute <= 0
+                    ? baseBudget().rateLimitPerMinute()
+                    : rateLimitPerMinute;
+        }
+
+        public boolean effectiveSuppressBodies() {
+            return suppressBodies == null ? baseBudget().suppressBodies() : suppressBodies;
+        }
+
+        public UsageBudget effectivePreset() {
+            UsageBudget parsed = parsedPreset();
+            if (parsed != null) {
+                return parsed;
+            }
+            return UsageBudget.match(
+                    (int) (effectiveTimeoutMillis() / 1000L),
+                    effectiveMaxConcurrency(),
+                    effectiveOutputBytes(0),
+                    effectiveSendBudget(),
+                    effectiveRateLimit(),
+                    effectiveSuppressBodies());
         }
     }
 
@@ -118,7 +173,9 @@ public record McpPolicyFile(Map<String, ProjectPolicy> projects, Limits limits) 
             if (parsed == null) {
                 return new LoadResult(empty(), file, true, "");
             }
-            // Validate enum strings eagerly so doctor/status catch typos immediately.
+            if (parsed.limits() != null) {
+                parsed.limits().parsedPreset();
+            }
             for (Map.Entry<String, ProjectPolicy> projEntry : parsed.projects().entrySet()) {
                 ProjectPolicy pp = projEntry.getValue();
                 if (pp == null || pp.environments() == null) {
@@ -189,6 +246,7 @@ public record McpPolicyFile(Map<String, ProjectPolicy> projects, Limits limits) 
                 envAccess,
                 effectiveBytes,
                 envAllowUnsafe,
-                suppressBodies);
+                suppressBodies,
+                limits.effectiveSuppressBodies());
     }
 }

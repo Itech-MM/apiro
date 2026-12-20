@@ -95,6 +95,7 @@ public final class IconPackCatalog {
         map.put("sidebar", List.of(".icon-sidebar"));
         map.put("split-h", List.of(".icon-split-h"));
         map.put("split-v", List.of(".icon-split-v"));
+        map.put("mcp", List.of(".icon-mcp"));
         return Map.copyOf(map);
     }
 

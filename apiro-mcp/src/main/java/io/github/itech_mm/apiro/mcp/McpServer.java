@@ -7,6 +7,7 @@ import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.mcp.policy.PolicyContext;
 import io.github.itech_mm.apiro.mcp.policy.PolicyEngine;
+import io.github.itech_mm.apiro.mcp.policy.UsageBudget;
 import io.github.itech_mm.apiro.mcp.tools.CheckProjectTool;
 import io.github.itech_mm.apiro.mcp.tools.CompareContractTool;
 import io.github.itech_mm.apiro.mcp.tools.CompareRunsTool;
@@ -111,16 +112,44 @@ public final class McpServer {
         McpPolicyFile.LoadResult loadedPolicy = McpPolicyFile.load(home);
         McpPolicyFile policyFile = loadedPolicy.policy();
         McpPolicyFile.Limits limits = policyFile.limits();
+        UsageBudget cliBudget = config.budget();
+        boolean applyBudget = cliBudget != null && cliBudget.isPreset();
+        long timeoutMillis = applyBudget
+                ? Math.min(limits.effectiveTimeoutMillis(), cliBudget.timeoutSeconds() * 1000L)
+                : limits.effectiveTimeoutMillis();
+        int maxConcurrency = applyBudget
+                ? Math.min(limits.effectiveMaxConcurrency(), cliBudget.maxConcurrentRuns())
+                : limits.effectiveMaxConcurrency();
+        int rateLimit = applyBudget
+                ? Math.min(limits.effectiveRateLimit(), cliBudget.rateLimitPerMinute())
+                : limits.effectiveRateLimit();
+        int sendBudget = applyBudget
+                ? Math.min(limits.effectiveSendBudget(), cliBudget.maxSendsPerSession())
+                : limits.effectiveSendBudget();
+        int outputCap = applyBudget
+                ? Math.min(config.outputBytes(), cliBudget.outputBytes())
+                : config.outputBytes();
         DefaultEntitlementService entitlements = DefaultEntitlementService.standard(home, config.licenseFile());
         ExecutionGuard guard = new ExecutionGuard(
-                limits.effectiveTimeoutMillis(),
-                limits.effectiveMaxConcurrency(),
-                limits.effectiveRateLimit(),
-                limits.effectiveSendBudget(),
+                timeoutMillis,
+                maxConcurrency,
+                rateLimit,
+                sendBudget,
                 System::currentTimeMillis);
         ExecutionContext execution = new ExecutionContext(transport, guard, AuditLog.at(home));
-        PolicyContext policyContext = policyFile.toPolicyContext(
-                config.exposedProjects(), config.allowUnsafe(), config.allowedHosts(), config.outputBytes());
+        PolicyContext basePolicy = policyFile.toPolicyContext(
+                config.exposedProjects(), config.allowUnsafe(), config.allowedHosts(), outputCap);
+        PolicyContext policyContext = applyBudget && cliBudget.suppressBodies() && !basePolicy.globalSuppressBodies()
+                ? new PolicyContext(
+                        basePolicy.exposedProjects(),
+                        basePolicy.allowUnsafe(),
+                        basePolicy.allowedHosts(),
+                        basePolicy.environmentAccess(),
+                        basePolicy.outputBytes(),
+                        basePolicy.environmentAllowUnsafe(),
+                        basePolicy.suppressBodiesProjects(),
+                        true)
+                : basePolicy;
         return new McpServer(config, workspace, new DefaultPolicyEngine(), entitlements,
                 entitlements.tokenSourceName(), execution, policyContext);
     }

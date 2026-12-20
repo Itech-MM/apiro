@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.*?>
+<?import javafx.scene.layout.*?>
+
+<StackPane fx:id="root" xmlns="http://javafx.com/javafx/17" xmlns:fx="http://javafx.com/fxml/1"
+           fx:controller="io.github.itech_mm.apiro.ui.page.mcp.McpController" styleClass="page">
+    <VBox fx:id="content" spacing="10" styleClass="settings-content">
+        <HBox alignment="CENTER_LEFT" spacing="8">
+            <Label text="MCP" styleClass="settings-page-title" minWidth="-Infinity" />
+            <ComboBox fx:id="projectCombo" prefWidth="220" />
+            <Label fx:id="keyBadge" styleClass="mcp-key-badge" visible="false" managed="false" />
+            <Region HBox.hgrow="ALWAYS" />
+            <Button fx:id="reloadButton" text="Refresh" styleClass="settings-browse-button" onAction="#onReload" />
+            <Button fx:id="saveButton" text="Save policy" styleClass="mcp-primary-button" onAction="#onSave" />
+        </HBox>
+        <HBox fx:id="tabBar" alignment="CENTER_LEFT" spacing="4" styleClass="plugin-tabs">
+            <ToggleButton fx:id="policyTab" text="Policy" styleClass="plugin-tab" selected="true" />
+            <ToggleButton fx:id="proposalsTab" text="Proposals" styleClass="plugin-tab" />
+            <ToggleButton fx:id="logsTab" text="Activity Log" styleClass="plugin-tab" />
+        </HBox>
+        <StackPane fx:id="tabHost" VBox.vgrow="ALWAYS" />
+    </VBox>
+    <VBox fx:id="emptyState" alignment="CENTER" spacing="8" maxWidth="480" visible="false" managed="false">
+        <Label text="MCP" styleClass="welcome-title" />
+        <Label text="Open a project to configure MCP overrides, review proposals, and inspect activity logs." styleClass="welcome-subtitle" />
+        <Button text="Open Project" styleClass="link-button" onAction="#onOpenProject" />
+    </VBox>
+</StackPane>

@@ -422,6 +422,15 @@
     -fx-max-height: 16;
 }
 
+.icon-mcp {
+    -fx-min-width: 16;
+    -fx-pref-width: 16;
+    -fx-max-width: 16;
+    -fx-min-height: 16;
+    -fx-pref-height: 16;
+    -fx-max-height: 16;
+}
+
 .icon-settings {
     -fx-min-width: 15.6;
     -fx-pref-width: 15.6;
@@ -811,6 +820,145 @@
 
 .button.rail-button.rail-active .icon {
     -fx-background-color: -app-icon;
+}
+
+.rail-separator {
+    -fx-padding: 2 8 2 8;
+}
+
+.rail-separator .line {
+    -fx-border-color: -fx-grid-line transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+}
+
+.mcp-key-badge {
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-padding: 3 8 3 8;
+}
+
+.mcp-banner {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 8 12 8 12;
+}
+
+.mcp-card-title {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+
+.mcp-env-header {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -app-muted;
+    -fx-padding: 2 0 2 0;
+}
+
+.mcp-proposal-list {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 4;
+}
+
+.mcp-proposal-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-background-radius: 5;
+    -fx-padding: 7 9 7 9;
+    -fx-text-fill: -fx-text-color;
+}
+
+.mcp-proposal-list .list-cell:filled:hover {
+    -fx-background-color: -fx-row-hover;
+}
+
+.mcp-proposal-list .list-cell:filled:selected,
+.mcp-proposal-list .list-cell:filled:selected:focused,
+.mcp-proposal-list .list-cell:filled:selected:hover {
+    -fx-background-color: -app-tree-selected;
+    -fx-text-fill: -fx-text-color;
+}
+
+.mcp-proposal-title {
+    -fx-font-size: 12.5px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+
+.mcp-proposal-meta {
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+}
+
+.mcp-split {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.mcp-detail-card {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12 10 12;
+}
+
+.mcp-checks-scroll,
+.mcp-checks-scroll:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.mcp-checks-scroll > .viewport {
+    -fx-background-color: transparent;
+}
+
+.mcp-editor-toolbar {
+    -fx-padding: 2 0 2 0;
+}
+
+.mcp-primary-button,
+.mcp-primary-button:focused {
+    -fx-background-color: -fx-primary;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4;
+    -fx-padding: 5 14 5 14;
+    -fx-text-fill: -fx-on-primary;
+    -fx-font-weight: bold;
+    -fx-cursor: hand;
+}
+
+.mcp-primary-button:hover {
+    -fx-background-color: -fx-primary-dark;
+}
+
+.mcp-primary-button:disabled {
+    -fx-opacity: 0.45;
+}
+
+.mcp-log-toolbar {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 7 10 7 10;
+}
+
+.mcp-code-editor {
+    -fx-background-radius: 6;
+    -fx-border-color: -fx-border-base;
+    -fx-border-width: 1;
+    -fx-border-radius: 6;
 }
 
 .requests-panel {

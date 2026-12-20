@@ -12,6 +12,7 @@ import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
 import io.github.itech_mm.apiro.mcp.license.Feature;
 import io.github.itech_mm.apiro.mcp.license.SystemDeviceFingerprint;
 import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
+import io.github.itech_mm.apiro.mcp.policy.UsageBudget;
 import io.github.itech_mm.apiro.service.http.RequestExecutor;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import java.io.PrintStream;
@@ -28,6 +29,7 @@ public final class McpCommand implements Command {
 
     private static final String PROJECT = "--project";
     private static final String PROFILE = "--profile";
+    private static final String BUDGET = "--budget";
     private static final String ALLOW_HOST = "--allow-host";
     private static final String OUTPUT_BYTES = "--output-bytes";
     private static final String LICENSE_FILE = "--license-file";
@@ -69,6 +71,7 @@ public final class McpCommand implements Command {
                 Options:
                   --project <name>        Expose a registered CLI project (repeatable)
                   --profile <name>        Tool profile: explore, test, build, full (default: test)
+                  --budget <level>        Usage limit preset: low, normal, high (tightens policy limits)
                   --client <name>         Client format for config: claude-code, claude-desktop, cursor, vscode, generic
                   --allow-unsafe          Allow non-safe HTTP methods when execute tools are enabled
                   --allow-host <host>     Allow requests to an extra host (repeatable)
@@ -87,7 +90,7 @@ public final class McpCommand implements Command {
 
     @Override
     public Set<String> valueOptions() {
-        return Set.of(PROJECT, PROFILE, ALLOW_HOST, OUTPUT_BYTES, LICENSE_FILE, CLIENT);
+        return Set.of(PROJECT, PROFILE, BUDGET, ALLOW_HOST, OUTPUT_BYTES, LICENSE_FILE, CLIENT);
     }
 
     @Override
@@ -195,6 +198,31 @@ public final class McpCommand implements Command {
             }
         }
         List<String> tools = server.registry().list().stream().map(McpTool::name).toList();
+        McpPolicyFile.Limits limits = policyLoad.policy().limits();
+        UsageBudget cliBudget = config.budget();
+        boolean applyBudget = cliBudget != null && cliBudget.isPreset();
+        int effectiveTimeoutSeconds = (int) ((applyBudget
+                ? Math.min(limits.effectiveTimeoutMillis(), cliBudget.timeoutSeconds() * 1000L)
+                : limits.effectiveTimeoutMillis()) / 1000L);
+        int effectiveConcurrency = applyBudget
+                ? Math.min(limits.effectiveMaxConcurrency(), cliBudget.maxConcurrentRuns())
+                : limits.effectiveMaxConcurrency();
+        int effectiveRateLimit = applyBudget
+                ? Math.min(limits.effectiveRateLimit(), cliBudget.rateLimitPerMinute())
+                : limits.effectiveRateLimit();
+        int effectiveSendBudget = applyBudget
+                ? Math.min(limits.effectiveSendBudget(), cliBudget.maxSendsPerSession())
+                : limits.effectiveSendBudget();
+        int effectiveOutputBytes = server.context().policyContext().outputBytes();
+        int estimatedTokens = UsageBudget.estimateTokens(effectiveOutputBytes);
+        boolean effectiveSuppressBodies = server.context().policyContext().globalSuppressBodies();
+        UsageBudget effectivePreset = UsageBudget.match(
+                effectiveTimeoutSeconds,
+                effectiveConcurrency,
+                effectiveOutputBytes,
+                effectiveSendBudget,
+                effectiveRateLimit,
+                effectiveSuppressBodies);
         if (json) {
             Map<String, Object> licenseMap = new LinkedHashMap<>();
             licenseMap.put("allowed", license.allowed());
@@ -213,14 +241,24 @@ public final class McpCommand implements Command {
             if (!policyLoad.ok()) {
                 policyMap.put("error", policyLoad.error());
             }
+            Map<String, Object> budgetMap = new LinkedHashMap<>();
+            budgetMap.put("preset", effectivePreset.id());
+            budgetMap.put("timeoutSeconds", effectiveTimeoutSeconds);
+            budgetMap.put("maxConcurrentRuns", effectiveConcurrency);
+            budgetMap.put("outputBytes", effectiveOutputBytes);
+            budgetMap.put("estimatedTokensPerCall", estimatedTokens);
+            budgetMap.put("maxSendsPerSession", effectiveSendBudget);
+            budgetMap.put("rateLimitPerMinute", effectiveRateLimit);
+            budgetMap.put("suppressBodies", effectiveSuppressBodies);
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("version", config.serverVersion());
             payload.put("profile", config.profile().name().toLowerCase());
+            payload.put("budget", budgetMap);
             payload.put("exposedProjects", List.copyOf(config.exposedProjects()));
             payload.put("missingProjects", missing);
             payload.put("allowUnsafe", config.allowUnsafe());
             payload.put("allowedHosts", List.copyOf(server.context().policyContext().allowedHosts()));
-            payload.put("outputBytes", server.context().policyContext().outputBytes());
+            payload.put("outputBytes", effectiveOutputBytes);
             payload.put("policyFile", policyMap);
             payload.put("license", licenseMap);
             payload.put("deviceFingerprint", new SystemDeviceFingerprint().current());
@@ -230,6 +268,8 @@ public final class McpCommand implements Command {
         } else {
             out.println("MCP Server: apiro-mcp v" + config.serverVersion());
             out.println("  Profile:      " + config.profile().name().toLowerCase());
+            out.println("  Budget:       " + effectivePreset.id()
+                    + " (~" + estimatedTokens + " tokens/call, suppressBodies: " + effectiveSuppressBodies + ")");
             out.println("  License:      " + formatLicense(license, server.context().licenseSourceName()));
             out.println("  Device ID:    " + new SystemDeviceFingerprint().current());
             out.println("  Policy file:  " + (!policyLoad.exists()
@@ -245,7 +285,7 @@ public final class McpCommand implements Command {
             out.println("  Extra hosts:  " + (server.context().policyContext().allowedHosts().isEmpty()
                     ? "(none)"
                     : String.join(", ", server.context().policyContext().allowedHosts())));
-            out.println("  Output bytes: " + server.context().policyContext().outputBytes());
+            out.println("  Output bytes: " + effectiveOutputBytes + " (~" + estimatedTokens + " tokens/call)");
             out.println("  Tools (" + tools.size() + "):   " + String.join(", ", tools));
         }
         if (config.requireLicense() && !license.allowed()) {
@@ -278,6 +318,15 @@ public final class McpCommand implements Command {
         } catch (IllegalArgumentException error) {
             throw new CliException(error.getMessage());
         }
+        UsageBudget budget;
+        try {
+            budget = UsageBudget.parse(arguments.value(BUDGET));
+        } catch (IllegalArgumentException error) {
+            throw new CliException(error.getMessage());
+        }
+        if (budget == UsageBudget.CUSTOM) {
+            throw new CliException("Option --budget must be one of: low, normal, high.");
+        }
         Set<String> projects = cleanSet(arguments.values(PROJECT));
         Set<String> hosts = cleanSet(arguments.values(ALLOW_HOST));
         int outputBytes = McpServerConfig.DEFAULT_OUTPUT_BYTES;
@@ -303,7 +352,8 @@ public final class McpCommand implements Command {
                 null,
                 Banner.version(),
                 licenseFile,
-                arguments.flag(REQUIRE_LICENSE));
+                arguments.flag(REQUIRE_LICENSE),
+                budget);
     }
 
     private static Set<String> cleanSet(List<String> values) {

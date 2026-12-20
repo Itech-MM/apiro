@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "apiro-mcp-log",
+  "name": "Apiro MCP audit log",
+  "autoClosingPairs": [],
+  "states": {
+    "root": [
+      { "match": "^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z?", "scope": "comment" },
+      { "match": "\\[(ALLOW|ALLOWED|OK|PASS|PASSED|SUCCESS|SUCCEEDED|ACCEPTED)\\]", "scope": "string" },
+      { "match": "\\[(DENY|DENIED|BLOCK|BLOCKED|ERROR|FAIL|FAILED|REJECTED|INVALID|TIMEOUT)\\]", "scope": "invalid" },
+      { "match": "\\[(WARN|WARNING|SKIP|SKIPPED|PARTIAL|PENDING|STALE|DRY_RUN|UNKNOWN)\\]", "scope": "constant" },
+      { "match": "\\bapiro_[A-Za-z0-9_]+\\b", "scope": "keyword" },
+      { "match": "@[A-Za-z0-9_.\\-]+", "scope": "variable" },
+      { "match": "\\b\\d+(?= ms\\b)", "scope": "number" },
+      { "match": "(?<=\\d )ms\\b", "scope": "comment" },
+      { "match": "\\bcode(?==)", "scope": "keyword" },
+      { "match": "(?<=code=)[A-Za-z0-9_.\\-]+", "scope": "invalid" },
+      { "match": "=", "scope": "operator" },
+      { "match": "#[A-Za-z0-9_.,:\\-]+", "scope": "constant" },
+      { "match": "\\([^)\\n]*\\)", "scope": "comment" },
+      { "match": "^No .*$", "scope": "comment" },
+      { "match": "^Could not .*$", "scope": "invalid" },
+      { "match": "^#.*$", "scope": "comment" }
+    ]
+  }
+}

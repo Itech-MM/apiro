@@ -11,7 +11,8 @@ public record PolicyContext(
         Map<String, EnvironmentAccess> environmentAccess,
         int outputBytes,
         Map<String, Boolean> environmentAllowUnsafe,
-        Set<String> suppressBodiesProjects) {
+        Set<String> suppressBodiesProjects,
+        boolean globalSuppressBodies) {
 
     public PolicyContext {
         exposedProjects = exposedProjects == null ? Set.of() : Set.copyOf(exposedProjects);
@@ -27,8 +28,20 @@ public record PolicyContext(
             boolean allowUnsafe,
             Set<String> allowedHosts,
             Map<String, EnvironmentAccess> environmentAccess,
+            int outputBytes,
+            Map<String, Boolean> environmentAllowUnsafe,
+            Set<String> suppressBodiesProjects) {
+        this(exposedProjects, allowUnsafe, allowedHosts, environmentAccess, outputBytes,
+                environmentAllowUnsafe, suppressBodiesProjects, false);
+    }
+
+    public PolicyContext(
+            Set<String> exposedProjects,
+            boolean allowUnsafe,
+            Set<String> allowedHosts,
+            Map<String, EnvironmentAccess> environmentAccess,
             int outputBytes) {
-        this(exposedProjects, allowUnsafe, allowedHosts, environmentAccess, outputBytes, Map.of(), Set.of());
+        this(exposedProjects, allowUnsafe, allowedHosts, environmentAccess, outputBytes, Map.of(), Set.of(), false);
     }
 
     public boolean isProjectExposed(String project) {
@@ -77,6 +90,9 @@ public record PolicyContext(
     }
 
     public boolean suppressBodiesFor(String project) {
+        if (globalSuppressBodies) {
+            return true;
+        }
         if (project == null || project.isBlank()) {
             return false;
         }
