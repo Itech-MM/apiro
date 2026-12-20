@@ -52,6 +52,7 @@ import io.github.itech_mm.apiro.ui.search.SearchDialog.PaletteCommand;
 import io.github.itech_mm.apiro.ui.settings.AppSettingsDialog;
 import io.github.itech_mm.apiro.ui.settings.DoctorDialog;
 import io.github.itech_mm.apiro.ui.settings.ExportProjectDialog;
+import io.github.itech_mm.apiro.ui.settings.McpLicenseAccess;
 import io.github.itech_mm.apiro.ui.settings.NewProjectDialog;
 import io.github.itech_mm.apiro.ui.settings.ProjectImportProgressDialog;
 import io.github.itech_mm.apiro.ui.theme.ThemeManager;
@@ -72,6 +73,7 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.Separator;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tooltip;
@@ -202,7 +204,17 @@ public class MainLayoutController extends LayoutController implements Routable {
 	private Button mocksRailButton;
 
 	@FXML
+	private Separator mcpRailSeparator;
+
+	@FXML
 	private Button mcpRailButton;
+
+	private Window mcpFocusWindow;
+	private ChangeListener<Boolean> mcpFocusListener;
+	private String lastMcpStateSignature = "";
+
+	@FXML
+	private MenuItem mcpViewMenuItem;
 
 	@FXML
 	private Label projectTitleLabel;
@@ -450,6 +462,8 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 		syncEnvironments(session.project());
 		refreshRunState();
+		syncMcpAccess();
+		bindMcpFocusRefresh();
 		syncRail();
 		navigation.registerHost(pageSwitcher);
 
@@ -460,6 +474,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@Override
 	public void dispose() {
+		unbindMcpFocusRefresh();
 		navigation.unregisterHost(pageSwitcher);
 		for (CachedPage page : cachedPages.values()) {
 			if (page.controller != null) {
@@ -848,6 +863,10 @@ public class MainLayoutController extends LayoutController implements Routable {
 	}
 
 	private void selectRail(String page) {
+		if (Pages.MCP.equals(page) && !McpLicenseAccess.isUnlocked()) {
+			status.show("Sign in with an MCP license token in Settings → MCP access.");
+			return;
+		}
 		if (page.equals(navigation.current())) {
 			if (Pages.WORKSPACE.equals(page)) {
 				viewState.treeVisibleProperty().set(!viewState.treeVisibleProperty().get());
@@ -858,6 +877,57 @@ public class MainLayoutController extends LayoutController implements Routable {
 			viewState.treeVisibleProperty().set(true);
 		}
 		navigation.go(page);
+	}
+
+	private void bindMcpFocusRefresh() {
+		mcpFocusListener = (obs, wasFocused, isFocused) -> {
+			if (Boolean.TRUE.equals(isFocused)
+					&& !McpLicenseAccess.stateSignature().equals(lastMcpStateSignature)) {
+				syncMcpAccess();
+			}
+		};
+		subscriptions.on(rootPane.sceneProperty(), (obs, oldScene, newScene) -> {
+			attachMcpFocusWindow(newScene == null ? null : newScene.getWindow());
+		});
+		if (rootPane.getScene() != null) {
+			subscriptions.on(rootPane.getScene().windowProperty(), (obs, oldWin, newWin) -> attachMcpFocusWindow(newWin));
+			attachMcpFocusWindow(rootPane.getScene().getWindow());
+		}
+	}
+
+	private void attachMcpFocusWindow(Window window) {
+		if (mcpFocusWindow == window) {
+			return;
+		}
+		unbindMcpFocusRefresh();
+		mcpFocusWindow = window;
+		if (mcpFocusWindow != null && mcpFocusListener != null) {
+			mcpFocusWindow.focusedProperty().addListener(mcpFocusListener);
+		}
+	}
+
+	private void unbindMcpFocusRefresh() {
+		if (mcpFocusWindow != null && mcpFocusListener != null) {
+			mcpFocusWindow.focusedProperty().removeListener(mcpFocusListener);
+		}
+		mcpFocusWindow = null;
+	}
+
+	private void syncMcpAccess() {
+		lastMcpStateSignature = McpLicenseAccess.stateSignature();
+		boolean unlocked = McpLicenseAccess.isUnlocked();
+		mcpRailButton.setVisible(unlocked);
+		mcpRailButton.setManaged(unlocked);
+		if (mcpRailSeparator != null) {
+			mcpRailSeparator.setVisible(unlocked);
+			mcpRailSeparator.setManaged(unlocked);
+		}
+		if (mcpViewMenuItem != null) {
+			mcpViewMenuItem.setVisible(unlocked);
+		}
+		if (!unlocked && Pages.MCP.equals(navigation.current())) {
+			navigation.go(Pages.WORKSPACE);
+		}
 	}
 
 	private void syncRail() {
@@ -1323,13 +1393,15 @@ public class MainLayoutController extends LayoutController implements Routable {
 				"",
 				"navigate page mocks rules server stubs",
 				() -> navigation.go(Pages.MOCKS)));
-		list.add(new PaletteCommand(
-				"cmd:go-mcp", "GO", "search-badge-project",
-				"Go to MCP",
-				"Manage per-project MCP overrides, proposals, and activity",
-				"",
-				"navigate page mcp policy overrides proposals audit logs",
-				() -> navigation.go(Pages.MCP)));
+		if (McpLicenseAccess.isUnlocked()) {
+			list.add(new PaletteCommand(
+					"cmd:go-mcp", "GO", "search-badge-project",
+					"Go to MCP",
+					"Manage per-project MCP overrides, proposals, and activity",
+					"",
+					"navigate page mcp policy overrides proposals audit logs",
+					() -> navigation.go(Pages.MCP)));
+		}
 
 		// Project & Diagnostics
 		list.add(new PaletteCommand(
@@ -1674,7 +1746,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@FXML
 	private void onSettings() {
-		AppSettingsDialog.open(rootPane.getScene().getWindow(), appSettings, router, status);
+		AppSettingsDialog.open(rootPane.getScene().getWindow(), appSettings, router, status, this::syncMcpAccess);
 	}
 
 	@FXML

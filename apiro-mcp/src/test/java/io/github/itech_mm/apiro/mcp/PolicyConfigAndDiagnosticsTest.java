@@ -87,7 +87,8 @@ class PolicyConfigAndDiagnosticsTest {
         String claudeCode = McpClientConfig.render("claude-code", config);
         assertTrue(claudeCode.contains("claude mcp add apiro"));
         assertTrue(claudeCode.contains("--project shop"));
-        assertTrue(claudeCode.contains("<your-token>"));
+        assertFalse(claudeCode.contains("<your-token>"));
+        assertFalse(claudeCode.contains("APIRO_LICENSE_TOKEN"));
 
         String cursorJson = McpClientConfig.render("cursor", config);
         assertTrue(cursorJson.contains("\"mcpServers\""));
@@ -96,6 +97,8 @@ class PolicyConfigAndDiagnosticsTest {
         String vscodeJson = McpClientConfig.render("vscode", config);
         assertTrue(vscodeJson.contains("\"servers\""));
         assertTrue(vscodeJson.contains("\"stdio\""));
+        assertFalse(vscodeJson.contains("APIRO_LICENSE_TOKEN"));
+        assertFalse(cursorJson.contains("APIRO_LICENSE_TOKEN"));
 
         // Diagnostics catches invalid mcp-policy.json cleanly
         Files.writeString(home.resolve(McpPolicyFile.FILE_NAME), "{not-valid", StandardCharsets.UTF_8);

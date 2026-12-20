@@ -131,21 +131,21 @@ lQIDAQAB
         }
         String[] parts = token.trim().split("\\.", -1);
         if (parts.length != 3 || parts[0].isEmpty() || parts[1].isEmpty() || parts[2].isEmpty()) {
-            throw new TokenException(EntitlementResult.Reason.INVALID, "License token format is invalid.");
+            throw new TokenException(EntitlementResult.Reason.INVALID, "License file is not valid.");
         }
 
-        JsonObject header = decodeJson(parts[0], "License token header is invalid.");
+        JsonObject header = decodeJson(parts[0], "License file is not valid.");
         String alg = optionalString(header, "alg");
         if (!REQUIRED_ALG.equals(alg)) {
             throw new TokenException(EntitlementResult.Reason.INVALID,
-                    "Unsupported license signing algorithm; RS256 is required.");
+                    "License file is not valid.");
         }
 
         String kid = optionalString(header, "kid");
         List<PublicKey> candidates = selectKeys(kid);
         if (candidates.isEmpty()) {
             throw new TokenException(EntitlementResult.Reason.INVALID,
-                    "No trusted license signing key matched this token.");
+                    "License file is not valid.");
         }
 
         byte[] signingInput = (parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII);
@@ -153,14 +153,14 @@ lQIDAQAB
         try {
             signatureBytes = Base64.getUrlDecoder().decode(parts[2]);
         } catch (IllegalArgumentException error) {
-            throw new TokenException(EntitlementResult.Reason.INVALID, "License token signature is malformed.");
+            throw new TokenException(EntitlementResult.Reason.INVALID, "License file is not valid.");
         }
 
         if (!verifyWithAny(signingInput, signatureBytes, candidates)) {
-            throw new TokenException(EntitlementResult.Reason.INVALID, "License token signature verification failed.");
+            throw new TokenException(EntitlementResult.Reason.INVALID, "License file is not valid.");
         }
 
-        JsonObject payload = decodeJson(parts[1], "License token payload is invalid.");
+        JsonObject payload = decodeJson(parts[1], "License file is not valid.");
         VerifiedToken verified = parsePayload(payload);
         validateClaims(verified);
         return verified;

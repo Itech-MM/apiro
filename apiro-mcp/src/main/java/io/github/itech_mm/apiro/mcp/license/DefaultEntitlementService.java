@@ -19,6 +19,7 @@ public final class DefaultEntitlementService implements EntitlementService {
     private final Duration clockSkew;
 
     private volatile boolean loaded;
+    private volatile String cachedRawToken;
     private volatile VerifiedToken cachedToken;
     private volatile EntitlementResult cachedFailure;
     private volatile String lastSourceName = "none";
@@ -62,6 +63,7 @@ public final class DefaultEntitlementService implements EntitlementService {
     @Override
     public synchronized void refresh() {
         loaded = false;
+        cachedRawToken = null;
         cachedToken = null;
         cachedFailure = null;
         lastSourceName = "none";
@@ -89,7 +91,7 @@ public final class DefaultEntitlementService implements EntitlementService {
                     EntitlementResult.Reason.MISSING,
                     "",
                     null,
-                    "No license token found. Set " + EnvTokenSource.ENV_VAR + " or pass --license-file <path>.");
+                    "No active license found.");
         }
         Instant graceEnd = token.validUntil().plus(Duration.ofDays(token.graceDays()));
         if (now.minus(clockSkew).isAfter(graceEnd)) {
@@ -136,39 +138,49 @@ public final class DefaultEntitlementService implements EntitlementService {
     }
 
     private void ensureLoaded() {
-        if (loaded) {
-            return;
-        }
-        synchronized (this) {
-            if (loaded) {
+        Optional<ChainedTokenSource.Found> found = tokenSource.find();
+        if (found.isEmpty()) {
+            if (loaded && cachedRawToken == null && "none".equals(lastSourceName)) {
                 return;
             }
-            Optional<ChainedTokenSource.Found> found = tokenSource.find();
-            if (found.isEmpty()) {
-                lastSourceName = "none";
+            synchronized (this) {
                 cachedFailure = new EntitlementResult(
                         false,
                         EntitlementResult.Reason.MISSING,
                         "",
                         null,
-                        "No license token found. Set " + EnvTokenSource.ENV_VAR
-                                + " or pass --license-file <path>.");
+                        "No active license found.");
+                cachedToken = null;
+                cachedRawToken = null;
+                lastSourceName = "none";
                 loaded = true;
+            }
+            return;
+        }
+        String raw = found.get().token();
+        String source = found.get().sourceName();
+        if (loaded && raw.equals(cachedRawToken) && source.equals(lastSourceName)) {
+            return;
+        }
+        synchronized (this) {
+            if (loaded && raw.equals(cachedRawToken) && source.equals(lastSourceName)) {
                 return;
             }
-            lastSourceName = found.get().sourceName();
             try {
-                cachedToken = verifier.verify(found.get().token());
+                VerifiedToken verified = verifier.verify(raw);
+                cachedToken = verified;
                 cachedFailure = null;
             } catch (TokenException error) {
-                cachedToken = null;
                 cachedFailure = new EntitlementResult(
                         false,
                         error.reason(),
                         "",
                         null,
                         error.getMessage());
+                cachedToken = null;
             }
+            lastSourceName = source;
+            cachedRawToken = raw;
             loaded = true;
         }
     }

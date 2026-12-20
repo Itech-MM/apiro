@@ -7,19 +7,24 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import io.github.itech_framework.code_editor.CodeEditor;
+import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
 import io.github.itech_mm.apiro.repository.AtomicFiles;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeSet;
 import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -29,8 +34,10 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Spinner;
 import javafx.scene.control.SpinnerValueFactory;
+import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.ColumnConstraints;
@@ -39,12 +46,16 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
+import javafx.stage.Window;
+import javafx.util.Duration;
 
 final class McpAccessPage {
 
     private static final String POLICY_FILE = "mcp-policy.json";
-    private static final String LICENSE_FILE = "license.token";
-    private static final String ENV_LICENSE = "APIRO_LICENSE_TOKEN";
+    private static final String LICENSE_EXT = ".fxs";
+    private static final DateTimeFormatter EXPIRY_FORMAT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
 
     private static final String BUDGET_POLICY_DEFAULT = "(policy)";
 
@@ -137,10 +148,30 @@ final class McpAccessPage {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
+    private final Window owner;
     private final Path home;
     private final ProjectRegistry registry;
     private final AppStatus status;
+    private final Runnable onAccessChanged;
     private final SettingsPage page;
+    private final ScrollPane signInScroll;
+    private final ScrollPane settingsScroll;
+    private final VBox signInNoticeBox = new VBox(6);
+    private final Label signInTitle = new Label();
+    private final Label signInSubtitle = new Label();
+    private final TextField fingerprintField = new TextField();
+    private final Label selectedFileLabel = new Label("No file selected");
+    private final Label signInMessage = new Label();
+    private final Button activateButton = new Button("Activate MCP");
+    private final Button cancelReplaceButton = new Button("Cancel");
+    private final Label licenseSummaryBadge = new Label();
+    private final Label licenseSummaryDetails = new Label();
+    private final Label licenseEnvNote = new Label();
+    private final Button signOutButton = new Button("Sign out");
+    private String selectedLicenseData;
+    private boolean replacingToken;
+    private String lastStateSignature = "";
+    private Window watchedWindow;
 
     private final ComboBox<String> projectBox = new ComboBox<>();
     private final ComboBox<String> profileBox = new ComboBox<>(
@@ -181,8 +212,10 @@ final class McpAccessPage {
     private JsonObject preservedProjects = new JsonObject();
     private final Map<String, JsonElement> extraRootFields = new LinkedHashMap<>();
 
-    McpAccessPage(AppStatus status) {
+    McpAccessPage(Window owner, AppStatus status, Runnable onAccessChanged) {
+        this.owner = owner;
         this.status = status;
+        this.onAccessChanged = onAccessChanged;
         this.registry = ProjectRegistry.standard();
         this.home = registry.home();
 
@@ -195,16 +228,23 @@ final class McpAccessPage {
             projectBox.getEditor().setText(projectNames.get(0));
         }
 
-        VBox content = new VBox(14);
-        content.getChildren().addAll(
+        VBox signInContent = buildSignInView();
+        this.signInScroll = new ScrollPane(signInContent);
+        this.signInScroll.setFitToWidth(true);
+        this.signInScroll.getStyleClass().add("settings-scroll");
+        VBox.setVgrow(this.signInScroll, Priority.ALWAYS);
+
+        VBox settingsContent = new VBox(14);
+        settingsContent.getChildren().addAll(
                 licenseSection(),
                 clientConfigSection(),
                 policySection());
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.getStyleClass().add("settings-scroll");
-        VBox.setVgrow(scroll, Priority.ALWAYS);
-        VBox root = new VBox(scroll);
+        this.settingsScroll = new ScrollPane(settingsContent);
+        this.settingsScroll.setFitToWidth(true);
+        this.settingsScroll.getStyleClass().add("settings-scroll");
+        VBox.setVgrow(this.settingsScroll, Priority.ALWAYS);
+
+        VBox root = new VBox(this.signInScroll, this.settingsScroll);
         VBox.setVgrow(root, Priority.ALWAYS);
         this.page = new SettingsPage("MCP access", root);
 
@@ -213,29 +253,335 @@ final class McpAccessPage {
         clientBox.setValue("claude-desktop");
         refreshSnippet(comboText(projectBox));
         loadPolicy();
+        refreshAccessView();
+        bindFocusRefresh(root);
+    }
+
+    private void bindFocusRefresh(VBox root) {
+        javafx.beans.value.ChangeListener<Boolean> focusListener = (obs, wasFocused, isFocused) -> {
+            if (Boolean.TRUE.equals(isFocused)
+                    && !McpLicenseAccess.stateSignature().equals(lastStateSignature)) {
+                notifyAccessChanged();
+                refreshAccessView();
+            }
+        };
+        javafx.beans.value.ChangeListener<Window> windowListener = (obs, oldWin, newWin) -> {
+            if (watchedWindow != null) {
+                watchedWindow.focusedProperty().removeListener(focusListener);
+            }
+            watchedWindow = newWin;
+            if (watchedWindow != null) {
+                watchedWindow.focusedProperty().addListener(focusListener);
+            }
+        };
+        root.sceneProperty().addListener((obs, oldScene, newScene) -> {
+            if (oldScene != null) {
+                oldScene.windowProperty().removeListener(windowListener);
+            }
+            if (newScene != null) {
+                newScene.windowProperty().addListener(windowListener);
+                windowListener.changed(newScene.windowProperty(), watchedWindow, newScene.getWindow());
+            } else {
+                windowListener.changed(null, watchedWindow, null);
+            }
+        });
     }
 
     SettingsPage page() {
         return page;
     }
 
+    private VBox buildSignInView() {
+        signInTitle.getStyleClass().add("settings-page-title");
+        signInSubtitle.setWrapText(true);
+        signInSubtitle.getStyleClass().add("settings-page-hint");
+
+        Label fpInfoIcon = new Label("i");
+        fpInfoIcon.getStyleClass().add("mcp-info-icon");
+        Tooltip fpTooltip = new Tooltip("Send this device fingerprint to us to get a license file for this device.");
+        fpTooltip.setShowDelay(Duration.millis(150));
+        fpTooltip.setWrapText(true);
+        fpTooltip.setMaxWidth(260);
+        Tooltip.install(fpInfoIcon, fpTooltip);
+
+        HBox fpHeader = new HBox(6, sectionTitle("Device fingerprint"), fpInfoIcon);
+        fpHeader.setAlignment(Pos.CENTER_LEFT);
+
+        fingerprintField.setEditable(false);
+        fingerprintField.setFocusTraversable(false);
+        HBox.setHgrow(fingerprintField, Priority.ALWAYS);
+        Button copyFp = new Button("Copy");
+        copyFp.getStyleClass().add("settings-browse-button");
+        copyFp.setOnAction(event -> {
+            ClipboardContent clip = new ClipboardContent();
+            clip.putString(fingerprintField.getText());
+            Clipboard.getSystemClipboard().setContent(clip);
+            if (status != null) {
+                status.show("Copied device fingerprint.");
+            }
+        });
+        HBox fpRow = new HBox(8, fingerprintField, copyFp);
+        fpRow.setAlignment(Pos.CENTER_LEFT);
+        VBox fpSection = new VBox(4, fpHeader, fpRow);
+
+        selectedFileLabel.getStyleClass().add("settings-page-hint");
+        HBox.setHgrow(selectedFileLabel, Priority.ALWAYS);
+
+        Button chooseFile = new Button("Choose .fxs file...");
+        chooseFile.getStyleClass().add("settings-browse-button");
+        chooseFile.setOnAction(event -> chooseTokenFile());
+
+        HBox fileRow = new HBox(8, selectedFileLabel, chooseFile);
+        fileRow.setAlignment(Pos.CENTER_LEFT);
+        VBox fileSection = new VBox(6, sectionTitle("License file"), fileRow);
+
+        signInMessage.setWrapText(true);
+        signInMessage.getStyleClass().add("settings-page-hint");
+
+        activateButton.getStyleClass().add("mcp-primary-button");
+        activateButton.setDisable(true);
+        activateButton.setOnAction(event -> submitTokenSignIn());
+
+        cancelReplaceButton.getStyleClass().add("link-button");
+        cancelReplaceButton.setOnAction(event -> {
+            replacingToken = false;
+            clearSelectedFile();
+            setSignInStatus("");
+            refreshAccessView();
+        });
+
+        HBox actions = new HBox(10, activateButton, cancelReplaceButton, signInMessage);
+        actions.setAlignment(Pos.CENTER_LEFT);
+
+        VBox card = new VBox(12, fpSection, fileSection, actions);
+        card.getStyleClass().add("mcp-detail-card");
+
+        Label hint = new Label("Activating MCP also enables the 'apiro mcp' CLI commands on this device.");
+        hint.setWrapText(true);
+        hint.getStyleClass().add("settings-page-hint");
+
+        return new VBox(12, signInTitle, signInSubtitle, signInNoticeBox, card, hint);
+    }
+
     private VBox licenseSection() {
-        Label heading = sectionTitle("License status");
-        String envToken = System.getenv(ENV_LICENSE);
-        Path localToken = home.resolve(LICENSE_FILE);
-        String summary;
-        if (envToken != null && !envToken.isBlank()) {
-            summary = "Token detected in environment variable " + ENV_LICENSE + " (value hidden).";
-        } else if (Files.isRegularFile(localToken)) {
-            summary = "Token file present at " + localToken + " (value hidden).";
-        } else {
-            summary = "No license token configured. Set " + ENV_LICENSE
-                    + " or place a token file at " + localToken + ".";
+        Label heading = sectionTitle("License & access");
+
+        licenseSummaryBadge.getStyleClass().add("mcp-key-badge");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+
+        Button replaceButton = new Button("Replace license");
+        replaceButton.getStyleClass().add("settings-browse-button");
+        replaceButton.setOnAction(event -> {
+            replacingToken = true;
+            clearSelectedFile();
+            setSignInStatus("");
+            refreshAccessView();
+        });
+
+        signOutButton.getStyleClass().add("link-button");
+        signOutButton.setOnAction(event -> signOutToken());
+
+        HBox topRow = new HBox(8, licenseSummaryBadge, spacer, replaceButton, signOutButton);
+        topRow.setAlignment(Pos.CENTER_LEFT);
+
+        licenseSummaryDetails.setWrapText(true);
+        licenseSummaryDetails.getStyleClass().add("settings-page-hint");
+
+        licenseEnvNote.setWrapText(true);
+        licenseEnvNote.getStyleClass().add("settings-page-hint");
+
+        VBox card = new VBox(6, topRow, licenseSummaryDetails, licenseEnvNote);
+        card.getStyleClass().add("mcp-detail-card");
+        return new VBox(6, heading, card);
+    }
+
+    private void refreshAccessView() {
+        lastStateSignature = McpLicenseAccess.stateSignature();
+        McpLicenseAccess.Status current = McpLicenseAccess.status();
+        boolean unlocked = current.unlocked();
+        if (!unlocked) {
+            replacingToken = false;
         }
-        Label info = new Label(summary);
-        info.setWrapText(true);
-        info.getStyleClass().add("settings-page-hint");
-        return new VBox(4, heading, info);
+        boolean showSignIn = !unlocked || replacingToken;
+
+        signInScroll.setVisible(showSignIn);
+        signInScroll.setManaged(showSignIn);
+        settingsScroll.setVisible(!showSignIn);
+        settingsScroll.setManaged(!showSignIn);
+
+        if (showSignIn) {
+            fingerprintField.setText(current.fingerprint());
+            signInTitle.setText(replacingToken ? "Replace MCP license" : "Activate MCP");
+            signInSubtitle.setText(replacingToken
+                    ? "Select a new .fxs license file to replace the current license."
+                    : "Select your .fxs license file to enable MCP settings, the MCP page, and 'apiro mcp' CLI commands.");
+            cancelReplaceButton.setVisible(replacingToken);
+            cancelReplaceButton.setManaged(replacingToken);
+            activateButton.setDisable(selectedLicenseData == null);
+            renderSignInNotice(current);
+        } else {
+            EntitlementResult result = current.result();
+            String badgeText = result.inGracePeriod()
+                    ? "Grace period (" + result.graceDaysRemaining() + "d left)"
+                    : "Active";
+            if (!result.tier().isBlank()) {
+                badgeText += " · " + result.tier();
+            }
+            licenseSummaryBadge.setText(badgeText);
+
+            String features = result.features().isEmpty()
+                    ? "mcp"
+                    : String.join(", ", new TreeSet<>(result.features()));
+            String expiry = result.expiresAt() == null ? "—" : EXPIRY_FORMAT.format(result.expiresAt());
+            licenseSummaryDetails.setText("Features: " + features + "  ·  Expires: " + expiry);
+
+            if ("env".equals(current.source())) {
+                licenseEnvNote.setText("An environment license is currently active on this device.");
+                licenseEnvNote.setVisible(true);
+                licenseEnvNote.setManaged(true);
+                signOutButton.setVisible(current.localFileExists());
+                signOutButton.setManaged(current.localFileExists());
+                signOutButton.setText("Remove saved license");
+            } else {
+                licenseEnvNote.setText("");
+                licenseEnvNote.setVisible(false);
+                licenseEnvNote.setManaged(false);
+                signOutButton.setVisible(current.localFileExists());
+                signOutButton.setManaged(current.localFileExists());
+                signOutButton.setText("Sign out");
+            }
+        }
+    }
+
+    private void renderSignInNotice(McpLicenseAccess.Status current) {
+        signInNoticeBox.getChildren().clear();
+        EntitlementResult result = current.result();
+        boolean showError = !replacingToken && !current.unlocked()
+                && result.reason() != EntitlementResult.Reason.MISSING;
+        if (showError) {
+            Label err = new Label(McpLicenseAccess.friendlyMessage(result));
+            err.setWrapText(true);
+            err.getStyleClass().add("settings-error");
+            signInNoticeBox.getChildren().add(err);
+        }
+        if (current.envSet() && !current.unlocked()) {
+            Label envWarn = new Label("An environment license setting is overriding your local license.");
+            envWarn.setWrapText(true);
+            envWarn.getStyleClass().add("settings-page-hint");
+            signInNoticeBox.getChildren().add(envWarn);
+        }
+        if (!replacingToken && current.localFileExists() && !current.unlocked()) {
+            Button remove = new Button("Remove saved license");
+            remove.getStyleClass().add("link-button");
+            remove.setOnAction(event -> signOutToken());
+            signInNoticeBox.getChildren().add(remove);
+        }
+        boolean hasNotice = !signInNoticeBox.getChildren().isEmpty();
+        signInNoticeBox.setVisible(hasNotice);
+        signInNoticeBox.setManaged(hasNotice);
+    }
+
+    private void chooseTokenFile() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Choose MCP License File");
+        chooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("Apiro License (*.fxs)", "*.fxs"));
+        File picked = chooser.showOpenDialog(owner);
+        if (picked == null) {
+            return;
+        }
+        if (!picked.getName().toLowerCase(Locale.ROOT).endsWith(LICENSE_EXT)) {
+            clearSelectedFile();
+            setSignInError("Please choose a .fxs license file.");
+            return;
+        }
+        try {
+            String raw = Files.readString(picked.toPath(), StandardCharsets.UTF_8).trim();
+            if (raw.isEmpty()) {
+                clearSelectedFile();
+                setSignInError("Selected license file is empty.");
+                return;
+            }
+            selectedLicenseData = raw;
+            selectedFileLabel.setText(picked.getName());
+            activateButton.setDisable(false);
+            setSignInStatus("");
+        } catch (IOException error) {
+            clearSelectedFile();
+            setSignInError("Could not read the selected file.");
+        }
+    }
+
+    private void submitTokenSignIn() {
+        if (selectedLicenseData == null || selectedLicenseData.isBlank()) {
+            setSignInError("Choose a .fxs license file to continue.");
+            return;
+        }
+        try {
+            EntitlementResult result = McpLicenseAccess.verifyAndSave(selectedLicenseData);
+            if (!result.allowed()) {
+                setSignInError(McpLicenseAccess.friendlyMessage(result));
+                return;
+            }
+            clearSelectedFile();
+            replacingToken = false;
+            setSignInStatus("");
+            notifyAccessChanged();
+            refreshAccessView();
+            McpLicenseAccess.Status updated = McpLicenseAccess.status();
+            if (updated.envSet() && !updated.unlocked()) {
+                setSignInError("License saved, but an environment license setting is taking priority.");
+            } else if (status != null) {
+                status.show("MCP access enabled.");
+            }
+        } catch (IOException error) {
+            setSignInError("Could not activate this license. Please try again.");
+        }
+    }
+
+    private void signOutToken() {
+        try {
+            McpLicenseAccess.clearLocalToken();
+            clearSelectedFile();
+            replacingToken = false;
+            setSignInStatus("");
+            notifyAccessChanged();
+            refreshAccessView();
+            if (status != null) {
+                status.show("Signed out of MCP.");
+            }
+        } catch (IOException error) {
+            setSignInError("Could not remove the saved license. Please try again.");
+        }
+    }
+
+    private void clearSelectedFile() {
+        selectedLicenseData = null;
+        selectedFileLabel.setText("No file selected");
+        activateButton.setDisable(true);
+    }
+
+    private void notifyAccessChanged() {
+        if (onAccessChanged != null) {
+            onAccessChanged.run();
+        }
+    }
+
+    private void setSignInStatus(String message) {
+        signInMessage.getStyleClass().remove("settings-error");
+        if (!signInMessage.getStyleClass().contains("settings-page-hint")) {
+            signInMessage.getStyleClass().add("settings-page-hint");
+        }
+        signInMessage.setText(message);
+    }
+
+    private void setSignInError(String message) {
+        signInMessage.getStyleClass().remove("settings-page-hint");
+        if (!signInMessage.getStyleClass().contains("settings-error")) {
+            signInMessage.getStyleClass().add("settings-error");
+        }
+        signInMessage.setText(message);
     }
 
     private VBox clientConfigSection() {
@@ -616,7 +962,7 @@ final class McpAccessPage {
 
         if ("claude-code".equals(client)) {
             snippetEditor.setLanguage("plaintext");
-            snippetEditor.setText("claude mcp add apiro -e APIRO_LICENSE_TOKEN=<your-token> -- apiro "
+            snippetEditor.setText("claude mcp add apiro -- apiro "
                     + String.join(" ", args));
             return;
         }
@@ -626,7 +972,6 @@ final class McpAccessPage {
         }
         server.put("command", "apiro");
         server.put("args", args);
-        server.put("env", Map.of("APIRO_LICENSE_TOKEN", "<your-token>"));
         String rootKey = "vscode".equals(client) ? "servers" : "mcpServers";
         snippetEditor.setLanguage("json");
         snippetEditor.setText(GSON.toJson(Map.of(rootKey, Map.of("apiro", server))));

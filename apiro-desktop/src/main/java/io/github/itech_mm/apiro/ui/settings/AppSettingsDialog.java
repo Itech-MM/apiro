@@ -66,13 +66,22 @@ public final class AppSettingsDialog {
     }
 
     public static void open(Window owner, AppSettings settings, Router router, AppStatus status) {
+        open(owner, settings, router, status, null);
+    }
+
+    public static void open(
+            Window owner,
+            AppSettings settings,
+            Router router,
+            AppStatus status,
+            Runnable onMcpAccessChanged) {
         Values initial = settings.snapshot();
         GeneralPage general = new GeneralPage(owner, initial, settings.isCheckUpdatesOnStartup(), settings.logLevel());
         RequestsPage requests = new RequestsPage(initial);
         HistoryPage history = new HistoryPage(initial);
         DiagramPage diagram = new DiagramPage(initial);
         PluginsPage plugins = new PluginsPage(owner, router, status);
-        McpAccessPage mcpAccess = new McpAccessPage(status);
+        McpAccessPage mcpAccess = new McpAccessPage(owner, status, onMcpAccessChanged);
         List<SettingsPage> pages = List.of(general.page(), requests.page(), history.page(), diagram.page(),
                 plugins.page(), mcpAccess.page());
         SettingsShell shell = new SettingsShell("Settings", "Application preferences", "PREFERENCES", pages);

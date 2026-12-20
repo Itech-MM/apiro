@@ -423,12 +423,12 @@
 }
 
 .icon-mcp {
-    -fx-min-width: 16;
-    -fx-pref-width: 16;
-    -fx-max-width: 16;
-    -fx-min-height: 16;
-    -fx-pref-height: 16;
-    -fx-max-height: 16;
+    -fx-min-width: 10;
+    -fx-pref-width: 10;
+    -fx-max-width: 10;
+    -fx-min-height: 15;
+    -fx-pref-height: 15;
+    -fx-max-height: 15;
 }
 
 .icon-settings {
@@ -959,6 +959,28 @@
     -fx-border-color: -fx-border-base;
     -fx-border-width: 1;
     -fx-border-radius: 6;
+}
+
+.mcp-info-icon {
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -app-muted;
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 999;
+    -fx-background-radius: 999;
+    -fx-min-width: 16;
+    -fx-pref-width: 16;
+    -fx-max-width: 16;
+    -fx-min-height: 16;
+    -fx-pref-height: 16;
+    -fx-max-height: 16;
+    -fx-alignment: center;
+    -fx-cursor: hand;
+}
+
+.mcp-info-icon:hover {
+    -fx-text-fill: -fx-text-color;
 }
 
 .requests-panel {

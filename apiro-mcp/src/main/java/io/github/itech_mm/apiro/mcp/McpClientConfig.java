@@ -36,11 +36,9 @@ public final class McpClientConfig {
     public static String render(String client, McpServerConfig config) {
         String normalized = normalizeClient(client);
         List<String> args = buildArgs(config);
-        Map<String, String> env = new LinkedHashMap<>();
-        env.put("APIRO_LICENSE_TOKEN", "<your-token>");
 
         if (normalized.equals("claude-code")) {
-            StringBuilder cmd = new StringBuilder("claude mcp add apiro -e APIRO_LICENSE_TOKEN=<your-token> -- apiro");
+            StringBuilder cmd = new StringBuilder("claude mcp add apiro -- apiro");
             for (String arg : args) {
                 cmd.append(' ').append(arg);
             }
@@ -53,7 +51,6 @@ public final class McpClientConfig {
         }
         server.put("command", "apiro");
         server.put("args", args);
-        server.put("env", env);
 
         String rootKey = normalized.equals("vscode") ? "servers" : "mcpServers";
         Map<String, Object> root = new LinkedHashMap<>();
@@ -63,11 +60,11 @@ public final class McpClientConfig {
 
     public static String hintFor(String client) {
         return switch (normalizeClient(client)) {
-            case "claude-code" -> "Run the command in your terminal (replace <your-token> and avoid committing tokens).";
+            case "claude-code" -> "Run the command in your terminal (uses the license activated in Apiro Desktop).";
             case "claude-desktop" -> "Paste into claude_desktop_config.json and restart Claude Desktop.";
             case "cursor" -> "Paste into ~/.cursor/mcp.json (or .cursor/mcp.json) and reload Cursor.";
-            case "vscode" -> "Paste into .vscode/mcp.json (keep tokens out of Git).";
-            default -> "Add to your MCP client configuration and set APIRO_LICENSE_TOKEN in the environment.";
+            case "vscode" -> "Paste into .vscode/mcp.json and start the server.";
+            default -> "Add to your MCP client configuration (uses the license activated in Apiro Desktop).";
         };
     }
 

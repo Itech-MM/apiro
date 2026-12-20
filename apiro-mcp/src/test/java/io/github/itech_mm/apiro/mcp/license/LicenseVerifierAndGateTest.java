@@ -486,4 +486,35 @@ class LicenseVerifierAndGateTest {
         schema.add("properties", new JsonObject());
         return schema;
     }
+
+    @Test
+    void revokesRunningServiceImmediatelyWhenLocalTokenFileIsRemoved() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Clock fixed = Clock.fixed(now, ZoneOffset.UTC);
+        Path tokenFile = tempDir.resolve("license.token");
+        JsonObject payload = primePayload(
+                "APIRO",
+                now.minus(Duration.ofDays(1)),
+                now.plus(Duration.ofDays(10)),
+                0,
+                null,
+                List.of("mcp"));
+        Files.writeString(tokenFile, signJwt(primaryKeys, "RS256", null, payload));
+        Rs256TokenVerifier verifier = new Rs256TokenVerifier(
+                Map.of(), List.of(primaryKeys.getPublic()), ClaimMapping.prime(),
+                fixed, Duration.ofMinutes(5), null);
+        DefaultEntitlementService service = new DefaultEntitlementService(
+                new ChainedTokenSource(List.of(new FileTokenSource(tokenFile, "local"))),
+                verifier,
+                new ClockGuard(tempDir.resolve("clock-live"), Duration.ofMinutes(5)),
+                fixed,
+                Duration.ofMinutes(5));
+
+        assertTrue(service.check(Feature.MCP_SERVER).allowed());
+
+        Files.deleteIfExists(tokenFile);
+        EntitlementResult afterSignOut = service.check(Feature.MCP_SERVER);
+        assertFalse(afterSignOut.allowed());
+        assertEquals(EntitlementResult.Reason.MISSING, afterSignOut.reason());
+    }
 }
