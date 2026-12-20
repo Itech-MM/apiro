@@ -60,11 +60,18 @@ public final class ProposeChangesTool implements McpTool {
         props.add("rationale", Schemas.string("Why these changes are proposed."));
         props.add("changes", Schemas.array(
                 "Array of {id?, type, summary?, targetId?, payload} change objects. "
-                        + "For branching scenarios, CreateScenario supports payload.onFailure (STOP|CONTINUE), "
+                        + "Inspect each target request's URL and query parameters before proposing a scenario: "
+                        + "use step.urlOverride (e.g. '/users/${userId}') when substituting path variables or full URL templates, "
+                        + "and step.query for query parameter overrides (e.g. [{key: 'id', value: '${id}', enabled?: true}]). "
+                        + "headers[] and query[] accept {key|name, value, enabled?} objects. "
+                        + "For branching scenarios, CreateScenario supports payload.onFailure (STOP|CONTINUE), variables[], "
                         + "steps[] with explicit id, requestId, name, assertions, extractors, headers, query, "
-                        + "urlOverride, delayMillis, onFailure, bodyOverride ({mode: PATCH|REPLACE, text?, fields?}), "
+                        + "urlOverride, delayMillis, onFailure, "
+                        + "auth ({type: NONE|INHERIT|BASIC|BEARER|API_KEY, username?, password?, token?, keyName?, keyValue?} — use ${var} placeholders for password/token/keyValue, never raw secrets), "
+                        + "bodyOverride ({mode: PATCH|REPLACE, text?, fields?: [{path, type: STRING|NUMBER|BOOLEAN|NULL|JSON|REMOVE, value?, enabled?}]}), "
                         + "and edges[] with {id?, from, to, label?, maxIterations?, delayMillis?, "
                         + "condition: {mode: ALWAYS|ALL|ANY|ELSE, rules: [{source: STATUS|JSON_PATH|HEADER|RESPONSE_TIME|BODY|VARIABLE|STEP_OUTCOME, expression?, operator, expected?}]}}. "
+                        + "UpdateScenarioStep also accepts urlOverride ('' clears), headers, query, auth (null clears), bodyOverride (null clears), delayMillis, and onFailure. "
                         + "Use AddEdge or UpdateEdge (targetId or payload.scenarioId; UpdateEdge matches by edgeId or from+to) to add or edit branches on existing scenarios."));
         props.add("evidence", Schemas.array("Optional array of {kind, reference} evidence objects."));
         props.add("verifyEnvironment", Schemas.string("Optional environment name or id to run new scenarios against in-memory."));

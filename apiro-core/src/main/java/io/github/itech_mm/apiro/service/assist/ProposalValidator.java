@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthType;
 import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.BranchRule;
@@ -19,6 +20,7 @@ import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.repository.ProjectJson;
+import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -96,6 +98,7 @@ public final class ProposalValidator {
             switch (change.type()) {
                 case ProposedChange.CREATE_FOLDER -> {
                     requireText(payload, "name", prefix, errors);
+                    validateKeyValues(payload, "headers", prefix, errors);
                     String id = optText(payload, "id");
                     if (id != null) {
                         pendingFolderIds.add(id);
@@ -105,6 +108,8 @@ public final class ProposalValidator {
                     requireText(payload, "name", prefix, errors);
                     requireText(payload, "url", prefix, errors);
                     validateMethod(optText(payload, "method"), prefix, errors);
+                    validateKeyValues(payload, "query", prefix, errors);
+                    validateKeyValues(payload, "headers", prefix, errors);
                     rejectSecretPayload(payload, prefix, errors);
                     String id = optText(payload, "id");
                     if (id != null) {
@@ -122,6 +127,8 @@ public final class ProposalValidator {
                     if (method != null) {
                         validateMethod(method, prefix, errors);
                     }
+                    validateKeyValues(payload, "query", prefix, errors);
+                    validateKeyValues(payload, "headers", prefix, errors);
                     rejectSecretPayload(payload, prefix, errors);
                 }
                 case ProposedChange.CREATE_ENVIRONMENT -> {
@@ -161,7 +168,7 @@ public final class ProposalValidator {
                             if (stepReq == null || (!hasRequest(project, stepReq) && !pendingRequestIds.contains(stepReq))) {
                                 errors.add(prefix + "step references unknown requestId '" + (stepReq == null ? "" : stepReq) + "'.");
                             }
-                            validateStepOptions(step, prefix, errors);
+                            validateStepOptions(step, prefix, errors, warnings);
                         }
                     }
                     if (id != null) {
@@ -191,7 +198,7 @@ public final class ProposalValidator {
                     if (stepId != null && !scenarioId.isBlank()) {
                         pendingScenarioStepIds.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(stepId);
                     }
-                    validateStepOptions(payload, prefix, errors);
+                    validateStepOptions(payload, prefix, errors, warnings);
                 }
                 case ProposedChange.UPDATE_SCENARIO_STEP -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -199,7 +206,7 @@ public final class ProposalValidator {
                         errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
                     }
                     requireText(payload, "stepId", prefix, errors);
-                    validateStepOptions(payload, prefix, errors);
+                    validateStepOptions(payload, prefix, errors, warnings);
                 }
                 case ProposedChange.ADD_EDGE -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -350,37 +357,145 @@ public final class ProposalValidator {
         }
     }
 
-    private static void validateStepOptions(JsonObject step, String prefix, List<String> errors) {
+    private static void validateStepOptions(
+            JsonObject step, String prefix, List<String> errors, List<String> warnings) {
         validateOnFailure(optText(step, "onFailure"), prefix, errors);
         validateNonNegativeInt(step, "delayMillis", prefix, errors);
-        if (step.has("bodyOverride") && step.get("bodyOverride").isJsonObject()) {
+        validateKeyValues(step, "headers", prefix, errors);
+        validateKeyValues(step, "query", prefix, errors);
+        if (step.has("urlOverride") && !step.get("urlOverride").isJsonNull()
+                && !(step.get("urlOverride").isJsonPrimitive()
+                        && step.get("urlOverride").getAsJsonPrimitive().isString())) {
+            errors.add(prefix + "field 'urlOverride' must be a string.");
+        }
+        validateAuth(step, prefix, errors);
+        if (step.has("bodyOverride") && !step.get("bodyOverride").isJsonNull()) {
+            if (!step.get("bodyOverride").isJsonObject()) {
+                errors.add(prefix + "field 'bodyOverride' must be an object or null.");
+                return;
+            }
             JsonObject override = step.getAsJsonObject("bodyOverride");
+            BodyOverride.Mode mode = null;
             String modeRaw = optText(override, "mode");
             if (modeRaw != null) {
                 try {
-                    BodyOverride.Mode.valueOf(modeRaw.trim().toUpperCase(Locale.ROOT));
+                    mode = BodyOverride.Mode.valueOf(modeRaw.trim().toUpperCase(Locale.ROOT));
                 } catch (IllegalArgumentException ignored) {
                     errors.add(prefix + "invalid bodyOverride mode '" + modeRaw + "'. Use PATCH or REPLACE.");
                 }
             }
-            if (override.has("fields") && override.get("fields").isJsonArray()) {
-                for (JsonElement elem : override.getAsJsonArray("fields")) {
-                    if (elem == null || !elem.isJsonObject()) {
-                        errors.add(prefix + "each bodyOverride field must be an object.");
-                        continue;
-                    }
-                    JsonObject field = elem.getAsJsonObject();
-                    requireText(field, "path", prefix, errors);
-                    String typeRaw = optText(field, "type");
-                    if (typeRaw != null) {
-                        try {
-                            FieldOverride.ValueType.valueOf(typeRaw.trim().toUpperCase(Locale.ROOT));
-                        } catch (IllegalArgumentException ignored) {
-                            errors.add(prefix + "invalid field override type '" + typeRaw + "'.");
+            int fieldCount = 0;
+            if (override.has("fields") && !override.get("fields").isJsonNull()) {
+                if (!override.get("fields").isJsonArray()) {
+                    errors.add(prefix + "bodyOverride 'fields' must be an array.");
+                } else {
+                    for (JsonElement elem : override.getAsJsonArray("fields")) {
+                        if (elem == null || !elem.isJsonObject()) {
+                            errors.add(prefix + "each bodyOverride field must be an object.");
+                            continue;
+                        }
+                        fieldCount++;
+                        JsonObject field = elem.getAsJsonObject();
+                        requireText(field, "path", prefix, errors);
+                        String typeRaw = optText(field, "type");
+                        if (typeRaw != null) {
+                            try {
+                                FieldOverride.ValueType.valueOf(typeRaw.trim().toUpperCase(Locale.ROOT));
+                            } catch (IllegalArgumentException ignored) {
+                                errors.add(prefix + "invalid field override type '" + typeRaw + "'.");
+                            }
+                        }
+                        if (field.has("enabled") && !field.get("enabled").isJsonNull()
+                                && !(field.get("enabled").isJsonPrimitive()
+                                        && field.get("enabled").getAsJsonPrimitive().isBoolean())) {
+                            errors.add(prefix + "bodyOverride field 'enabled' must be a boolean.");
                         }
                     }
                 }
             }
+            String text = optText(override, "text");
+            if (mode == BodyOverride.Mode.REPLACE && text == null) {
+                errors.add(prefix + "bodyOverride mode 'REPLACE' requires non-empty 'text'.");
+            } else if ((mode == BodyOverride.Mode.PATCH || (mode == null && text == null)) && fieldCount == 0) {
+                warnings.add(prefix + "bodyOverride mode 'PATCH' has no fields and will not change the body.");
+            }
+        }
+    }
+
+    private static void validateKeyValues(JsonObject obj, String key, String prefix, List<String> errors) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) {
+            return;
+        }
+        if (!obj.get(key).isJsonArray()) {
+            errors.add(prefix + "field '" + key + "' must be an array of {key, value, enabled?} objects.");
+            return;
+        }
+        for (JsonElement elem : obj.getAsJsonArray(key)) {
+            if (elem == null || !elem.isJsonObject()) {
+                errors.add(prefix + "each entry in '" + key + "' must be an object.");
+                continue;
+            }
+            JsonObject kv = elem.getAsJsonObject();
+            String k = firstNonBlank(optText(kv, "key"), optText(kv, "name"));
+            if (k.isBlank()) {
+                errors.add(prefix + "entry in '" + key + "' is missing required 'key' (or 'name').");
+            }
+            if (kv.has("enabled") && !kv.get("enabled").isJsonNull()
+                    && !(kv.get("enabled").isJsonPrimitive()
+                            && kv.get("enabled").getAsJsonPrimitive().isBoolean())) {
+                errors.add(prefix + "entry '" + k + "' in '" + key + "' has non-boolean 'enabled'.");
+            }
+        }
+    }
+
+    private static void validateAuth(JsonObject obj, String prefix, List<String> errors) {
+        if (obj == null || !obj.has("auth") || obj.get("auth").isJsonNull()) {
+            return;
+        }
+        if (!obj.get("auth").isJsonObject()) {
+            errors.add(prefix + "field 'auth' must be an object or null.");
+            return;
+        }
+        JsonObject auth = obj.getAsJsonObject("auth");
+        String typeRaw = optText(auth, "type");
+        if (typeRaw == null) {
+            errors.add(prefix + "auth override missing required field 'type'.");
+            return;
+        }
+        AuthType type;
+        try {
+            type = AuthType.valueOf(typeRaw.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ignored) {
+            errors.add(prefix + "invalid auth type '" + typeRaw + "'. Use NONE, INHERIT, BASIC, BEARER, or API_KEY.");
+            return;
+        }
+        switch (type) {
+            case BASIC -> {
+                requireText(auth, "username", prefix, errors);
+                requirePlaceholderOrBlank(auth, "password", prefix, errors);
+            }
+            case BEARER -> {
+                requireText(auth, "token", prefix, errors);
+                requirePlaceholderOrBlank(auth, "token", prefix, errors);
+            }
+            case API_KEY -> {
+                requireText(auth, "keyName", prefix, errors);
+                requireText(auth, "keyValue", prefix, errors);
+                requirePlaceholderOrBlank(auth, "keyValue", prefix, errors);
+            }
+            case NONE, INHERIT -> {
+            }
+        }
+    }
+
+    private static void requirePlaceholderOrBlank(
+            JsonObject auth, String field, String prefix, List<String> errors) {
+        String value = optText(auth, field);
+        if (value == null) {
+            return;
+        }
+        if (!VariableResolver.REFERENCE.matcher(value).matches()) {
+            errors.add(prefix + "auth '" + field + "' must use a ${variable} placeholder, not a literal secret.");
         }
     }
 

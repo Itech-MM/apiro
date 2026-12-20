@@ -7,12 +7,19 @@ import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.ToolContext;
 import io.github.itech_mm.apiro.mcp.ToolResult;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.BodyOverride;
+import io.github.itech_mm.apiro.model.BranchRule;
+import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.Extractor;
+import io.github.itech_mm.apiro.model.FieldOverride;
+import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.HistoryPayload;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.RequestHistoryPayloadStore;
 import io.github.itech_mm.apiro.repository.RequestHistoryStore;
 import io.github.itech_mm.apiro.service.assist.Evidence;
@@ -22,6 +29,7 @@ import io.github.itech_mm.apiro.service.assist.ProposedChange;
 import io.github.itech_mm.apiro.service.assist.Validation;
 import io.github.itech_mm.apiro.service.assist.Verification;
 import io.github.itech_mm.apiro.service.scenario.HistoryScenarioBuilder;
+import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -93,11 +101,55 @@ public final class SuggestScenariosTool implements McpTool {
 
         JsonObject payload = new JsonObject();
         payload.addProperty("name", draft.name());
+        if (draft.onFailure() != null) {
+            payload.addProperty("onFailure", draft.onFailure().name());
+        }
+        if (!draft.variables().isEmpty()) {
+            JsonArray vars = new JsonArray();
+            for (Variable v : draft.variables()) {
+                if (v.secret()) {
+                    continue;
+                }
+                JsonObject vo = new JsonObject();
+                vo.addProperty("key", v.key());
+                vo.addProperty("value", v.value());
+                vo.addProperty("enabled", v.enabled());
+                vars.add(vo);
+            }
+            if (!vars.isEmpty()) {
+                payload.add("variables", vars);
+            }
+        }
         JsonArray stepsArr = new JsonArray();
         for (Step step : draft.steps()) {
             JsonObject s = new JsonObject();
+            s.addProperty("id", step.id());
             s.addProperty("requestId", step.requestId());
             s.addProperty("name", step.name());
+            if (!step.urlOverride().isBlank()) {
+                s.addProperty("urlOverride", step.urlOverride());
+            }
+            if (!step.query().isEmpty()) {
+                s.add("query", serializeKeyValues(step.query()));
+            }
+            if (!step.headers().isEmpty()) {
+                s.add("headers", serializeKeyValues(step.headers()));
+            }
+            if (step.delayMillis() > 0) {
+                s.addProperty("delayMillis", step.delayMillis());
+            }
+            if (step.onFailure() != null) {
+                s.addProperty("onFailure", step.onFailure().name());
+            }
+            if (step.bodyOverride() != null) {
+                s.add("bodyOverride", serializeBodyOverride(step.bodyOverride()));
+            }
+            if (step.auth() != null) {
+                JsonObject ao = serializeAuth(step.auth());
+                if (ao != null) {
+                    s.add("auth", ao);
+                }
+            }
             JsonArray assertions = new JsonArray();
             for (Assertion a : step.assertions()) {
                 JsonObject ao = new JsonObject();
@@ -120,6 +172,41 @@ public final class SuggestScenariosTool implements McpTool {
             stepsArr.add(s);
         }
         payload.add("steps", stepsArr);
+        if (!draft.edges().isEmpty()) {
+            JsonArray edgesArr = new JsonArray();
+            for (Edge edge : draft.edges()) {
+                JsonObject eo = new JsonObject();
+                if (!edge.id().isBlank()) {
+                    eo.addProperty("id", edge.id());
+                }
+                eo.addProperty("from", edge.from());
+                eo.addProperty("to", edge.to());
+                if (!edge.label().isBlank()) {
+                    eo.addProperty("label", edge.label());
+                }
+                if (edge.maxIterations() > 0) {
+                    eo.addProperty("maxIterations", edge.maxIterations());
+                }
+                if (edge.delayMillis() > 0) {
+                    eo.addProperty("delayMillis", edge.delayMillis());
+                }
+                JsonObject cond = new JsonObject();
+                cond.addProperty("mode", edge.condition().mode().name());
+                JsonArray rules = new JsonArray();
+                for (BranchRule rule : edge.condition().rules()) {
+                    JsonObject ro = new JsonObject();
+                    ro.addProperty("source", rule.source().name());
+                    ro.addProperty("expression", rule.expression());
+                    ro.addProperty("operator", rule.operator().name());
+                    ro.addProperty("expected", rule.expected());
+                    rules.add(ro);
+                }
+                cond.add("rules", rules);
+                eo.add("condition", cond);
+                edgesArr.add(eo);
+            }
+            payload.add("edges", edgesArr);
+        }
 
         List<Evidence> evidence = new ArrayList<>();
         for (RequestHistoryEntry entry : history) {
@@ -159,5 +246,76 @@ public final class SuggestScenariosTool implements McpTool {
                 ? "No matching history entries found to build a scenario."
                 : "Created proposal '" + set.id() + "' with " + draft.steps().size() + " step(s).";
         return ToolResult.ok(summary, root);
+    }
+
+    private static JsonArray serializeKeyValues(List<KeyValue> entries) {
+        JsonArray arr = new JsonArray();
+        for (KeyValue kv : entries) {
+            JsonObject obj = new JsonObject();
+            obj.addProperty("key", kv.key());
+            obj.addProperty("value", kv.value());
+            obj.addProperty("enabled", kv.enabled());
+            arr.add(obj);
+        }
+        return arr;
+    }
+
+    private static JsonObject serializeBodyOverride(BodyOverride override) {
+        JsonObject bo = new JsonObject();
+        bo.addProperty("mode", override.mode().name());
+        if (!override.text().isEmpty()) {
+            bo.addProperty("text", override.text());
+        }
+        if (!override.fields().isEmpty()) {
+            JsonArray fields = new JsonArray();
+            for (FieldOverride field : override.fields()) {
+                JsonObject fo = new JsonObject();
+                fo.addProperty("path", field.path());
+                fo.addProperty("type", field.type().name());
+                fo.addProperty("value", field.value());
+                fo.addProperty("enabled", field.enabled());
+                fields.add(fo);
+            }
+            bo.add("fields", fields);
+        }
+        return bo;
+    }
+
+    private static JsonObject serializeAuth(AuthConfig auth) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("type", auth.type().name());
+        switch (auth.type()) {
+            case BASIC -> {
+                if (!auth.username().isBlank()) {
+                    obj.addProperty("username", auth.username());
+                }
+                if (isPlaceholder(auth.password())) {
+                    obj.addProperty("password", auth.password());
+                }
+            }
+            case BEARER -> {
+                if (!isPlaceholder(auth.token())) {
+                    return null;
+                }
+                obj.addProperty("token", auth.token());
+            }
+            case API_KEY -> {
+                if (auth.keyName().isBlank() || !isPlaceholder(auth.keyValue())) {
+                    return null;
+                }
+                obj.addProperty("keyName", auth.keyName());
+                obj.addProperty("keyValue", auth.keyValue());
+            }
+            case NONE -> {
+            }
+            case INHERIT -> {
+                return null;
+            }
+        }
+        return obj;
+    }
+
+    private static boolean isPlaceholder(String value) {
+        return value != null && VariableResolver.REFERENCE.matcher(value.trim()).matches();
     }
 }

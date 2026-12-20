@@ -14,6 +14,7 @@ import io.github.itech_mm.apiro.mcp.license.DefaultEntitlementService;
 import io.github.itech_mm.apiro.mcp.license.Rs256TokenVerifier;
 import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthType;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.MockMatch;
@@ -32,6 +33,8 @@ import io.github.itech_mm.apiro.repository.RequestHistoryStore;
 import io.github.itech_mm.apiro.service.assist.FileProposalStore;
 import io.github.itech_mm.apiro.service.assist.ProposalApplier;
 import io.github.itech_mm.apiro.service.assist.ProposalSet;
+import io.github.itech_mm.apiro.service.assist.ProposalValidator;
+import io.github.itech_mm.apiro.service.assist.Validation;
 import io.github.itech_mm.apiro.service.assist.ProposedChange;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import io.github.itech_mm.apiro.service.workspace.ProjectWorkspace;
@@ -277,6 +280,126 @@ class ProposalToolsTest {
         assertEquals(1, body.getAsJsonArray("changes").size());
         assertEquals(ProposedChange.CREATE_SCENARIO,
                 body.getAsJsonArray("changes").get(0).getAsJsonObject().get("type").getAsString());
+    }
+
+    @Test
+    void supportsStepOverridesAuthNameKeysAndShowScenarioDetails() throws Exception {
+        Fixture fx = createFixture(Profile.BUILD, true);
+        Project base = ProjectStore.open(fx.projectFile()).project();
+
+        JsonObject q1 = new JsonObject();
+        q1.addProperty("name", "id");
+        q1.addProperty("value", "${userId}");
+        q1.addProperty("enabled", true);
+        JsonObject q2 = new JsonObject();
+        q2.addProperty("key", "debug");
+        q2.addProperty("value", "1");
+        q2.addProperty("enabled", false);
+        JsonArray query = new JsonArray();
+        query.add(q1);
+        query.add(q2);
+
+        JsonObject h1 = new JsonObject();
+        h1.addProperty("name", "X-Trace");
+        h1.addProperty("value", "${traceId}");
+        JsonArray headers = new JsonArray();
+        headers.add(h1);
+
+        JsonObject auth = new JsonObject();
+        auth.addProperty("type", "BEARER");
+        auth.addProperty("token", "${apiToken}");
+
+        JsonObject field = new JsonObject();
+        field.addProperty("path", "status");
+        field.addProperty("type", "STRING");
+        field.addProperty("value", "active");
+        JsonArray fields = new JsonArray();
+        fields.add(field);
+        JsonObject bodyOverride = new JsonObject();
+        bodyOverride.addProperty("mode", "PATCH");
+        bodyOverride.add("fields", fields);
+
+        JsonObject step = new JsonObject();
+        step.addProperty("id", "step-1");
+        step.addProperty("requestId", "r-health");
+        step.addProperty("name", "Fetch with overrides");
+        step.addProperty("urlOverride", "${baseUrl}/users/${userId}");
+        step.add("query", query);
+        step.add("headers", headers);
+        step.add("auth", auth);
+        step.add("bodyOverride", bodyOverride);
+        step.addProperty("delayMillis", 250);
+        step.addProperty("onFailure", "CONTINUE");
+
+        JsonArray steps = new JsonArray();
+        steps.add(step);
+        JsonObject payload = new JsonObject();
+        payload.addProperty("id", "sc-ov");
+        payload.addProperty("name", "Override Scenario");
+        payload.add("steps", steps);
+
+        ProposedChange change = new ProposedChange("c-ov", ProposedChange.CREATE_SCENARIO, "Overrides", "", payload);
+        Validation valid = ProposalValidator.validate(base, List.of(change));
+        assertTrue(valid.valid(), "Expected valid proposal: " + valid.errors());
+
+        Project applied = ProposalApplier.applyAll(base, List.of(change));
+        ScenarioItem scenario = (ScenarioItem) applied.findItem("sc-ov").orElseThrow();
+        Step saved = scenario.findStep("step-1").orElseThrow();
+        assertEquals("${baseUrl}/users/${userId}", saved.urlOverride());
+        assertEquals(2, saved.query().size());
+        assertEquals("id", saved.query().get(0).key());
+        assertTrue(saved.query().get(0).enabled());
+        assertEquals("debug", saved.query().get(1).key());
+        assertFalse(saved.query().get(1).enabled());
+        assertEquals("X-Trace", saved.headers().get(0).key());
+        assertEquals(AuthType.BEARER, saved.auth().type());
+        assertEquals("${apiToken}", saved.auth().token());
+        assertEquals(1, saved.bodyOverride().fields().size());
+
+        // Reject literal secret in step auth and REPLACE without text
+        JsonObject badAuth = new JsonObject();
+        badAuth.addProperty("type", "BEARER");
+        badAuth.addProperty("token", "hardcoded-secret-123");
+        JsonObject badStep = new JsonObject();
+        badStep.addProperty("requestId", "r-health");
+        badStep.add("auth", badAuth);
+        JsonObject badReplace = new JsonObject();
+        badReplace.addProperty("mode", "REPLACE");
+        badStep.add("bodyOverride", badReplace);
+        Validation invalid = ProposalValidator.validate(base, List.of(
+                new ProposedChange("c-bad", ProposedChange.ADD_SCENARIO_STEP, "Bad", "sc-ov", badStep)));
+        assertFalse(invalid.valid());
+        assertTrue(invalid.errors().stream().anyMatch(e -> e.contains("${variable}")));
+        assertTrue(invalid.errors().stream().anyMatch(e -> e.contains("REPLACE")));
+
+        // Verify ShowScenarioTool exposes overrides while preserving placeholders
+        ProjectStore.save(applied, LocalState.empty(), fx.projectFile());
+        JsonObject showArgs = new JsonObject();
+        showArgs.addProperty("project", "shop");
+        showArgs.addProperty("scenarioId", "sc-ov");
+        JsonObject shown = callTool(fx.server(), "apiro_show_scenario", showArgs)
+                .getAsJsonObject("structuredContent");
+        JsonObject shownStep = shown.getAsJsonArray("steps").get(0).getAsJsonObject();
+        assertEquals("${baseUrl}/users/${userId}", shownStep.get("urlOverride").getAsString());
+        assertEquals(2, shownStep.getAsJsonArray("query").size());
+        assertEquals(1, shownStep.getAsJsonArray("headers").size());
+        assertEquals("BEARER", shownStep.getAsJsonObject("auth").get("type").getAsString());
+        assertEquals("${apiToken}", shownStep.getAsJsonObject("auth").get("token").getAsString());
+        assertEquals(1, shownStep.getAsJsonObject("bodyOverride").getAsJsonArray("fields").size());
+        assertEquals(250, shownStep.get("delayMillis").getAsInt());
+        assertEquals("CONTINUE", shownStep.get("onFailure").getAsString());
+
+        // Clear auth & urlOverride via UpdateScenarioStep
+        JsonObject clearPayload = new JsonObject();
+        clearPayload.addProperty("scenarioId", "sc-ov");
+        clearPayload.addProperty("stepId", "step-1");
+        clearPayload.addProperty("urlOverride", "");
+        clearPayload.add("auth", com.google.gson.JsonNull.INSTANCE);
+        Project cleared = ProposalApplier.applyAll(applied, List.of(
+                new ProposedChange("c-clr", ProposedChange.UPDATE_SCENARIO_STEP, "Clear", "sc-ov", clearPayload)));
+        Step clearedStep = ((ScenarioItem) cleared.findItem("sc-ov").orElseThrow()).findStep("step-1").orElseThrow();
+        assertEquals("", clearedStep.urlOverride());
+        assertTrue(clearedStep.auth() == null);
     }
 
     private static JsonObject callTool(McpServer server, String name, JsonObject args) {

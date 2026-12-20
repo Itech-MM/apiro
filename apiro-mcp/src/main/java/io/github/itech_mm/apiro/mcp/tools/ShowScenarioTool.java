@@ -7,12 +7,17 @@ import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.ToolContext;
 import io.github.itech_mm.apiro.mcp.ToolResult;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BranchRule;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.Extractor;
+import io.github.itech_mm.apiro.model.FieldOverride;
+import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import io.github.itech_mm.apiro.service.assist.Redactor;
 import io.github.itech_mm.apiro.service.workspace.ProjectLookup;
 import java.util.List;
@@ -31,7 +36,7 @@ public final class ShowScenarioTool implements McpTool {
 
     @Override
     public String description() {
-        return "Show a scenario's ordered steps, assertions, captures, branches, and body overrides.";
+        return "Show a scenario's variables, ordered steps (including urlOverride, query, headers, auth, delayMillis, onFailure, assertions, captures, and full body overrides), and branch edges.";
     }
 
     @Override
@@ -79,6 +84,37 @@ public final class ShowScenarioTool implements McpTool {
             if (!step.urlOverride().isEmpty()) {
                 obj.addProperty("urlOverride", redactor.redactText(step.urlOverride()));
             }
+            if (!step.query().isEmpty()) {
+                JsonArray query = new JsonArray();
+                for (KeyValue kv : step.query()) {
+                    JsonObject q = new JsonObject();
+                    q.addProperty("key", kv.key());
+                    q.addProperty("value", redactor.redactText(kv.value()));
+                    q.addProperty("enabled", kv.enabled());
+                    query.add(q);
+                }
+                obj.add("query", query);
+            }
+            if (!step.headers().isEmpty()) {
+                JsonArray headers = new JsonArray();
+                for (KeyValue kv : step.headers()) {
+                    JsonObject h = new JsonObject();
+                    h.addProperty("key", kv.key());
+                    h.addProperty("value", redactor.redactHeader(kv.key(), kv.value()));
+                    h.addProperty("enabled", kv.enabled());
+                    headers.add(h);
+                }
+                obj.add("headers", headers);
+            }
+            if (step.delayMillis() > 0) {
+                obj.addProperty("delayMillis", step.delayMillis());
+            }
+            if (step.onFailure() != null) {
+                obj.addProperty("onFailure", step.onFailure().name());
+            }
+            if (step.auth() != null) {
+                obj.add("auth", redactAuth(step.auth()));
+            }
             JsonArray assertions = new JsonArray();
             for (Assertion assertion : step.assertions()) {
                 JsonObject a = new JsonObject();
@@ -106,6 +142,18 @@ public final class ShowScenarioTool implements McpTool {
                 override.addProperty("fieldCount", step.bodyOverride().fields().size());
                 if (!step.bodyOverride().text().isEmpty()) {
                     override.addProperty("text", redactor.redactText(step.bodyOverride().text()));
+                }
+                if (!step.bodyOverride().fields().isEmpty()) {
+                    JsonArray fields = new JsonArray();
+                    for (FieldOverride field : step.bodyOverride().fields()) {
+                        JsonObject fo = new JsonObject();
+                        fo.addProperty("path", field.path());
+                        fo.addProperty("type", field.type().name());
+                        fo.addProperty("value", redactor.redactText(field.value()));
+                        fo.addProperty("enabled", field.enabled());
+                        fields.add(fo);
+                    }
+                    override.add("fields", fields);
                 }
                 obj.add("bodyOverride", override);
             }
@@ -141,6 +189,16 @@ public final class ShowScenarioTool implements McpTool {
         root.addProperty("name", scenario.name());
         root.addProperty("path", found.path());
         root.addProperty("onFailure", scenario.onFailure().name());
+        JsonArray variables = new JsonArray();
+        for (Variable v : scenario.variables()) {
+            JsonObject vo = new JsonObject();
+            vo.addProperty("key", v.key());
+            vo.addProperty("value", v.secret() ? "[REDACTED]" : redactor.redactText(v.value()));
+            vo.addProperty("enabled", v.enabled());
+            vo.addProperty("secret", v.secret());
+            variables.add(vo);
+        }
+        root.add("variables", variables);
         root.add("steps", steps);
         root.add("edges", edges);
         if (scenario.dataset() != null && scenario.dataset().isConfigured()) {
@@ -148,5 +206,31 @@ public final class ShowScenarioTool implements McpTool {
         }
         String text = found.path() + ": " + scenario.steps().size() + " steps, " + scenario.edges().size() + " edges";
         return ToolResult.ok(text, root);
+    }
+
+    private static JsonObject redactAuth(AuthConfig auth) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("type", auth.type().name());
+        switch (auth.type()) {
+            case BASIC -> {
+                obj.addProperty("username", auth.username());
+                obj.addProperty("password", maskSecret(auth.password()));
+            }
+            case BEARER -> obj.addProperty("token", maskSecret(auth.token()));
+            case API_KEY -> {
+                obj.addProperty("keyName", auth.keyName());
+                obj.addProperty("keyValue", maskSecret(auth.keyValue()));
+            }
+            case NONE, INHERIT -> {
+            }
+        }
+        return obj;
+    }
+
+    private static String maskSecret(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        return VariableResolver.REFERENCE.matcher(value.trim()).matches() ? value.trim() : "[REDACTED]";
     }
 }

@@ -6,6 +6,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.AuthType;
 import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.BranchRule;
@@ -235,13 +237,13 @@ public final class ProposalApplier {
                                 step.assertions(),
                                 p.has("headers") ? keyValues(p, "headers") : step.headers(),
                                 p.has("query") ? keyValues(p, "query") : step.query(),
-                                opt(p, "urlOverride") == null ? step.urlOverride() : opt(p, "urlOverride"),
+                                p.has("urlOverride") ? str(p, "urlOverride", "") : step.urlOverride(),
                                 p.has("delayMillis") ? intVal(p, "delayMillis", step.delayMillis()) : step.delayMillis(),
                                 opt(p, "onFailure") == null ? step.onFailure() : parseEnum(OnFailure.class, opt(p, "onFailure"), step.onFailure()),
                                 p.has("x") ? doubleVal(p, "x", step.x()) : step.x(),
                                 p.has("y") ? doubleVal(p, "y", step.y()) : step.y(),
                                 p.has("bodyOverride") ? parseBodyOverride(p) : step.bodyOverride(),
-                                step.auth()));
+                                p.has("auth") ? parseAuth(p) : step.auth()));
                     } else {
                         steps.add(step);
                     }
@@ -537,7 +539,7 @@ public final class ProposalApplier {
                 doubleVal(p, "x", 0),
                 doubleVal(p, "y", 0),
                 parseBodyOverride(p),
-                null);
+                parseAuth(p));
     }
 
     private static Edge parseEdge(JsonObject e) {
@@ -629,6 +631,24 @@ public final class ProposalApplier {
         return RequestBody.none();
     }
 
+    private static AuthConfig parseAuth(JsonObject obj) {
+        if (obj == null || !obj.has("auth") || !obj.get("auth").isJsonObject()) {
+            return null;
+        }
+        JsonObject a = obj.getAsJsonObject("auth");
+        AuthType type = parseEnum(AuthType.class, opt(a, "type"), AuthType.NONE);
+        if (type == AuthType.INHERIT) {
+            return null;
+        }
+        return new AuthConfig(
+                type,
+                str(a, "username", ""),
+                str(a, "password", ""),
+                str(a, "token", ""),
+                str(a, "keyName", ""),
+                str(a, "keyValue", ""));
+    }
+
     private static List<KeyValue> keyValues(JsonObject obj, String key) {
         List<KeyValue> list = new ArrayList<>();
         if (!obj.has(key) || !obj.get(key).isJsonArray()) {
@@ -637,10 +657,13 @@ public final class ProposalApplier {
         for (JsonElement elem : obj.getAsJsonArray(key)) {
             if (elem != null && elem.isJsonObject()) {
                 JsonObject kv = elem.getAsJsonObject();
-                String k = str(kv, "key", "");
+                String k = first(opt(kv, "key"), opt(kv, "name"));
                 String v = str(kv, "value", "");
+                boolean enabled = !kv.has("enabled") || !kv.get("enabled").isJsonPrimitive()
+                        || !kv.get("enabled").getAsJsonPrimitive().isBoolean()
+                        || kv.get("enabled").getAsBoolean();
                 if (!k.isBlank()) {
-                    list.add(KeyValue.of(k, v));
+                    list.add(new KeyValue(k, v, enabled));
                 }
             }
         }
