@@ -10,6 +10,7 @@ import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.Profile;
 import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
 import io.github.itech_mm.apiro.mcp.license.Feature;
+import io.github.itech_mm.apiro.mcp.license.SystemDeviceFingerprint;
 import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.service.http.RequestExecutor;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
@@ -56,12 +57,14 @@ public final class McpCommand implements Command {
                   apiro mcp status [options]
                   apiro mcp config [options]
                   apiro mcp doctor [options]
+                  apiro mcp fingerprint [--json]
 
                 Subcommands:
                   serve                   Start the stdio MCP server (stdout is JSON-RPC only)
                   status                  Print the effective MCP server configuration
                   config                  Print a ready-to-paste MCP client config snippet
                   doctor                  Verify startup time, stdout cleanliness, token, projects, and policy
+                  fingerprint             Print this device's license fingerprint to give to PRIME when requesting a license
 
                 Options:
                   --project <name>        Expose a registered CLI project (repeatable)
@@ -95,7 +98,7 @@ public final class McpCommand implements Command {
     @Override
     public int run(Arguments arguments, PrintStream out, PrintStream err) {
         if (arguments.positionals().isEmpty()) {
-            throw new CliException("Expected a subcommand: serve, status, config, or doctor");
+            throw new CliException("Expected a subcommand: serve, status, config, doctor, or fingerprint");
         }
         String subcommand = arguments.positionals().get(0);
         if (arguments.positionals().size() > 1) {
@@ -107,8 +110,9 @@ public final class McpCommand implements Command {
             case "status" -> status(config, arguments.flag(JSON), out, err);
             case "config" -> printConfig(config, arguments.value(CLIENT), out);
             case "doctor" -> doctor(config, arguments.flag(JSON), out);
+            case "fingerprint" -> fingerprint(arguments.flag(JSON), out);
             default -> throw new CliException(
-                    "Unknown mcp subcommand '" + subcommand + "'. Use serve, status, config, or doctor.");
+                    "Unknown mcp subcommand '" + subcommand + "'. Use serve, status, config, doctor, or fingerprint.");
         };
     }
 
@@ -129,6 +133,18 @@ public final class McpCommand implements Command {
         } finally {
             System.setOut(previousOut);
         }
+    }
+
+    private static int fingerprint(boolean json, PrintStream out) {
+        String value = new SystemDeviceFingerprint().current();
+        if (json) {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("fingerprint", value);
+            SendOutput.json(out, payload);
+        } else {
+            out.println(value);
+        }
+        return 0;
     }
 
     private static int printConfig(McpServerConfig config, String client, PrintStream out) {
@@ -207,6 +223,7 @@ public final class McpCommand implements Command {
             payload.put("outputBytes", server.context().policyContext().outputBytes());
             payload.put("policyFile", policyMap);
             payload.put("license", licenseMap);
+            payload.put("deviceFingerprint", new SystemDeviceFingerprint().current());
             payload.put("toolCount", tools.size());
             payload.put("tools", tools);
             SendOutput.json(out, payload);
@@ -214,6 +231,7 @@ public final class McpCommand implements Command {
             out.println("MCP Server: apiro-mcp v" + config.serverVersion());
             out.println("  Profile:      " + config.profile().name().toLowerCase());
             out.println("  License:      " + formatLicense(license, server.context().licenseSourceName()));
+            out.println("  Device ID:    " + new SystemDeviceFingerprint().current());
             out.println("  Policy file:  " + (!policyLoad.exists()
                     ? "(default - " + policyLoad.file() + ")"
                     : policyLoad.ok() ? policyLoad.file().toString() : "INVALID (" + policyLoad.error() + ")"));

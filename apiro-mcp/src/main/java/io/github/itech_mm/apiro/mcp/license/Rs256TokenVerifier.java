@@ -43,7 +43,8 @@ lQIDAQAB
     private final ClaimMapping claims;
     private final Clock clock;
     private final Duration clockSkew;
-    private final String deviceFingerprint;
+    private final LicenseRules rules;
+    private final DeviceFingerprintProvider fingerprints;
 
     public Rs256TokenVerifier(List<PublicKey> publicKeys) {
         this(Map.of(), publicKeys, ClaimMapping.prime(), Clock.systemUTC(), DEFAULT_CLOCK_SKEW, null);
@@ -56,18 +57,45 @@ lQIDAQAB
             Clock clock,
             Duration clockSkew,
             String deviceFingerprint) {
+        this(keysById, fallbackKeys, claims, clock, clockSkew,
+                LicenseRules.relaxed(deviceFingerprint != null && !deviceFingerprint.isBlank()),
+                fixedFingerprint(deviceFingerprint));
+    }
+
+    public Rs256TokenVerifier(
+            Map<String, PublicKey> keysById,
+            List<PublicKey> fallbackKeys,
+            ClaimMapping claims,
+            Clock clock,
+            Duration clockSkew,
+            LicenseRules rules,
+            DeviceFingerprintProvider fingerprints) {
         this.keysById = keysById == null ? Map.of() : Map.copyOf(keysById);
         this.fallbackKeys = fallbackKeys == null ? List.of() : List.copyOf(fallbackKeys);
         this.claims = claims == null ? ClaimMapping.prime() : claims;
         this.clock = clock == null ? Clock.systemUTC() : clock;
         this.clockSkew = clockSkew == null ? DEFAULT_CLOCK_SKEW : clockSkew;
-        this.deviceFingerprint = deviceFingerprint == null || deviceFingerprint.isBlank()
-                ? null
-                : deviceFingerprint.trim();
+        this.rules = rules == null ? LicenseRules.strict(false) : rules;
+        this.fingerprints = fingerprints;
     }
 
     public static Rs256TokenVerifier withEmbeddedKeys() {
-        return new Rs256TokenVerifier(loadPemPublicKeys(EMBEDDED_PUBLIC_KEYS_PEM));
+        return withEmbeddedKeys(false, new SystemDeviceFingerprint());
+    }
+
+    public static Rs256TokenVerifier withEmbeddedKeys(boolean allowAnyFingerprint, DeviceFingerprintProvider fingerprints) {
+        return strict(loadPemPublicKeys(EMBEDDED_PUBLIC_KEYS_PEM), allowAnyFingerprint, fingerprints);
+    }
+
+    public static Rs256TokenVerifier strict(
+            List<PublicKey> publicKeys, boolean allowAnyFingerprint, DeviceFingerprintProvider fingerprints) {
+        return new Rs256TokenVerifier(Map.of(), publicKeys, ClaimMapping.prime(), Clock.systemUTC(),
+                DEFAULT_CLOCK_SKEW, LicenseRules.strict(allowAnyFingerprint), fingerprints);
+    }
+
+    private static DeviceFingerprintProvider fixedFingerprint(String value) {
+        String fixed = value == null || value.isBlank() ? null : value.trim();
+        return () -> fixed;
     }
 
     public static List<PublicKey> loadPemPublicKeys(List<String> pemList) {
@@ -165,14 +193,18 @@ lQIDAQAB
     }
 
     private VerifiedToken parsePayload(JsonObject payload) throws TokenException {
-        String licenseId = optionalString(payload, claims.licenseId());
-        String customerId = optionalString(payload, claims.customerId());
+        String licenseId = identityString(payload, claims.licenseId());
+        String customerId = identityString(payload, claims.customerId());
         String product = optionalString(payload, claims.product());
-        String tier = optionalString(payload, claims.tier());
-        String fingerprint = optionalString(payload, claims.fingerprint());
+        String tier = identityString(payload, claims.tier());
+        String fingerprint = rules.fingerprint() == LicenseRules.FingerprintMode.REQUIRED
+                ? requiredString(payload, claims.fingerprint())
+                : optionalString(payload, claims.fingerprint());
         Integer maxClients = optionalInt(payload, claims.maxClients());
         Set<String> features = parseFeatures(payload, claims.features());
-        Instant validFrom = optionalInstant(payload, claims.validFrom());
+        Instant validFrom = rules.requireValidFrom()
+                ? requiredInstant(payload, claims.validFrom(), "License token is missing " + claims.validFrom() + ".")
+                : optionalInstant(payload, claims.validFrom());
         Instant validUntil = requiredInstant(payload, claims.validUntil(), "License token is missing validUntil.");
         Integer graceObj = optionalInt(payload, claims.graceDays());
         int graceDays = graceObj == null ? 0 : Math.max(0, graceObj);
@@ -183,9 +215,14 @@ lQIDAQAB
 
     private void validateClaims(VerifiedToken token) throws TokenException {
         String expected = claims.expectedProduct();
-        if (expected != null && !expected.isBlank() && !expected.equals(token.product())) {
+        if (expected != null && !expected.isBlank() && !token.product().isBlank()
+                && !expected.equals(token.product())) {
             throw new TokenException(EntitlementResult.Reason.INVALID,
                     "License token is not valid for this product.");
+        }
+        if (token.validFrom() != null && !token.validUntil().isAfter(token.validFrom())) {
+            throw new TokenException(EntitlementResult.Reason.INVALID,
+                    "License validity period is invalid.");
         }
         Instant now = clock.instant();
         if (token.validFrom() != null && now.plus(clockSkew).isBefore(token.validFrom())) {
@@ -197,14 +234,60 @@ lQIDAQAB
             throw new TokenException(EntitlementResult.Reason.EXPIRED,
                     "License expired on " + token.validUntil() + ".");
         }
-        if (deviceFingerprint != null && !token.fingerprint().isBlank()) {
-            byte[] expectedFp = token.fingerprint().getBytes(StandardCharsets.UTF_8);
-            byte[] actualFp = deviceFingerprint.getBytes(StandardCharsets.UTF_8);
-            if (!MessageDigest.isEqual(expectedFp, actualFp)) {
-                throw new TokenException(EntitlementResult.Reason.INVALID,
-                        "License token is bound to a different device.");
+        validateFingerprint(token);
+    }
+
+    private void validateFingerprint(VerifiedToken token) throws TokenException {
+        switch (rules.fingerprint()) {
+            case NOT_CHECKED -> {
+            }
+            case WHEN_PRESENT -> {
+                String actual = deviceFingerprint();
+                if (actual != null && !token.fingerprint().isBlank() && !sameText(token.fingerprint(), actual)) {
+                    throw new TokenException(EntitlementResult.Reason.INVALID,
+                            "License belongs to a different device.");
+                }
+            }
+            case REQUIRED -> {
+                if (LicenseRules.ANY_FINGERPRINT.equals(token.fingerprint())) {
+                    if (!rules.allowAnyFingerprint()) {
+                        throw new TokenException(EntitlementResult.Reason.INVALID,
+                                "License is not bound to this device.");
+                    }
+                    return;
+                }
+                String actual = deviceFingerprint();
+                if (actual == null || !sameText(token.fingerprint(), actual)) {
+                    throw new TokenException(EntitlementResult.Reason.INVALID,
+                            "License belongs to a different device.");
+                }
             }
         }
+    }
+
+    private String deviceFingerprint() {
+        if (fingerprints == null) {
+            return null;
+        }
+        String value = fingerprints.current();
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static boolean sameText(String expected, String actual) {
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8), actual.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String identityString(JsonObject obj, String key) throws TokenException {
+        return rules.requireIdentity() ? requiredString(obj, key) : optionalString(obj, key);
+    }
+
+    private static String requiredString(JsonObject obj, String key) throws TokenException {
+        String value = optionalString(obj, key);
+        if (value.isBlank()) {
+            throw new TokenException(EntitlementResult.Reason.INVALID, "License token is missing " + key + ".");
+        }
+        return value;
     }
 
     private static JsonObject decodeJson(String base64Url, String errorMessage) throws TokenException {

@@ -45,9 +45,10 @@ public final class DefaultEntitlementService implements EntitlementService {
         if (workspaceHome != null) {
             sources.add(new FileTokenSource(workspaceHome.resolve(LOCAL_TOKEN_FILE), "local"));
         }
+        boolean allowAnyFingerprint = Boolean.parseBoolean(System.getenv(LicenseRules.ALLOW_ANY_FINGERPRINT_ENV));
         return new DefaultEntitlementService(
                 new ChainedTokenSource(sources),
-                Rs256TokenVerifier.withEmbeddedKeys(),
+                Rs256TokenVerifier.withEmbeddedKeys(allowAnyFingerprint, new SystemDeviceFingerprint()),
                 new ClockGuard(workspaceHome, Rs256TokenVerifier.DEFAULT_CLOCK_SKEW),
                 Clock.systemUTC(),
                 Rs256TokenVerifier.DEFAULT_CLOCK_SKEW);

@@ -228,6 +228,132 @@ class LicenseVerifierAndGateTest {
                 assertThrows(TokenException.class, () -> otherDevice.verify(token)).reason());
     }
 
+    private static final String DEVICE = SystemDeviceFingerprint.hash("test-machine");
+
+    private static JsonObject icpmsStylePayload(Instant validFrom, Instant validUntil, String fingerprint) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("lid", "LIC-000123");
+        obj.addProperty("cust", "CUST-0042");
+        obj.addProperty("pkg", "PRO");
+        obj.addProperty("maxClients", 2);
+        obj.addProperty("maxSites", 1);
+        obj.addProperty("maxGates", 1);
+        JsonArray features = new JsonArray();
+        features.add("mcp");
+        obj.add("features", features);
+        obj.addProperty("fp", fingerprint);
+        obj.addProperty("validFrom", validFrom.getEpochSecond());
+        obj.addProperty("validUntil", validUntil.getEpochSecond());
+        obj.addProperty("graceDays", 7);
+        return obj;
+    }
+
+    private Rs256TokenVerifier strictVerifier(Instant now, boolean allowAnyFingerprint) {
+        return new Rs256TokenVerifier(
+                Map.of(), List.of(primaryKeys.getPublic()), ClaimMapping.prime(),
+                Clock.fixed(now, ZoneOffset.UTC), Duration.ofMinutes(5),
+                LicenseRules.strict(allowAnyFingerprint), () -> DEVICE);
+    }
+
+    @Test
+    void strictRulesAcceptIcpmsStyleTokenWithoutProductClaim() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        VerifiedToken verified = strictVerifier(now, false).verify(signJwt(primaryKeys, "RS256", null, payload));
+        assertEquals("LIC-000123", verified.licenseId());
+        assertEquals("CUST-0042", verified.customerId());
+        assertEquals("PRO", verified.tier());
+        assertEquals("", verified.product());
+        assertEquals(Integer.valueOf(2), verified.maxClients());
+        assertTrue(verified.hasFeature(Feature.MCP_SERVER));
+        assertEquals(7, verified.graceDays());
+    }
+
+    @Test
+    void productClaimWhenPresentMustMatch() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Rs256TokenVerifier verifier = strictVerifier(now, false);
+        JsonObject matching = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        matching.addProperty("prd", "APIRO");
+        assertEquals("APIRO", verifier.verify(signJwt(primaryKeys, "RS256", null, matching)).product());
+
+        JsonObject other = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        other.addProperty("prd", "ICPMS");
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> verifier.verify(signJwt(primaryKeys, "RS256", null, other))).reason());
+    }
+
+    @Test
+    void strictRulesRejectMissingRequiredClaims() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Rs256TokenVerifier verifier = strictVerifier(now, false);
+        for (String claim : List.of("lid", "cust", "pkg", "fp", "validFrom", "validUntil")) {
+            JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+            payload.remove(claim);
+            String token = signJwt(primaryKeys, "RS256", null, payload);
+            TokenException error = assertThrows(TokenException.class, () -> verifier.verify(token), claim);
+            assertEquals(EntitlementResult.Reason.INVALID, error.reason(), claim);
+            assertTrue(error.getMessage().contains(claim), claim);
+        }
+    }
+
+    @Test
+    void rejectsValidityPeriodThatDoesNotEndAfterItStarts() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.minus(Duration.ofDays(1)), DEVICE);
+        String token = signJwt(primaryKeys, "RS256", null, payload);
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> strictVerifier(now, false).verify(token)).reason());
+    }
+
+    @Test
+    void strictRulesBindTokenToDeviceAndTreatAnyAsUnboundOnlyWhenAllowed() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Instant from = now.minus(Duration.ofDays(1));
+        Instant until = now.plus(Duration.ofDays(30));
+
+        String otherDevice = signJwt(primaryKeys, "RS256", null,
+                icpmsStylePayload(from, until, SystemDeviceFingerprint.hash("another-machine")));
+        TokenException mismatch = assertThrows(TokenException.class,
+                () -> strictVerifier(now, true).verify(otherDevice));
+        assertEquals(EntitlementResult.Reason.INVALID, mismatch.reason());
+        assertTrue(mismatch.getMessage().contains("different device"));
+
+        String unbound = signJwt(primaryKeys, "RS256", null,
+                icpmsStylePayload(from, until, LicenseRules.ANY_FINGERPRINT));
+        TokenException notAllowed = assertThrows(TokenException.class,
+                () -> strictVerifier(now, false).verify(unbound));
+        assertEquals(EntitlementResult.Reason.INVALID, notAllowed.reason());
+        assertTrue(notAllowed.getMessage().contains("not bound"));
+        assertEquals("LIC-000123", strictVerifier(now, true).verify(unbound).licenseId());
+    }
+
+    @Test
+    void strictRulesKeepKeyAndGraceBehaviour() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(40)), now.minus(Duration.ofDays(3)), DEVICE);
+        String token = signJwt(primaryKeys, "RS256", null, payload);
+        assertEquals("LIC-000123", strictVerifier(now, false).verify(token).licenseId());
+
+        String wrongKey = signJwt(secondaryKeys, "RS256", null, payload);
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> strictVerifier(now, false).verify(wrongKey)).reason());
+
+        Instant later = now.plus(Duration.ofDays(10));
+        assertEquals(EntitlementResult.Reason.EXPIRED, assertThrows(TokenException.class,
+                () -> strictVerifier(later, false).verify(token)).reason());
+    }
+
+    @Test
+    void deviceFingerprintIsSha256OfPrefixedMachineId() {
+        assertEquals("23a915203e44ca9d5a7a07c316fc903c3632ce3b002c47e4c821928eed08f609", DEVICE);
+        SystemDeviceFingerprint system = new SystemDeviceFingerprint();
+        String first = system.current();
+        assertTrue(first.matches("[0-9a-f]{64}"));
+        assertEquals(first, system.current());
+        assertEquals(first, new SystemDeviceFingerprint().current());
+    }
+
     @Test
     void chainsTokenSourcesInPriorityOrder() throws Exception {
         Path cliFile = tempDir.resolve("cli.token");
