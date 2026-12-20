@@ -47,6 +47,8 @@ import io.github.itech_mm.apiro.ui.component.EnvironmentEditorView;
 import io.github.itech_mm.apiro.ui.component.KeyValueTableView;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsDraft;
+import io.github.itech_mm.apiro.ui.page.mcp.McpController;
+import io.github.itech_mm.apiro.ui.page.mcp.McpProposalNotifier;
 import io.github.itech_mm.apiro.ui.search.SearchDialog;
 import io.github.itech_mm.apiro.ui.search.SearchDialog.PaletteCommand;
 import io.github.itech_mm.apiro.ui.settings.AppSettingsDialog;
@@ -209,6 +211,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 	@FXML
 	private Button mcpRailButton;
 
+	private McpProposalNotifier mcpProposalNotifier;
 	private Window mcpFocusWindow;
 	private ChangeListener<Boolean> mcpFocusListener;
 	private String lastMcpStateSignature = "";
@@ -464,6 +467,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 		refreshRunState();
 		syncMcpAccess();
 		bindMcpFocusRefresh();
+		startMcpProposalNotifier();
 		syncRail();
 		navigation.registerHost(pageSwitcher);
 
@@ -474,6 +478,7 @@ public class MainLayoutController extends LayoutController implements Routable {
 
 	@Override
 	public void dispose() {
+		stopMcpProposalNotifier();
 		unbindMcpFocusRefresh();
 		navigation.unregisterHost(pageSwitcher);
 		for (CachedPage page : cachedPages.values()) {
@@ -877,6 +882,32 @@ public class MainLayoutController extends LayoutController implements Routable {
 			viewState.treeVisibleProperty().set(true);
 		}
 		navigation.go(page);
+	}
+
+	private void startMcpProposalNotifier() {
+		if (mcpProposalNotifier != null) {
+			return;
+		}
+		mcpProposalNotifier = new McpProposalNotifier(
+				() -> rootPane.getScene() == null ? null : rootPane.getScene().getWindow(),
+				session,
+				status,
+				this::refreshCachedMcpProposals);
+		mcpProposalNotifier.start();
+	}
+
+	private void stopMcpProposalNotifier() {
+		if (mcpProposalNotifier != null) {
+			mcpProposalNotifier.stop();
+			mcpProposalNotifier = null;
+		}
+	}
+
+	private void refreshCachedMcpProposals() {
+		CachedPage mcpPage = cachedPages.get(Pages.MCP);
+		if (mcpPage != null && mcpPage.controller instanceof McpController controller) {
+			controller.refreshProposalsFromExternal();
+		}
 	}
 
 	private void bindMcpFocusRefresh() {

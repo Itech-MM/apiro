@@ -1128,6 +1128,13 @@ public class McpController implements Routable {
         return envs;
     }
 
+    public void refreshProposalsFromExternal() {
+        if (disposed) {
+            return;
+        }
+        refreshProposals();
+    }
+
     private void refreshProposals() {
         allProjectProposals.clear();
         if (target == null || projectKey.isEmpty()) {
