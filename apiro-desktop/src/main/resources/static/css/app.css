@@ -1255,6 +1255,14 @@
     -fx-opacity: 0.9;
 }
 
+.diagram-drop-preview {
+    -fx-fill: transparent;
+    -fx-stroke: -fx-primary;
+    -fx-stroke-width: 1.8;
+    -fx-stroke-dash-array: 6 4;
+    -fx-opacity: 0.75;
+}
+
 .diagram-edge {
     -fx-stroke: -app-muted;
     -fx-stroke-width: 2;

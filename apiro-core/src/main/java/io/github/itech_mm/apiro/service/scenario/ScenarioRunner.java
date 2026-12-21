@@ -156,7 +156,18 @@ public final class ScenarioRunner {
                         effectiveRaw.millis(), effectiveRaw.exchange(), effectiveRaw.extractions(),
                         effectiveRaw.assertions()).withPass(pass);
             }
-            StepResult result = route.decision() == null ? effectiveRaw : effectiveRaw.withBranch(route.decision());
+            boolean willStopOnFailure = effectiveRaw.state() == StepResult.State.FAILED
+                    && !route.recovered()
+                    && (stopOnErrorResponse || policyOf(scenario, current) == OnFailure.STOP);
+            StepResult.BranchDecision decision = willStopOnFailure
+                    && route.decision() != null
+                    && route.decision().taken()
+                    ? new StepResult.BranchDecision(current.id(), "", "", "", "",
+                            !missingExtractions.isEmpty() && onlyExtractionFailures(raw)
+                                    ? "missing required extraction: " + String.join(", ", missingExtractions)
+                                    : "step failed")
+                    : route.decision();
+            StepResult result = decision == null ? effectiveRaw : effectiveRaw.withBranch(decision);
             results.add(result);
             listener.onStepFinished(result);
             if (extractionHandledByBranch) {
@@ -164,17 +175,17 @@ public final class ScenarioRunner {
                         + route.decision().targetName() + " without missing extraction(s): "
                         + String.join(", ", missingExtractions));
             }
-            if (route.decision() != null) {
-                listener.onBranchTaken(route.decision());
+            if (decision != null) {
+                listener.onBranchTaken(decision);
                 if (route.recovered()) {
                     warnings.add("Note: step " + RunLog.label(current) + " failed and was handled by a branch to "
-                            + route.decision().targetName());
+                            + decision.targetName());
                 }
-                if (!route.decision().taken()) {
-                    if (route.decision().reason().startsWith("loop limit reached")) {
+                if (!decision.taken()) {
+                    if (decision.reason().startsWith("loop limit reached")) {
                         warnings.add("Note: step " + RunLog.label(current) + " stopped looping ("
-                                + route.decision().reason() + ")");
-                    } else if (!stopOnErrorResponse) {
+                                + decision.reason() + ")");
+                    } else if (!stopOnErrorResponse && !willStopOnFailure) {
                         warnings.add("Warning: no branch condition matched after step " + RunLog.label(current)
                                 + ", the flow ended there");
                     }
@@ -190,7 +201,7 @@ public final class ScenarioRunner {
                 if (firstFailure == null) {
                     firstFailure = result;
                 }
-                if (stopOnErrorResponse || policyOf(scenario, current) == OnFailure.STOP) {
+                if (willStopOnFailure) {
                     stopReason = AFTER_FAILURE;
                     stopReachable = plan.reachableAfter(current.id());
                     break;

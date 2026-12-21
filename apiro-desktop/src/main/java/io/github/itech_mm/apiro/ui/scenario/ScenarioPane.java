@@ -251,7 +251,12 @@ public final class ScenarioPane extends BorderPane {
 
             @Override
             public void add(String requestId, int index) {
-                insertAt(requestId, index);
+                insertAt(requestId, index, null, null);
+            }
+
+            @Override
+            public void addAt(String requestId, int index, double x, double y) {
+                insertAt(requestId, index, x, y);
             }
 
             @Override
@@ -963,14 +968,19 @@ public final class ScenarioPane extends BorderPane {
         selectStep(next.steps().get(next.steps().size() - 1).id());
     }
 
-    private void insertAt(String requestId, int index) {
+    private void insertAt(String requestId, int index, Double x, Double y) {
         if (current == null) {
             return;
         }
         selectedEdgeId = null;
-        ScenarioItem next = ScenarioEdit.withInserted(current, requestId, "", index);
+        int targetIndex = Math.max(0, Math.min(index, current.steps().size()));
+        ScenarioItem next = ScenarioEdit.withInserted(current, requestId, "", targetIndex);
+        String addedId = next.steps().get(targetIndex).id();
+        if (x != null && y != null) {
+            next = ScenarioEdit.withStepPosition(next, addedId, x, y);
+        }
         commit(next, true);
-        selectStep(next.steps().get(Math.max(0, Math.min(index, next.steps().size() - 1))).id());
+        selectStep(addedId);
     }
 
     private Optional<RequestItem> droppedRequest(Dragboard board) {

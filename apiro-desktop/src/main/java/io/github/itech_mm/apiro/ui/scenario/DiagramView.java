@@ -75,6 +75,10 @@ final class DiagramView extends StackPane {
 
         void add(String requestId, int index);
 
+        default void addAt(String requestId, int index, double x, double y) {
+            add(requestId, index);
+        }
+
         void undo();
 
         void redo();
@@ -108,6 +112,7 @@ final class DiagramView extends StackPane {
     private final Consumer<String> onSelect;
     private final Actions actions;
     private final Rectangle marker = new Rectangle(4, NODE_HEIGHT + 24);
+    private final Rectangle dropPreview = new Rectangle(NODE_WIDTH, NODE_HEIGHT);
     private final CubicCurve wirePreview = new CubicCurve();
     private final Pane viewport = new Pane();
     private final Canvas grid = new Canvas();
@@ -186,6 +191,12 @@ final class DiagramView extends StackPane {
         marker.setVisible(false);
         marker.setMouseTransparent(true);
 
+        dropPreview.getStyleClass().add("diagram-drop-preview");
+        dropPreview.setArcWidth(10);
+        dropPreview.setArcHeight(10);
+        dropPreview.setVisible(false);
+        dropPreview.setMouseTransparent(true);
+
         wirePreview.setFill(null);
         wirePreview.getStyleClass().add("diagram-wire-preview");
         wirePreview.setVisible(false);
@@ -199,7 +210,7 @@ final class DiagramView extends StackPane {
         clip.heightProperty().bind(viewport.heightProperty());
         viewport.setClip(clip);
         dataLayer.setMouseTransparent(true);
-        world.getChildren().addAll(edgeLayer, nodeLayer, dataLayer, badgeLayer, marker, wirePreview);
+        world.getChildren().addAll(edgeLayer, nodeLayer, dataLayer, badgeLayer, marker, dropPreview, wirePreview);
         world.getTransforms().add(view);
         grid.setMouseTransparent(true);
         grid.widthProperty().bind(viewport.widthProperty());
@@ -295,19 +306,32 @@ final class DiagramView extends StackPane {
         });
         viewport.setOnDragOver(event -> {
             Dragboard board = event.getDragboard();
-            if (board.hasContent(StepCell.STEP) || actions.dropped(board).isPresent()) {
+            if (board.hasContent(StepCell.STEP)) {
                 event.acceptTransferModes(TransferMode.MOVE);
+                dropPreview.setVisible(false);
                 if (!graphMode) {
                     showMarker(gapAt(event.getSceneX(), event.getSceneY()));
                 }
                 event.consume();
+            } else if (actions.dropped(board).isPresent()) {
+                event.acceptTransferModes(TransferMode.MOVE);
+                marker.setVisible(false);
+                Point2D snapped = dropPosition(event.getSceneX(), event.getSceneY());
+                dropPreview.setX(snapped.getX());
+                dropPreview.setY(snapped.getY());
+                dropPreview.setVisible(true);
+                event.consume();
             }
         });
-        viewport.setOnDragExited(event -> marker.setVisible(false));
+        viewport.setOnDragExited(event -> {
+            marker.setVisible(false);
+            dropPreview.setVisible(false);
+        });
         viewport.setOnDragDropped(event -> {
             Dragboard board = event.getDragboard();
             int gap = graphMode ? steps.size() : gapAt(event.getSceneX(), event.getSceneY());
             marker.setVisible(false);
+            dropPreview.setVisible(false);
             if (board.hasContent(StepCell.STEP)) {
                 String id = (String) board.getContent(StepCell.STEP);
                 int from = indexOf(id);
@@ -318,7 +342,8 @@ final class DiagramView extends StackPane {
             } else {
                 Optional<RequestItem> request = actions.dropped(board);
                 if (request.isPresent()) {
-                    actions.add(request.get().id(), gap);
+                    Point2D snapped = dropPosition(event.getSceneX(), event.getSceneY());
+                    actions.addAt(request.get().id(), gap, snapped.getX(), snapped.getY());
                     event.setDropCompleted(true);
                 }
             }
@@ -553,6 +578,13 @@ final class DiagramView extends StackPane {
                     segment.y2()));
         }
         return elements;
+    }
+
+    private Point2D dropPosition(double sceneX, double sceneY) {
+        Point2D point = worldOf(sceneX, sceneY);
+        double x = Math.round((point.getX() - NODE_WIDTH / 2.0) / 10.0) * 10.0;
+        double y = Math.round((point.getY() - NODE_HEIGHT / 2.0) / 10.0) * 10.0;
+        return new Point2D(x, y);
     }
 
     private Point2D worldOf(double sceneX, double sceneY) {
