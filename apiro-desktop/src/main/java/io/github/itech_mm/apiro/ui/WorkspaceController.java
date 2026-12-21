@@ -841,6 +841,7 @@ public class WorkspaceController implements Routable {
 		queryTable = tables.create();
 		queryTable.getRows().addListener((ListChangeListener<KeyValueRow>) change -> onQueryRowsChanged());
 		headersTable = tables.create();
+		headersTable.enableHeaderAutocomplete();
 		headersTable.getRows().addListener((ListChangeListener<KeyValueRow>) change -> queueCheck());
 		CollapsibleSectionView query = section("Query", queryTable, "=");
 		CollapsibleSectionView headers = section("Headers", headersTable, ": ");

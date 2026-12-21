@@ -267,7 +267,9 @@ public class MockRuleEditorView {
 
         matchQueryTable = tables.create();
         matchHeadersTable = tables.create();
+        matchHeadersTable.enableHeaderAutocomplete();
         responseHeadersTable = tables.create();
+        responseHeadersTable.enableHeaderAutocomplete();
         matchQueryHost.getChildren().setAll(matchQueryTable.getRoot());
         matchHeadersHost.getChildren().setAll(matchHeadersTable.getRoot());
         responseHeadersHost.getChildren().setAll(responseHeadersTable.getRoot());

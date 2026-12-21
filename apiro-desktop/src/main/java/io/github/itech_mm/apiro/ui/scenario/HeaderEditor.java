@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.ui.scenario;
 
 import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.ui.editor.HeaderCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import java.util.ArrayList;
 import java.util.List;
@@ -65,6 +66,8 @@ final class HeaderEditor extends VBox {
         Row(KeyValue header) {
             key.getStyleClass().add("kv-field");
             value.getStyleClass().add("kv-field");
+            key.setCompletionProvider(HeaderCompletionProvider.forName());
+            value.setCompletionProvider(HeaderCompletionProvider.forValue(key::getText));
             remove.getStyleClass().addAll("icon-button", "icon-button-sm");
             key.setMinWidth(170);
             key.setPrefWidth(170);

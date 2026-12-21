@@ -42,6 +42,7 @@ public class KeyValueTableView {
 
     private final Map<KeyValueRow, KeyValueRowView> views = new IdentityHashMap<>();
     private final Deque<KeyValueRowView> pool = new ArrayDeque<>();
+    private boolean headerAutocomplete;
 
     @OnInit
     private void init() {
@@ -61,6 +62,16 @@ public class KeyValueTableView {
 
     public ObservableList<KeyValueRow> getRows() {
         return rows;
+    }
+
+    public void enableHeaderAutocomplete() {
+        headerAutocomplete = true;
+        for (KeyValueRowView view : views.values()) {
+            view.setHeaderAutocomplete(true);
+        }
+        for (KeyValueRowView view : pool) {
+            view.setHeaderAutocomplete(true);
+        }
     }
 
     public void setItems(List<KeyValue> items) {
@@ -115,6 +126,7 @@ public class KeyValueTableView {
                 } else {
                     view = rowViews.create(added, remove);
                 }
+                view.setHeaderAutocomplete(headerAutocomplete);
                 views.put(added, view);
                 rowBox.getChildren().add(index++, view.getRoot());
             }
