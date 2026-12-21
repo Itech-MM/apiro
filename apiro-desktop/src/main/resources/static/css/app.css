@@ -3840,3 +3840,183 @@
     -fx-pref-height: 24;
     -fx-max-height: 24;
 }
+
+.scenario-data-scroll {
+    -fx-background-color: -app-layer;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+}
+
+.scenario-data-page {
+    -fx-padding: 16 20 24 20;
+    -fx-background-color: transparent;
+}
+
+.scenario-data-intro {
+    -fx-padding: 0 2 4 2;
+}
+
+.scenario-data-title {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+
+.scenario-data-order {
+    -fx-font-size: 12px;
+    -fx-text-fill: -app-muted;
+}
+
+.scenario-data-readonly {
+    -fx-background-color: -app-accent-wash;
+    -fx-border-color: -fx-warning;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 3 10 3 10;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-warning;
+}
+
+.scenario-data-card {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-width: 1;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 14 16 16 16;
+}
+
+.scenario-data-card-title {
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+
+.scenario-data-badge {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 10;
+    -fx-background-radius: 10;
+    -fx-padding: 2 8 2 8;
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+}
+
+.scenario-data-badge.active {
+    -fx-background-color: -app-accent-wash;
+    -fx-border-color: -fx-primary;
+    -fx-text-fill: -fx-primary;
+}
+
+.scenario-data-badge.error {
+    -fx-border-color: -fx-danger;
+    -fx-text-fill: -fx-danger;
+}
+
+.scenario-data-hint {
+    -fx-font-size: 12px;
+    -fx-text-fill: -app-muted;
+}
+
+.scenario-data-ok {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-success;
+}
+
+.scenario-data-error {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-danger;
+}
+
+.scenario-data-warn {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-warning;
+}
+
+.scenario-data-notice {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-info;
+}
+
+.scenario-data-empty {
+    -fx-font-size: 12px;
+    -fx-text-fill: -app-muted;
+    -fx-padding: 10 12 10 12;
+    -fx-background-color: -app-layer;
+    -fx-border-color: -fx-border-base;
+    -fx-border-style: segments(5, 4);
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+}
+
+.scenario-data-col-label {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -app-muted;
+}
+
+.scenario-data-header-row {
+    -fx-padding: 2 0 0 0;
+}
+
+.scenario-data-var-row {
+    -fx-padding: 1 0 1 0;
+}
+
+.scenario-data-field-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -app-text-secondary;
+}
+
+.scenario-data-columns {
+    -fx-font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-var-ref;
+    -fx-background-color: -app-layer;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 6 10 6 10;
+}
+
+.button.scenario-data-action,
+.button.scenario-data-action:focused {
+    -fx-background-color: -app-accent-wash;
+    -fx-border-color: -fx-primary;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-text-fill: -fx-primary;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-padding: 4 11 4 11;
+    -fx-cursor: hand;
+}
+
+.button.scenario-data-action:hover {
+    -fx-background-color: -app-accent-wash-strong;
+}
+
+.button.scenario-data-action:disabled {
+    -fx-opacity: 0.45;
+}
+
+.button.scenario-data-secondary,
+.button.scenario-data-secondary:focused {
+    -fx-background-color: -fx-control-bg;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-text-fill: -fx-text-color;
+    -fx-font-size: 12px;
+    -fx-padding: 4 10 4 10;
+    -fx-cursor: hand;
+}
+
+.button.scenario-data-secondary:hover {
+    -fx-background-color: -fx-control-hover;
+}
+
+.button.scenario-data-secondary:disabled {
+    -fx-opacity: 0.45;
+}

@@ -288,7 +288,7 @@ class ScenarioRunnerBranchTest {
     @Test
     void missingExtractionStopDoesNotMarkBranchAsTaken() {
         Project project = project(
-                get("getSubscription", "/members/${memberId}/subscription"),
+        		get("getSubscription", "/members/1/subscription"),
                 get("validateSupervisor", "/validate-supervisor"),
                 get("transactions", "/subscriptions/${supId}/transactions"));
 
