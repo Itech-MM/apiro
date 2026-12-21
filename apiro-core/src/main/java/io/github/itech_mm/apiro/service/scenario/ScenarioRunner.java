@@ -5,8 +5,12 @@ import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.EdgeCondition;
+import io.github.itech_mm.apiro.model.FieldOverride;
+import io.github.itech_mm.apiro.model.FormPart;
+import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
@@ -126,9 +130,40 @@ public final class ScenarioRunner {
                     .withPass(pass);
             Route route = selectRoute(project, environmentId, scenario, runtimeVars, current, raw, plan, extracted,
                     rowVars, edgeTraversals);
-            StepResult result = route.decision() == null ? raw : raw.withBranch(route.decision());
+            List<String> missingExtractions = missingExtractionVars(raw);
+            boolean extractionHandledByBranch = route.next() != null
+                    && !route.recovered()
+                    && !missingExtractions.isEmpty()
+                    && onlyExtractionFailures(raw)
+                    && hasConditionalBranches(plan.outgoingOf(current.id()))
+                    && !usesAnyVariable(project, route.next(), missingExtractions);
+            StepResult effectiveRaw = extractionHandledByBranch
+                    ? new StepResult(raw.step(), StepResult.State.PASSED,
+                            "Missing extraction(s) skipped for branch: " + String.join(", ", missingExtractions),
+                            raw.millis(), raw.exchange(), raw.extractions(), raw.assertions()).withPass(pass)
+                    : raw;
+            boolean unmatchedBranch = route.decision() != null
+                    && !route.decision().taken()
+                    && !route.decision().reason().startsWith("loop limit reached");
+            int responseStatus = responseStatusOf(effectiveRaw);
+            boolean stopOnErrorResponse = unmatchedBranch
+                    && responseStatus >= 400
+                    && effectiveRaw.state() != StepResult.State.CANCELLED;
+            if (stopOnErrorResponse && effectiveRaw.state() != StepResult.State.FAILED) {
+                effectiveRaw = new StepResult(effectiveRaw.step(), StepResult.State.FAILED,
+                        "No branch condition matched response " + responseStatus + " after step "
+                                + RunLog.label(current),
+                        effectiveRaw.millis(), effectiveRaw.exchange(), effectiveRaw.extractions(),
+                        effectiveRaw.assertions()).withPass(pass);
+            }
+            StepResult result = route.decision() == null ? effectiveRaw : effectiveRaw.withBranch(route.decision());
             results.add(result);
             listener.onStepFinished(result);
+            if (extractionHandledByBranch) {
+                warnings.add("Note: step " + RunLog.label(current) + " took branch to "
+                        + route.decision().targetName() + " without missing extraction(s): "
+                        + String.join(", ", missingExtractions));
+            }
             if (route.decision() != null) {
                 listener.onBranchTaken(route.decision());
                 if (route.recovered()) {
@@ -139,23 +174,23 @@ public final class ScenarioRunner {
                     if (route.decision().reason().startsWith("loop limit reached")) {
                         warnings.add("Note: step " + RunLog.label(current) + " stopped looping ("
                                 + route.decision().reason() + ")");
-                    } else {
+                    } else if (!stopOnErrorResponse) {
                         warnings.add("Warning: no branch condition matched after step " + RunLog.label(current)
                                 + ", the flow ended there");
                     }
                 }
             }
-            if (raw.state() == StepResult.State.CANCELLED) {
+            if (effectiveRaw.state() == StepResult.State.CANCELLED) {
                 cancelled = true;
                 stopReason = CANCELLED;
                 stopReachable = plan.reachableAfter(current.id());
                 break;
             }
-            if (raw.state() == StepResult.State.FAILED && !route.recovered()) {
+            if (effectiveRaw.state() == StepResult.State.FAILED && !route.recovered()) {
                 if (firstFailure == null) {
                     firstFailure = result;
                 }
-                if (policyOf(scenario, current) == OnFailure.STOP) {
+                if (stopOnErrorResponse || policyOf(scenario, current) == OnFailure.STOP) {
                     stopReason = AFTER_FAILURE;
                     stopReachable = plan.reachableAfter(current.id());
                     break;
@@ -300,7 +335,8 @@ public final class ScenarioRunner {
                     exhaustedMax = Math.max(exhaustedMax, edge.maxIterations());
                 }
             }
-            if (policyOf(scenario, current) == OnFailure.STOP) {
+            boolean allowExtractionBranch = onlyExtractionFailures(stepResult) && hasConditionalBranches(outgoing);
+            if (!allowExtractionBranch && policyOf(scenario, current) == OnFailure.STOP) {
                 return new Route(null, null, false, 0);
             }
         }
@@ -414,8 +450,16 @@ public final class ScenarioRunner {
                                        ExchangeResult exchange, long started) {
         ResponseContext context = ResponseContext.of(exchange.response());
         List<Extractors.Result> extractions = Extractors.extractAll(step.extractors(), context);
-        for (Variable variable : Extractors.toVariables(extractions)) {
-            extracted.put(variable.key(), variable.value());
+        for (Extractors.Result extraction : extractions) {
+            String name = extraction.extractor().variable();
+            if (name.isEmpty()) {
+                continue;
+            }
+            if (extraction.success()) {
+                extracted.put(name, extraction.value());
+            } else {
+                extracted.remove(name);
+            }
         }
         VariableResolver resolver = VariableResolver.forItem(project, environmentId, step.requestId(),
                 runtimeVars, literalLayer(extracted, datasetRow));
@@ -494,6 +538,123 @@ public final class ScenarioRunner {
 
     private static long elapsed(long started) {
         return Math.max(0, (System.nanoTime() - started) / 1_000_000L);
+    }
+
+    private static int responseStatusOf(StepResult result) {
+        if (result == null || result.exchange() == null || result.exchange().response() == null) {
+            return 0;
+        }
+        return result.exchange().response().status();
+    }
+
+    private static boolean onlyExtractionFailures(StepResult result) {
+        if (result == null || result.state() != StepResult.State.FAILED || result.exchange() == null) {
+            return false;
+        }
+        if (result.extractions().isEmpty()) {
+            return false;
+        }
+        boolean hasFailedExtraction = result.extractions().stream().anyMatch(extraction -> !extraction.success());
+        boolean allAssertionsPassed = result.assertions().stream().allMatch(Assertions.Result::passed);
+        return hasFailedExtraction && allAssertionsPassed;
+    }
+
+    private static boolean hasConditionalBranches(List<Edge> outgoing) {
+        for (Edge edge : outgoing) {
+            EdgeCondition.MatchMode mode = edge.condition().mode();
+            if (mode == EdgeCondition.MatchMode.ALL
+                    || mode == EdgeCondition.MatchMode.ANY
+                    || mode == EdgeCondition.MatchMode.ELSE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> missingExtractionVars(StepResult result) {
+        List<String> missing = new ArrayList<>();
+        if (result == null) {
+            return missing;
+        }
+        for (Extractors.Result extraction : result.extractions()) {
+            if (!extraction.success() && !extraction.extractor().variable().isBlank()) {
+                missing.add(extraction.extractor().variable());
+            }
+        }
+        return missing;
+    }
+
+    private static boolean usesAnyVariable(Project project, Step step, List<String> names) {
+        if (step == null || names == null || names.isEmpty()) {
+            return false;
+        }
+        List<String> texts = new ArrayList<>();
+        texts.add(step.urlOverride());
+        addKeyValues(texts, step.headers());
+        addKeyValues(texts, step.query());
+        if (step.bodyOverride() != null) {
+            texts.add(step.bodyOverride().text());
+            for (FieldOverride field : step.bodyOverride().fields()) {
+                if (field.enabled()) {
+                    texts.add(field.value());
+                }
+            }
+        }
+        addAuthTexts(texts, step.auth());
+        for (io.github.itech_mm.apiro.model.Assertion assertion : step.assertions()) {
+            texts.add(assertion.expected());
+        }
+        project.findItem(step.requestId())
+                .filter(RequestItem.class::isInstance)
+                .map(RequestItem.class::cast)
+                .ifPresent(request -> {
+                    texts.add(request.url());
+                    addKeyValues(texts, request.headers());
+                    addKeyValues(texts, request.query());
+                    addAuthTexts(texts, request.auth());
+                    texts.add(request.body().text());
+                    texts.add(request.body().filePath());
+                    addKeyValues(texts, request.body().form());
+                    for (FormPart part : request.body().parts()) {
+                        if (part.enabled()) {
+                            texts.add(part.name());
+                            texts.add(part.value());
+                            texts.add(part.filePath());
+                        }
+                    }
+                });
+        for (String name : names) {
+            String token = "${" + name + "}";
+            for (String text : texts) {
+                if (text != null && text.contains(token)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void addKeyValues(List<String> target, List<KeyValue> entries) {
+        if (entries == null) {
+            return;
+        }
+        for (KeyValue entry : entries) {
+            if (entry.enabled()) {
+                target.add(entry.key());
+                target.add(entry.value());
+            }
+        }
+    }
+
+    private static void addAuthTexts(List<String> target, AuthConfig auth) {
+        if (auth == null) {
+            return;
+        }
+        target.add(auth.username());
+        target.add(auth.password());
+        target.add(auth.token());
+        target.add(auth.keyName());
+        target.add(auth.keyValue());
     }
 
     private static String messageOf(Throwable error) {

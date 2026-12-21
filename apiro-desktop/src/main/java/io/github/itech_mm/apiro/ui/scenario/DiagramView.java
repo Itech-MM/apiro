@@ -137,6 +137,7 @@ final class DiagramView extends StackPane {
     private ScenarioItem scenario;
     private List<Step> steps = List.of();
     private boolean graphMode;
+    private boolean draggingNode;
     private final Button arrangeButton;
 
     private enum GridMode {
@@ -490,8 +491,16 @@ final class DiagramView extends StackPane {
         return -1;
     }
 
+    private boolean hasManualPositions() {
+        return steps.stream().anyMatch(Step::hasManualPosition);
+    }
+
+    private boolean useFreeRouting() {
+        return graphMode || draggingNode || hasManualPositions();
+    }
+
     private void relayout() {
-        boolean manual = graphMode && steps.stream().anyMatch(Step::hasManualPosition);
+        boolean manual = hasManualPositions();
         arrangeButton.setVisible(manual);
         arrangeButton.setManaged(manual);
         if (graphMode && scenario != null) {
@@ -508,9 +517,17 @@ final class DiagramView extends StackPane {
         } else {
             int index = 0;
             for (StepNode node : nodes.values()) {
-                node.setLayoutX(DiagramLayout.nodeX(index, cols, NODE_WIDTH, GAP));
-                node.setLayoutY(DiagramLayout.nodeY(index, cols, NODE_HEIGHT, ROW_GAP));
-                node.placePorts(index, steps.size());
+                double defaultX = DiagramLayout.nodeX(index, cols, NODE_WIDTH, GAP);
+                double defaultY = DiagramLayout.nodeY(index, cols, NODE_HEIGHT, ROW_GAP);
+                double x = node.step.hasManualPosition() ? node.step.x() : defaultX;
+                double y = node.step.hasManualPosition() ? node.step.y() : defaultY;
+                node.setLayoutX(x);
+                node.setLayoutY(y);
+                if (manual) {
+                    node.placeGraphPorts();
+                } else {
+                    node.placePorts(index, steps.size());
+                }
                 index++;
             }
         }
@@ -812,7 +829,7 @@ final class DiagramView extends StackPane {
         double minY = 0;
         double contentWidth;
         double contentHeight;
-        if (graphMode && scenario != null) {
+        if ((graphMode || hasManualPositions()) && scenario != null) {
             minX = Double.POSITIVE_INFINITY;
             minY = Double.POSITIVE_INFINITY;
             double maxX = Double.NEGATIVE_INFINITY;
@@ -1273,7 +1290,7 @@ final class DiagramView extends StackPane {
 
         void place(int[] lanes) {
             DiagramRouter.Route route;
-            if (graphMode) {
+            if (useFreeRouting()) {
                 StepNode fn = nodes.get(fromId);
                 StepNode tn = nodes.get(toId);
                 if (fn == null || tn == null) {
@@ -1561,16 +1578,6 @@ final class DiagramView extends StackPane {
                 menu.show(this, event.getScreenX(), event.getScreenY());
                 event.consume();
             });
-            setOnDragDetected(event -> {
-                if (graphMode) {
-                    return;
-                }
-                Dragboard board = startDragAndDrop(TransferMode.MOVE);
-                ClipboardContent content = new ClipboardContent();
-                content.put(StepCell.STEP, step.id());
-                board.setContent(content);
-                event.consume();
-            });
             setOnDragDone(event -> marker.setVisible(false));
             setOnMousePressed(event -> {
                 DiagramView.this.requestFocus();
@@ -1584,18 +1591,22 @@ final class DiagramView extends StackPane {
                     dragOffsetX = world.getX() - getLayoutX();
                     dragOffsetY = world.getY() - getLayoutY();
                     dragged = false;
-                    if (graphMode) {
-                        toFront();
-                    }
+                    toFront();
                 }
                 event.consume();
             });
             setOnMouseDragged(event -> {
-                if (graphMode && event.getButton() == MouseButton.PRIMARY) {
+                if (event.getButton() == MouseButton.PRIMARY) {
                     Point2D world = worldOf(event.getSceneX(), event.getSceneY());
                     double nextX = Math.round((world.getX() - dragOffsetX) / 10.0) * 10.0;
                     double nextY = Math.round((world.getY() - dragOffsetY) / 10.0) * 10.0;
                     if (dragged || Math.hypot(nextX - getLayoutX(), nextY - getLayoutY()) >= 6) {
+                        if (!dragged && !graphMode) {
+                            draggingNode = true;
+                            for (StepNode node : nodes.values()) {
+                                node.placeGraphPorts();
+                            }
+                        }
                         dragged = true;
                         setLayoutX(nextX);
                         setLayoutY(nextY);
@@ -1607,6 +1618,7 @@ final class DiagramView extends StackPane {
             setOnMouseReleased(event -> {
                 if (dragged) {
                     dragged = false;
+                    draggingNode = false;
                     support.moveTo(step.id(), getLayoutX(), getLayoutY());
                 }
                 event.consume();

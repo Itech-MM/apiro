@@ -11,6 +11,7 @@ import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.service.format.JsonPretty;
 import io.github.itech_mm.apiro.service.http.BodyOverrides;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
@@ -34,7 +35,8 @@ final class BodyOverrideEditor extends VBox {
     private static final String PATCH = "Patch fields";
     private static final String REPLACE = "Replace body";
     private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
-    private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
+    private static final BodyDiagnosticsProvider DIAGNOSTICS = new BodyDiagnosticsProvider(() -> "json",
+            new VariableDiagnosticsProvider());
 
     private final Consumer<BodyOverride> onChange;
     private final ComboBox<String> mode = new ComboBox<>(FXCollections.observableArrayList(USE, PATCH, REPLACE));

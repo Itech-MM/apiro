@@ -14,8 +14,10 @@ import io.github.itech_framework.java_fx.annotations.components.FxComponent;
 import io.github.itech_framework.java_fx.annotations.components.Root;
 import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableStyler;
@@ -66,12 +68,18 @@ public class BodyEditorView {
     private FxProvider<KeyValueTableView> formTables;
 
     private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
-    private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
+    private static final VariableDiagnosticsProvider VARIABLE_DIAGNOSTICS = new VariableDiagnosticsProvider();
 
     private final ToggleGroup group = new ToggleGroup();
     private final Map<BodyType, ToggleButton> chips = new EnumMap<>(BodyType.class);
     private final ReadOnlyStringWrapper preview = new ReadOnlyStringWrapper("none");
     private KeyValueTableView formTable;
+    private String currentLanguage = "plaintext";
+    private BodyType loadedType = BodyType.NONE;
+    private String loadedContentType = "";
+    private String loadedCharset = "UTF-8";
+    private List<FormPart> loadedParts = List.of();
+    private String loadedFilePath = "";
 
     @OnInit
     private void init() {
@@ -111,13 +119,21 @@ public class BodyEditorView {
     }
 
     public void setBody(RequestBody body) {
+        loadedType = body.type();
+        loadedContentType = body.contentType();
+        loadedCharset = body.charset();
+        loadedParts = body.parts();
+        loadedFilePath = body.filePath();
         editor.setText(body.text());
         formTable.setItems(body.form());
         group.selectToggle(chips.get(body.type()));
     }
 
     public RequestBody getBody() {
-        return new RequestBody(selectedType(), editor.getText(), "", "UTF-8", formTable.getItems(), List.of(), "");
+        BodyType type = selectedType();
+        String contentType = type == loadedType ? loadedContentType : "";
+        return new RequestBody(type, editor.getText(), contentType, loadedCharset, formTable.getItems(),
+                loadedParts, loadedFilePath);
     }
 
     private void onSelectionChanged(Toggle oldToggle, Toggle newToggle) {
@@ -159,8 +175,11 @@ public class BodyEditorView {
         });
 
         if (text) {
-            editor.setLanguage(type == BodyType.JSON ? "json" : "plaintext");
+            currentLanguage = languageFor(type);
+            editor.setLanguage(currentLanguage);
             installVariableCompletion();
+        } else {
+            currentLanguage = "plaintext";
         }
         contentTypeLabel.setText(type.defaultContentType());
         preview.set(label(type));
@@ -170,7 +189,17 @@ public class BodyEditorView {
         editor.setCompletionProvider(COMPLETION);
         editor.setCompletionAutoOpen(true);
         editor.setCompletionMinChars(1);
-        editor.setDiagnosticsProvider(DIAGNOSTICS);
+        String activeLanguage = currentLanguage;
+        editor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> activeLanguage, VARIABLE_DIAGNOSTICS));
+    }
+
+    private static String languageFor(BodyType type) {
+        return switch (type) {
+            case JSON -> "json";
+            case XML -> "xml";
+            case HTML -> "html";
+            default -> "plaintext";
+        };
     }
 
     private void show(Node node, boolean visible) {

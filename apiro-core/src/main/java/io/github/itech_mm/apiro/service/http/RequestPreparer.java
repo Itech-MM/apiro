@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.service.http;
 
 import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.AuthType;
 import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.ComputedVariable;
@@ -150,6 +151,8 @@ public final class RequestPreparer {
         }
         if (stepAuth != null) {
             headers.removeIf(header -> header.key().equalsIgnoreCase("Authorization"));
+            removeApiKeyHeader(headers, effective.auth(), resolver);
+            removeApiKeyHeader(headers, stepAuth, resolver);
         }
         applyOverrides(headers, headerOverrides, resolver);
         AuthConfig chosen = stepAuth != null ? stepAuth : effective.auth();
@@ -266,6 +269,16 @@ public final class RequestPreparer {
             case API_KEY -> hasHeader(headers, resolver.resolve(auth.keyName()));
             case NONE, INHERIT -> false;
         };
+    }
+
+    private static void removeApiKeyHeader(List<KeyValue> headers, AuthConfig auth, VariableResolver resolver) {
+        if (auth == null || auth.type() != AuthType.API_KEY) {
+            return;
+        }
+        String keyName = resolver.resolve(auth.keyName()).trim();
+        if (!keyName.isEmpty()) {
+            headers.removeIf(header -> header.key().equalsIgnoreCase(keyName));
+        }
     }
 
     private static void applyAuth(List<KeyValue> headers, AuthConfig auth, VariableResolver resolver) {

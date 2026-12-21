@@ -30,6 +30,7 @@ import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.mock.MockEngine;
 import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
@@ -70,7 +71,7 @@ import javafx.stage.Stage;
 public class MockRuleEditorView {
 
     private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
-    private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
+    private static final VariableDiagnosticsProvider VARIABLE_DIAGNOSTICS = new VariableDiagnosticsProvider();
     private static final Comparator<Entry> CASE_ORDER = Comparator.comparing(Entry::toRule, MockEngine.RULE_ORDER);
     private static final double BODY_CONDITION_LEFT_WIDTH = 224;
     private static final double ICON_BUTTON_SM_WIDTH = 26;
@@ -294,7 +295,7 @@ public class MockRuleEditorView {
         bodyEditor.setCompletionProvider(COMPLETION);
         bodyEditor.setCompletionAutoOpen(true);
         bodyEditor.setCompletionMinChars(1);
-        bodyEditor.setDiagnosticsProvider(DIAGNOSTICS);
+        bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> bodyLanguageCombo.getValue(), VARIABLE_DIAGNOSTICS));
         VariableStyler.install(bodyEditor);
 
         listPlaceholder.getStyleClass().add("settings-page-hint");
@@ -420,6 +421,7 @@ public class MockRuleEditorView {
         bodyLanguageCombo.valueProperty().addListener((obs, old, lang) -> {
             if (lang != null) {
                 bodyEditor.setLanguage(lang);
+                bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> lang, VARIABLE_DIAGNOSTICS));
                 beautifyButton.setDisable(!"json".equals(lang));
             }
         });
@@ -1272,6 +1274,7 @@ public class MockRuleEditorView {
                 String lang = detectLanguage(resp);
                 bodyLanguageCombo.setValue(lang);
                 bodyEditor.setLanguage(lang);
+                bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> lang, VARIABLE_DIAGNOSTICS));
                 beautifyButton.setDisable(!"json".equals(lang));
                 bodyEditor.setText(resp.body());
                 updateSecretWarning(resp.body());

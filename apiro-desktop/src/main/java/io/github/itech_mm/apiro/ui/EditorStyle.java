@@ -5,6 +5,7 @@ import io.github.itech_framework.code_editor.theme.EditorTheme;
 import io.github.itech_mm.apiro.service.theme.ThemeCatalog;
 import io.github.itech_mm.apiro.service.theme.ThemeDefinition;
 import io.github.itech_mm.apiro.service.theme.ThemeFonts;
+import io.github.itech_mm.apiro.ui.editor.SafePaste;
 import io.github.itech_mm.apiro.ui.theme.ThemeManager;
 import java.util.HashSet;
 import java.util.Set;
@@ -42,6 +43,7 @@ public final class EditorStyle {
     }
 
     private static void listen(CodeEditor editor, String stockLightId, boolean inset) {
+        SafePaste.install(editor);
         ChangeListener<ThemeDefinition> listener = (observable, previous, theme) ->
                 select(editor, theme, stockLightId, inset);
         editor.getProperties().put(LISTENER_KEY, listener);

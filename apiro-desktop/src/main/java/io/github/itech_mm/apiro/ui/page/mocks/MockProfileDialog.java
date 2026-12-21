@@ -5,6 +5,7 @@ import io.github.itech_framework.java_fx.ui.dialog.AbstractFxDialog;
 import io.github.itech_framework.java_fx.utils.FxThread;
 import io.github.itech_mm.apiro.model.MockProfile;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -114,6 +115,7 @@ final class MockProfileDialog extends AbstractFxDialog {
         EditorStyle.applyInset(bodyEditor);
         bodyEditor.getStyleClass().add("override-editor");
         bodyEditor.setLanguage("json");
+        bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> "json"));
         bodyEditor.setPrefHeight(110);
         bodyEditor.setMinHeight(95);
 

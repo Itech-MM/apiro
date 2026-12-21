@@ -193,4 +193,94 @@ class ScenarioRunnerBranchTest {
         assertEquals(StepResult.State.SKIPPED, byStep(result).get("ok"));
         assertEquals(StepResult.State.SKIPPED, byStep(result).get("fallback"));
     }
+
+    @Test
+    void missingExtractionOnBranchingStepRoutesToElseBranchWhenUnused() {
+        Project project = project(
+                get("checkSub", "/subscription/active"),
+                get("renew", "/subscription/${subscriptionId}/renew"),
+                get("create", "/subscription"));
+
+        Step sCheck = step("checkSub", "checkSub",
+                List.of(new Extractor("subscriptionId", Extractor.Source.JSON_PATH, "$.data.id")), null);
+        Step sRenew = step("renew", "renew", null, null);
+        Step sCreate = step("create", "create", null, null);
+
+        ScenarioItem flow = new ScenarioItem("sc", "SubscriptionFlow", null,
+                List.of(sCheck, sRenew, sCreate),
+                List.of(
+                        Edge.of("checkSub", "renew",
+                                EdgeCondition.all(BranchRule.jsonPath("$.data.id", BranchRule.Operator.EXISTS, "")),
+                                "has active"),
+                        Edge.of("checkSub", "create", EdgeCondition.ELSE, "no active")),
+                OnFailure.STOP);
+
+        String errorBody = "{\"success\":false,\"message\":\"No active subscription for this member.\","
+                + "\"timestamp\":\"2026-12-20T08:14:23.110024182Z\"}";
+        Fake fake = new Fake(reply(200, errorBody), reply(201, "{\"success\":true}"));
+
+        ScenarioResult result = new ScenarioRunner(fake).run(project, "", flow, new CancelToken());
+
+        assertEquals(ScenarioResult.State.PASSED, result.state(), result.message());
+        assertEquals(2, fake.sent.size());
+        Map<String, StepResult.State> states = byStep(result);
+        assertEquals(StepResult.State.PASSED, states.get("checkSub"));
+        assertEquals(StepResult.State.PASSED, states.get("create"));
+        assertEquals(StepResult.State.SKIPPED, states.get("renew"));
+    }
+
+    @Test
+    void missingExtractionStillFailsWhenTakenBranchUsesVariable() {
+        Project project = project(
+                get("checkSub", "/subscription/active"),
+                get("renew", "/subscription/${subscriptionId}/renew"),
+                get("create", "/subscription"));
+
+        Step sCheck = step("checkSub", "checkSub",
+                List.of(new Extractor("subscriptionId", Extractor.Source.JSON_PATH, "$.data.id")), null);
+        Step sRenew = step("renew", "renew", null, null);
+        Step sCreate = step("create", "create", null, null);
+
+        ScenarioItem flow = new ScenarioItem("sc", "SubscriptionFlowStrict", null,
+                List.of(sCheck, sRenew, sCreate),
+                List.of(
+                        Edge.of("checkSub", "renew",
+                                EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200")),
+                                "ok"),
+                        Edge.of("checkSub", "create", EdgeCondition.ELSE, "else")),
+                OnFailure.STOP);
+
+        String errorBody = "{\"success\":false,\"message\":\"No active subscription for this member.\"}";
+        Fake fake = new Fake(reply(200, errorBody));
+
+        ScenarioResult result = new ScenarioRunner(fake).run(project, "", flow, new CancelToken());
+
+        assertEquals(ScenarioResult.State.FAILED, result.state());
+        assertEquals(1, fake.sent.size());
+        assertEquals(StepResult.State.FAILED, byStep(result).get("checkSub"));
+    }
+
+    @Test
+    void unmatchedBranchOnHttpErrorResponseFailsAndStopsScenario() {
+        Project project = project(get("login", "/login"), get("next", "/next"));
+        Step sLogin = step("login", "login", null, null);
+        Step sNext = step("next", "next", null, null);
+
+        ScenarioItem flow = new ScenarioItem("sc", "ErrorStop", null,
+                List.of(sLogin, sNext),
+                List.of(Edge.of("login", "next",
+                        EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200")),
+                        "ok")),
+                OnFailure.STOP);
+
+        Fake fake = new Fake(reply(500, "{\"error\":\"boom\"}"));
+        ScenarioResult result = new ScenarioRunner(fake).run(project, "", flow, new CancelToken());
+
+        assertEquals(ScenarioResult.State.FAILED, result.state());
+        assertEquals(1, fake.sent.size());
+        assertEquals(StepResult.State.FAILED, byStep(result).get("login"));
+        assertEquals(StepResult.State.SKIPPED, byStep(result).get("next"));
+        assertTrue(result.message().contains("500"));
+        assertTrue(result.message().toLowerCase().contains("no branch condition matched"));
+    }
 }
