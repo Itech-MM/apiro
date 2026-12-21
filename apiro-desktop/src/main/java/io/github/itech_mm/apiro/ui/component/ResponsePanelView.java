@@ -8,6 +8,7 @@ import io.github.itech_framework.java_fx.ui.dialog.AlertDialog;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.service.format.JsonPretty;
+import io.github.itech_mm.apiro.service.format.XmlPretty;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_framework.api_client.interceptor.HeaderRedactor;
@@ -921,7 +922,9 @@ public class ResponsePanelView {
         ResponseData snap = selected.responseData();
         String body = snap.body();
         String formattedBody = historyFormattedCache.computeIfAbsent(selected.id(),
-                id -> looksLikeJson(body) ? JsonPretty.format(body).orElse(body) : body);
+                id -> looksLikeJson(body)
+                        ? JsonPretty.format(body).orElse(body)
+                        : XmlPretty.looksLikeXml(body) ? XmlPretty.format(body).orElse(body) : body);
         StringBuilder content = new StringBuilder();
         if (!snap.headers().isEmpty()) {
             content.append("--- Response Headers (").append(snap.headers().size()).append(") ---\n");
@@ -1297,15 +1300,18 @@ public class ResponsePanelView {
     private boolean displayBody(String body) {
         if (fullBody || body.length() <= PREVIEW_LIMIT) {
             boolean json = looksLikeJson(body);
+            boolean xml = !json && XmlPretty.looksLikeXml(body);
             String text = body;
-            if (json && prettyToggle.isSelected()) {
+            if ((json || xml) && prettyToggle.isSelected()) {
                 if (cachedPrettyVersion != dataVersion || cachedPrettyBody == null) {
-                    cachedPrettyBody = JsonPretty.format(body).orElse(body);
+                    cachedPrettyBody = json
+                            ? JsonPretty.format(body).orElse(body)
+                            : XmlPretty.format(body).orElse(body);
                     cachedPrettyVersion = dataVersion;
                 }
                 text = cachedPrettyBody;
             }
-            display(json ? "json" : "plaintext", text);
+            display(json ? "json" : xml ? "xml" : "plaintext", text);
             return false;
         }
         int end = PREVIEW_LIMIT;

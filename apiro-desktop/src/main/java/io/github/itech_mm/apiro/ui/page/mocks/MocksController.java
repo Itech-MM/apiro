@@ -22,6 +22,7 @@ import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.service.manifest.ManifestMockGenerator;
 import io.github.itech_mm.apiro.service.mock.MockHttpServer;
 import io.github.itech_mm.apiro.service.mock.MockRules;
@@ -277,10 +278,22 @@ public class MocksController implements Routable {
         }
         List<MockRule> next = editor.getRules();
         Optional<String> secretWarning = findSecretWarning(next);
+        Optional<String> bodyWarning = findBodySyntaxWarning(next);
         Runnable commit = () -> commitSave(next);
-        if (secretWarning.isPresent()) {
-            AlertDialog.builder().level(AlertDialog.Level.WARNING).title("Possible secret in mock body")
-                    .message(secretWarning.get()).addOwner(owner()).addButton("Save anyway", commit)
+        if (secretWarning.isPresent() || bodyWarning.isPresent()) {
+            String title = secretWarning.isPresent() && bodyWarning.isPresent()
+                    ? "Warnings in mock body"
+                    : secretWarning.isPresent() ? "Possible secret in mock body" : "Invalid mock response body";
+            StringBuilder message = new StringBuilder();
+            secretWarning.ifPresent(message::append);
+            bodyWarning.ifPresent(warning -> {
+                if (!message.isEmpty()) {
+                    message.append("\n\n");
+                }
+                message.append(warning);
+            });
+            AlertDialog.builder().level(AlertDialog.Level.WARNING).title(title)
+                    .message(message.toString()).addOwner(owner()).addButton("Save anyway", commit)
                     .addButton("Cancel", null).build().showAsync();
         } else {
             commit.run();
@@ -650,6 +663,27 @@ public class MocksController implements Routable {
                 if (warning.isPresent()) {
                     String label = rule.name().isBlank() ? rule.match().path() : rule.name();
                     return Optional.of("Rule \"" + label + "\": " + warning.get());
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<String> findBodySyntaxWarning(List<MockRule> rules) {
+        for (MockRule rule : rules) {
+            for (MockResponse response : rule.responses()) {
+                if (response.failure() != null) {
+                    continue;
+                }
+                String lang = MockRuleEditorView.detectLanguage(response);
+                if (!"json".equals(lang) && !"xml".equals(lang)) {
+                    continue;
+                }
+                List<BodyValidator.Issue> issues = BodyValidator.validate(lang, response.body());
+                if (!issues.isEmpty()) {
+                    String label = rule.name().isBlank() ? rule.match().path() : rule.name();
+                    return Optional.of("Rule \"" + label + "\": "
+                            + BodyValidator.formatIssue(lang, response.body(), issues.get(0)));
                 }
             }
         }

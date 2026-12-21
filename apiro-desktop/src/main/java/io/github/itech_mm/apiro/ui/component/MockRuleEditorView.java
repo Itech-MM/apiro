@@ -26,6 +26,7 @@ import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.MockMatch;
 import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
+import io.github.itech_mm.apiro.service.format.XmlPretty;
 import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.mock.MockEngine;
 import io.github.itech_mm.apiro.service.mock.MockRules;
@@ -424,7 +425,7 @@ public class MockRuleEditorView {
             if (lang != null) {
                 bodyEditor.setLanguage(lang);
                 bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> lang, VARIABLE_DIAGNOSTICS));
-                beautifyButton.setDisable(!"json".equals(lang));
+                beautifyButton.setDisable(!canBeautify(lang));
             }
         });
         bodyEditor.textProperty().addListener((obs, old, text) -> {
@@ -937,12 +938,20 @@ public class MockRuleEditorView {
 
     @FXML
     private void onBeautify() {
+        if ("xml".equals(bodyLanguageCombo.getValue())) {
+            XmlPretty.format(bodyEditor.getText()).ifPresent(bodyEditor::setText);
+            return;
+        }
         CodeFormatter formatter = BuiltInFormatters.forLanguage(bodyEditor.getLanguageDefinition());
         if (formatter == null) {
             return;
         }
         bodyEditor.applyEdits(formatter.format(bodyEditor.getText(),
                 new FormatOptions(bodyEditor.getTabSize(), bodyEditor.isInsertSpaces())));
+    }
+
+    private static boolean canBeautify(String lang) {
+        return "json".equals(lang) || "xml".equals(lang);
     }
 
     private void rebuildGroups() {
@@ -1277,7 +1286,7 @@ public class MockRuleEditorView {
                 bodyLanguageCombo.setValue(lang);
                 bodyEditor.setLanguage(lang);
                 bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> lang, VARIABLE_DIAGNOSTICS));
-                beautifyButton.setDisable(!"json".equals(lang));
+                beautifyButton.setDisable(!canBeautify(lang));
                 bodyEditor.setText(resp.body());
                 updateSecretWarning(resp.body());
             }
@@ -1296,7 +1305,7 @@ public class MockRuleEditorView {
         failureCombo.setDisable(!hasResponse);
         responseHeadersTable.getRoot().setDisable(!hasResponse || failed);
         bodyLanguageCombo.setDisable(!hasResponse || failed);
-        beautifyButton.setDisable(!hasResponse || failed || !"json".equals(bodyLanguageCombo.getValue()));
+        beautifyButton.setDisable(!hasResponse || failed || !canBeautify(bodyLanguageCombo.getValue()));
         bodyEditor.setDisable(!hasResponse || failed);
     }
 
@@ -1607,7 +1616,7 @@ public class MockRuleEditorView {
                 .orElse(failureCombo.getItems().get(0));
     }
 
-    private static String detectLanguage(MockResponse response) {
+    public static String detectLanguage(MockResponse response) {
         for (KeyValue header : response.headers()) {
             if ("content-type".equalsIgnoreCase(header.key())) {
                 String value = header.value().toLowerCase(Locale.ROOT);

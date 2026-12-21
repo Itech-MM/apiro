@@ -15,8 +15,10 @@ import io.github.itech_mm.apiro.ui.ApiroPreloader.StatusNotification;
 import io.github.itech_mm.apiro.ui.MonoFont;
 import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.WorkspaceController;
+import io.github.itech_mm.apiro.ui.editor.HtmlLanguage;
 import io.github.itech_mm.apiro.ui.editor.HttpHeadersLanguage;
 import io.github.itech_mm.apiro.ui.editor.ScenarioLogLanguage;
+import io.github.itech_mm.apiro.ui.editor.XmlLanguage;
 import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsController;
 import io.github.itech_mm.apiro.ui.page.history.HistoryController;
 import io.github.itech_mm.apiro.ui.page.mocks.MocksController;
@@ -61,6 +63,8 @@ public class ApiroMain extends ITechJavaFxApplication {
         notifyPreloader(new StatusNotification(0.62, "Loading syntax highlighters..."));
         HttpHeadersLanguage.ensureRegistered();
         ScenarioLogLanguage.ensureRegistered();
+        XmlLanguage.ensureRegistered();
+        HtmlLanguage.ensureRegistered();
     }
 
     @Override

@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.ui.component;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.service.format.JsonPretty;
+import io.github.itech_mm.apiro.service.format.XmlPretty;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -149,6 +150,9 @@ public final class ResponseDiff {
         String trimmed = raw.stripLeading();
         if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
             return JsonPretty.format(raw).orElse(raw);
+        }
+        if (XmlPretty.looksLikeXml(trimmed)) {
+            return XmlPretty.format(raw).orElse(raw);
         }
         return raw;
     }

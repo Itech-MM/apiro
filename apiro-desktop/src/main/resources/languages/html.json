@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "id": "html",
+  "name": "HTML",
+  "extensions": [
+    "html",
+    "htm"
+  ],
+  "autoClosingPairs": [
+    [
+      "\"",
+      "\""
+    ],
+    [
+      "'",
+      "'"
+    ]
+  ],
+  "states": {
+    "root": [
+      {
+        "begin": "<!--",
+        "end": "-->",
+        "scope": "comment.block"
+      },
+      {
+        "match": "<!(?=[A-Za-z_])",
+        "scope": "punctuation",
+        "push": "tag_open"
+      },
+      {
+        "match": "</(?=[A-Za-z_])",
+        "scope": "punctuation",
+        "push": "tag_close"
+      },
+      {
+        "match": "<(?=[A-Za-z_])",
+        "scope": "punctuation",
+        "push": "tag_open"
+      },
+      {
+        "match": "\\$\\{[^}]+\\}",
+        "scope": "variable"
+      },
+      {
+        "match": "&[A-Za-z0-9#][A-Za-z0-9]*;",
+        "scope": "constant.language"
+      }
+    ],
+    "tag_open": [
+      {
+        "match": "/>|>",
+        "scope": "punctuation",
+        "pop": true
+      },
+      {
+        "match": "\\$\\{[^}]+\\}",
+        "scope": "variable"
+      },
+      {
+        "match": "\"(?:[^\"\\\\]|\\\\.)*\"?",
+        "scope": "string"
+      },
+      {
+        "match": "'(?:[^'\\\\]|\\\\.)*'?",
+        "scope": "string"
+      },
+      {
+        "match": "[A-Za-z_][\\w:.-]*(?=\\s*=)",
+        "scope": "variable.property"
+      },
+      {
+        "match": "=",
+        "scope": "operator"
+      },
+      {
+        "match": "[A-Za-z_][\\w:.-]*",
+        "scope": "keyword"
+      }
+    ],
+    "tag_close": [
+      {
+        "match": ">",
+        "scope": "punctuation",
+        "pop": true
+      },
+      {
+        "match": "[A-Za-z_][\\w:.-]*",
+        "scope": "keyword"
+      }
+    ]
+  }
+}

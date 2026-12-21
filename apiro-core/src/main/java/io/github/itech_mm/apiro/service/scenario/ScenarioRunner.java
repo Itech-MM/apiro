@@ -10,11 +10,13 @@ import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.RequestPreparer;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
@@ -440,6 +442,10 @@ public final class ScenarioRunner {
         if (!prepared.unresolved().isEmpty()) {
             return failed(step, "Unresolved variables: " + String.join(", ", prepared.unresolved()), started);
         }
+        String bodyIssue = validateBody(prepared.body());
+        if (bodyIssue != null) {
+            return failed(step, bodyIssue, started);
+        }
         SendOutcome outcome;
         try {
             outcome = sender.send(prepared, token);
@@ -666,6 +672,22 @@ public final class ScenarioRunner {
         target.add(auth.token());
         target.add(auth.keyName());
         target.add(auth.keyValue());
+    }
+
+    private static String validateBody(RequestBody body) {
+        if (body == null || body.text().isBlank()) {
+            return null;
+        }
+        String language = switch (body.type()) {
+            case JSON -> "json";
+            case XML -> "xml";
+            default -> null;
+        };
+        if (language == null) {
+            return null;
+        }
+        List<BodyValidator.Issue> issues = BodyValidator.validate(language, body.text());
+        return issues.isEmpty() ? null : BodyValidator.formatIssue(language, body.text(), issues.get(0));
     }
 
     private static String messageOf(Throwable error) {

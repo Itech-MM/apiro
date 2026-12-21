@@ -19,6 +19,7 @@ import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.service.format.BodyValidator;
+import io.github.itech_mm.apiro.service.format.XmlPretty;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
@@ -185,6 +186,10 @@ public class BodyEditorView {
     
     @FXML
     private void onBeautify() {
+        if (selectedType() == BodyType.XML) {
+            XmlPretty.format(editor.getText()).ifPresent(editor::setText);
+            return;
+        }
         CodeFormatter formatter = BuiltInFormatters.forLanguage(editor.getLanguageDefinition());
         if (formatter == null) {
             return;
@@ -206,7 +211,7 @@ public class BodyEditorView {
         show(editor, text);
         show(formTable.getRoot(), form);
         show(placeholderLabel, !text && !form);
-        beautifyButton.setVisible(type == BodyType.JSON);
+        beautifyButton.setVisible(type == BodyType.JSON || type == BodyType.XML);
         placeholderLabel.setText(switch (type) {
             case NONE -> "This request has no body";
             case MULTIPART, BINARY -> "Not available yet";
