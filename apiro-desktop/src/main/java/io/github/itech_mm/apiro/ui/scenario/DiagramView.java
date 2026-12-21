@@ -26,6 +26,7 @@ import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
+import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.beans.InvalidationListener;
@@ -47,6 +48,7 @@ import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Dragboard;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.HBox;
@@ -142,7 +144,13 @@ final class DiagramView extends StackPane {
     private ScenarioItem scenario;
     private List<Step> steps = List.of();
     private boolean graphMode;
+    private static final double KEY_NUDGE_STEP = 10.0;
+    private static final double KEY_NUDGE_FAST_STEP = 50.0;
+    private static final double KEY_COMMIT_DELAY_MS = 220;
+
     private boolean draggingNode;
+    private String keyboardMoveStepId;
+    private final PauseTransition keyboardMoveCommit = new PauseTransition(Duration.millis(KEY_COMMIT_DELAY_MS));
     private final Button arrangeButton;
 
     private enum GridMode {
@@ -185,6 +193,23 @@ final class DiagramView extends StackPane {
         this.onSelect = onSelect;
         this.actions = actions;
         setFocusTraversable(true);
+        keyboardMoveCommit.setOnFinished(event -> commitKeyboardMove());
+        focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!Boolean.TRUE.equals(isFocused)) {
+                commitKeyboardMove();
+            }
+        });
+        addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.isShortcutDown() || event.isAltDown()) {
+                return;
+            }
+            KeyCode code = event.getCode();
+            if (code == KeyCode.UP || code == KeyCode.DOWN || code == KeyCode.LEFT || code == KeyCode.RIGHT) {
+                if (nudgeSelected(code, event.isShiftDown())) {
+                    event.consume();
+                }
+            }
+        });
         marker.getStyleClass().add("diagram-drop-marker");
         marker.setArcWidth(4);
         marker.setArcHeight(4);
@@ -291,13 +316,16 @@ final class DiagramView extends StackPane {
 
         setOnKeyPressed(event -> {
             if (event.isShortcutDown() && event.getCode() == KeyCode.Z && !event.isShiftDown()) {
+                commitKeyboardMove();
                 actions.undo();
                 event.consume();
             } else if (event.isShortcutDown() && (event.getCode() == KeyCode.Y
                     || event.getCode() == KeyCode.Z && event.isShiftDown())) {
+                commitKeyboardMove();
                 actions.redo();
                 event.consume();
             } else if (event.getCode() == KeyCode.DELETE || event.getCode() == KeyCode.BACK_SPACE) {
+                commitKeyboardMove();
                 if (this.selectedEdgeId != null) {
                     support.removeEdge(this.selectedEdgeId);
                     event.consume();
@@ -707,6 +735,59 @@ final class DiagramView extends StackPane {
                 .ifPresent(target -> animatePan(target.x(), target.y()));
     }
 
+    private boolean nudgeSelected(KeyCode code, boolean fast) {
+        if (selectedId == null) {
+            return false;
+        }
+        StepNode node = nodes.get(selectedId);
+        if (node == null) {
+            return false;
+        }
+        if (keyboardMoveStepId != null && !keyboardMoveStepId.equals(selectedId)) {
+            commitKeyboardMove();
+        }
+        double delta = fast ? KEY_NUDGE_FAST_STEP : KEY_NUDGE_STEP;
+        double dx = code == KeyCode.LEFT ? -delta : code == KeyCode.RIGHT ? delta : 0;
+        double dy = code == KeyCode.UP ? -delta : code == KeyCode.DOWN ? delta : 0;
+        double nextX = Math.round((node.getLayoutX() + dx) / KEY_NUDGE_STEP) * KEY_NUDGE_STEP;
+        double nextY = Math.round((node.getLayoutY() + dy) / KEY_NUDGE_STEP) * KEY_NUDGE_STEP;
+        if (!draggingNode && !graphMode) {
+            draggingNode = true;
+            for (StepNode other : nodes.values()) {
+                other.placeGraphPorts();
+            }
+        }
+        node.setLayoutX(nextX);
+        node.setLayoutY(nextY);
+        node.toFront();
+        replaceLinks();
+        stopPanAnimation();
+        DiagramLayout.panIntoView(nextX, nextY, NODE_WIDTH, NODE_HEIGHT,
+                panX, panY, zoom, viewport.getWidth(), viewport.getHeight(), rightInset)
+                .ifPresent(target -> {
+                    panX = target.x();
+                    panY = target.y();
+                    apply();
+                });
+        keyboardMoveStepId = selectedId;
+        keyboardMoveCommit.playFromStart();
+        return true;
+    }
+
+    private void commitKeyboardMove() {
+        if (keyboardMoveStepId == null) {
+            return;
+        }
+        keyboardMoveCommit.stop();
+        String id = keyboardMoveStepId;
+        keyboardMoveStepId = null;
+        draggingNode = false;
+        StepNode node = nodes.get(id);
+        if (node != null) {
+            support.moveTo(id, node.getLayoutX(), node.getLayoutY());
+        }
+    }
+
     private void scrollToCurrentRunning() {
         for (StepNode node : nodes.values()) {
             if (support.state(node.step.id()) == StepResult.State.RUNNING) {
@@ -726,6 +807,9 @@ final class DiagramView extends StackPane {
     }
 
     void select(String stepId, String edgeId) {
+        if (keyboardMoveStepId != null && !keyboardMoveStepId.equals(stepId)) {
+            commitKeyboardMove();
+        }
         selectedId = stepId;
         selectedEdgeId = edgeId;
         nodes.values().forEach(StepNode::syncSelected);
@@ -1684,6 +1768,8 @@ final class DiagramView extends StackPane {
             });
             setOnMouseReleased(event -> {
                 if (dragged) {
+                    keyboardMoveCommit.stop();
+                    keyboardMoveStepId = null;
                     dragged = false;
                     draggingNode = false;
                     support.moveTo(step.id(), getLayoutX(), getLayoutY());

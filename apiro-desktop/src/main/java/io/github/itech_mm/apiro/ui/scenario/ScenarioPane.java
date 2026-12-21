@@ -436,6 +436,7 @@ public final class ScenarioPane extends BorderPane {
             applySplit();
             if (diagramShown) {
                 diagram.refit();
+                Platform.runLater(diagram::requestFocus);
             } else if (dataShown && current != null) {
                 dataPane.show(current, isRunning());
             }
