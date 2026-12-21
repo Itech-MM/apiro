@@ -1,7 +1,9 @@
 package io.github.itech_mm.apiro.service.project;
 
 import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.FieldOverride;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Extractor;
 import io.github.itech_mm.apiro.model.Folder;
@@ -18,11 +20,13 @@ import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.LocalState;
 import io.github.itech_mm.apiro.repository.SecretSplitter;
+import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.service.scenario.CsvData;
 import io.github.itech_mm.apiro.service.variables.DynamicVariables;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -42,7 +46,7 @@ public final class ProjectDoctor {
     }
 
     public enum Category {
-        BASE_URL, AUTH_SECRET, UNRESOLVED_VAR, MOCK_SHADOW
+        BASE_URL, AUTH_SECRET, UNRESOLVED_VAR, MOCK_SHADOW, INVALID_BODY, MISSING_FILE, INVALID_OVERRIDE
     }
 
     public record Issue(Severity severity, Category category, String code, String title, String detail,
@@ -106,7 +110,7 @@ public final class ProjectDoctor {
         Map<String, String> firstItemIdByVar = new LinkedHashMap<>();
 
         scanItems(project, env == null ? "" : env.id(), project.items(), referencesByVar, firstItemIdByVar,
-                scenarioProvidedByRequest);
+                scenarioProvidedByRequest, issues);
         scanGlobals(project, env == null ? "" : env.id(), referencesByVar);
 
         boolean needsBaseUrl = referencesByVar.containsKey("baseUrl");
@@ -181,7 +185,7 @@ public final class ProjectDoctor {
 
     private static void scanItems(Project project, String envId, List<ProjectItem> items,
                                   Map<String, Set<String>> refsByVar, Map<String, String> firstItemIdByVar,
-                                  Map<String, Set<String>> scenarioProvidedByRequest) {
+                                  Map<String, Set<String>> scenarioProvidedByRequest, List<Issue> issues) {
         for (ProjectItem item : items) {
             if (item instanceof Folder folder) {
                 VariableResolver resolver = VariableResolver.forItem(project, envId, folder.id());
@@ -193,15 +197,142 @@ public final class ProjectDoctor {
                 });
                 recordUnresolved(folderTexts, resolver, "folder '" + folder.name() + "'", folder.id(), Set.of(),
                         refsByVar, firstItemIdByVar);
-                scanItems(project, envId, folder.items(), refsByVar, firstItemIdByVar, scenarioProvidedByRequest);
+                scanItems(project, envId, folder.items(), refsByVar, firstItemIdByVar, scenarioProvidedByRequest,
+                        issues);
             } else if (item instanceof RequestItem request) {
                 VariableResolver resolver = VariableResolver.forItem(project, envId, request.id());
                 Set<String> scenarioVars = scenarioProvidedByRequest.getOrDefault(request.id(), Set.of());
                 List<String> texts = collectRequestTexts(request);
                 recordUnresolved(texts, resolver, "request '" + request.name() + "'", request.id(), scenarioVars,
                         refsByVar, firstItemIdByVar);
+                checkRequestBody(request, issues);
+            } else if (item instanceof ScenarioItem scenario) {
+                checkScenarioOverrides(project, scenario, issues);
             }
         }
+    }
+
+    private static void checkRequestBody(RequestItem request, List<Issue> issues) {
+        RequestBody body = request.body();
+        if (body == null || body.type() == BodyType.NONE) {
+            return;
+        }
+        String language = bodyLanguage(body.type());
+        if (language != null) {
+            List<BodyValidator.Issue> syntax = BodyValidator.validate(language, body.text());
+            if (!syntax.isEmpty()) {
+                String format = language.toUpperCase(Locale.ROOT);
+                issues.add(new Issue(Severity.ERROR, Category.INVALID_BODY, "INVALID_BODY",
+                        "Invalid " + format + " body in '" + request.name() + "'",
+                        BodyValidator.formatIssue(language, body.text(), syntax.get(0)),
+                        "",
+                        "Open request '" + request.name() + "' and fix the " + format + " body",
+                        request.id()));
+            }
+            return;
+        }
+        if (body.type() == BodyType.BINARY) {
+            checkFilePath(body.filePath(), "binary body of '" + request.name() + "'", request.id(), issues);
+        } else if (body.type() == BodyType.MULTIPART) {
+            for (FormPart part : body.parts()) {
+                if (part.enabled() && !part.name().isBlank() && part.kind() == PartKind.FILE) {
+                    checkFilePath(part.filePath(),
+                            "multipart field '" + part.name() + "' of '" + request.name() + "'",
+                            request.id(), issues);
+                }
+            }
+        }
+    }
+
+    private static void checkFilePath(String filePath, String where, String itemId, List<Issue> issues) {
+        if (filePath == null || filePath.isBlank()) {
+            issues.add(new Issue(Severity.ERROR, Category.MISSING_FILE, "MISSING_FILE",
+                    "Missing file path in " + where,
+                    "No file is selected for " + where + ".",
+                    "",
+                    "Select an existing file for " + where,
+                    itemId));
+            return;
+        }
+        if (filePath.contains("${")) {
+            return;
+        }
+        try {
+            if (!Files.isRegularFile(Path.of(filePath))) {
+                issues.add(new Issue(Severity.ERROR, Category.MISSING_FILE, "MISSING_FILE",
+                        "File not found in " + where,
+                        "File does not exist or is not a regular file: " + filePath,
+                        "",
+                        "Update the file path for " + where,
+                        itemId));
+            }
+        } catch (InvalidPathException error) {
+            issues.add(new Issue(Severity.ERROR, Category.MISSING_FILE, "MISSING_FILE",
+                    "Invalid file path in " + where,
+                    "Invalid file path: " + filePath,
+                    "",
+                    "Update the file path for " + where,
+                    itemId));
+        }
+    }
+
+    private static void checkScenarioOverrides(Project project, ScenarioItem scenario, List<Issue> issues) {
+        for (Step step : scenario.steps()) {
+            BodyOverride override = step.bodyOverride();
+            if (override == null || step.requestId().isBlank()) {
+                continue;
+            }
+            RequestItem target = project.findItem(step.requestId())
+                    .filter(RequestItem.class::isInstance)
+                    .map(RequestItem.class::cast)
+                    .orElse(null);
+            if (target == null) {
+                continue;
+            }
+            String stepLabel = step.name().isBlank() ? target.name() : step.name();
+            RequestBody baseBody = target.body() == null ? RequestBody.none() : target.body();
+            if (override.mode() == BodyOverride.Mode.PATCH) {
+                boolean hasEnabled = override.fields().stream().anyMatch(FieldOverride::enabled);
+                if (hasEnabled && baseBody.type() != BodyType.JSON && baseBody.type() != BodyType.NONE) {
+                    issues.add(new Issue(Severity.ERROR, Category.INVALID_OVERRIDE, "INVALID_BODY_OVERRIDE",
+                            "PATCH body override on non-JSON request in '" + scenario.name() + "'",
+                            "Step '" + stepLabel + "' patches '" + target.name() + "', whose body type is "
+                                    + baseBody.type() + ". Use Replace instead.",
+                            "",
+                            "Open scenario '" + scenario.name() + "' and switch step '" + stepLabel
+                                    + "' to Replace body",
+                            scenario.id()));
+                }
+            } else if (override.mode() == BodyOverride.Mode.REPLACE) {
+                BodyType effectiveType = baseBody.type().isText() ? baseBody.type() : BodyType.JSON;
+                String language = bodyLanguage(effectiveType);
+                if (language != null) {
+                    List<BodyValidator.Issue> syntax = BodyValidator.validate(language, override.text());
+                    if (!syntax.isEmpty()) {
+                        String format = language.toUpperCase(Locale.ROOT);
+                        issues.add(new Issue(Severity.ERROR, Category.INVALID_OVERRIDE, "INVALID_BODY_OVERRIDE",
+                                "Invalid " + format + " body override in '" + scenario.name() + "'",
+                                "Step '" + stepLabel + "': "
+                                        + BodyValidator.formatIssue(language, override.text(), syntax.get(0)),
+                                "",
+                                "Open scenario '" + scenario.name() + "' and fix the Replace body on step '"
+                                        + stepLabel + "'",
+                                scenario.id()));
+                    }
+                }
+            }
+        }
+    }
+
+    private static String bodyLanguage(BodyType type) {
+        if (type == null) {
+            return null;
+        }
+        return switch (type) {
+            case JSON -> "json";
+            case XML -> "xml";
+            default -> null;
+        };
     }
 
     private static void scanGlobals(Project project, String envId, Map<String, Set<String>> refsByVar) {

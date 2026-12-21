@@ -62,6 +62,7 @@ import io.github.itech_mm.apiro.repository.LastRun;
 import io.github.itech_mm.apiro.repository.OpenProjectsStore;
 import io.github.itech_mm.apiro.service.capture.CapturedValues;
 import io.github.itech_mm.apiro.service.capture.Captures;
+import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.service.history.RequestHistory;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.FailureKind;
@@ -316,6 +317,7 @@ public class WorkspaceController implements Routable {
 	private KeyValueTableView headersTable;
 	private AuthEditorView authEditor;
 	private BodyEditorView bodyEditor;
+	private CollapsibleSectionView bodySection;
 	private ResponsePanelView response;
 
 	private final Map<String, OpenRequest> open = new LinkedHashMap<>();
@@ -851,6 +853,7 @@ public class WorkspaceController implements Routable {
 
 		bodyEditor = bodyEditors.create();
 		CollapsibleSectionView body = sections.create("Body", bodyEditor.getRoot());
+		bodySection = body;
 		bodyEditor.previewProperty().addListener((observable, oldValue, newValue) -> body.setPreview(newValue));
 		body.setPreview(bodyEditor.getPreview());
 		body.setHeaderContent(bodyEditor.getHeader());
@@ -2030,6 +2033,11 @@ public class WorkspaceController implements Routable {
 		OpenRequest state = active;
 		refreshEdits();
 		RequestItem edited = state.draft.withName(find(state).map(RequestItem::name).orElse(state.draft.name()));
+		Optional<BodyEditorView.ValidationError> rawBodyError = BodyEditorView.validateBody(edited.body());
+		if (rawBodyError.isPresent()) {
+			showBodyError(state, rawBodyError.get(), false);
+			return;
+		}
 		PreparedRequest prepared;
 		Project preview;
 		String environmentId;
@@ -2046,6 +2054,11 @@ public class WorkspaceController implements Routable {
 		} catch (RuntimeException e) {
 			runService.remember(state.id, new SendOutcome.Failed(FailureKind.INVALID_REQUEST, message(e)), List.of());
 			showResultOf(state);
+			return;
+		}
+		Optional<BodyEditorView.ValidationError> resolvedBodyError = BodyEditorView.validateBody(prepared.body());
+		if (resolvedBodyError.isPresent()) {
+			showBodyError(state, resolvedBodyError.get(), true);
 			return;
 		}
 		if (prepared.unresolved().isEmpty()) {
@@ -2116,6 +2129,13 @@ public class WorkspaceController implements Routable {
 			} catch (CompletionException e) {
 				return new RequestRunService.Result(new SendOutcome.Failed(FailureKind.INVALID_REQUEST,
 						e.getCause() == null ? message(e) : e.getCause().getMessage()), List.of());
+			}
+			Optional<BodyEditorView.ValidationError> resolvedBodyError = BodyEditorView.validateBody(prepared.body());
+			if (resolvedBodyError.isPresent()) {
+				BodyEditorView.ValidationError error = resolvedBodyError.get();
+				String msg = resolvedBodyMessage(error);
+				Platform.runLater(() -> showBodyErrorDialog(state, error, msg, true));
+				return new RequestRunService.Result(new SendOutcome.Failed(FailureKind.INVALID_REQUEST, msg), List.of());
 			}
 			preparedRef.set(prepared);
 			sentAt.set(System.currentTimeMillis());
@@ -2234,6 +2254,39 @@ public class WorkspaceController implements Routable {
 			response.showSending(runService.startedNanos(active.id));
 		}
 		refreshLastRun();
+	}
+
+	private void showBodyError(OpenRequest state, BodyEditorView.ValidationError error, boolean resolved) {
+		String msg = resolved ? resolvedBodyMessage(error) : error.message();
+		runService.remember(state.id, new SendOutcome.Failed(FailureKind.INVALID_REQUEST, msg), List.of());
+		showResultOf(state);
+		showBodyErrorDialog(state, error, msg, resolved);
+	}
+
+	private void showBodyErrorDialog(OpenRequest state, BodyEditorView.ValidationError error, String msg,
+			boolean resolved) {
+		if (disposed || active != state) {
+			return;
+		}
+		AlertDialog.builder().level(AlertDialog.Level.ERROR).title("Invalid " + error.format() + " body")
+				.message(msg).addOwner(owner())
+				.addButton("OK", () -> focusBodyError(state, resolved ? null : error.issue()))
+				.build().showAsync();
+	}
+
+	private void focusBodyError(OpenRequest state, BodyValidator.Issue issue) {
+		if (disposed || active != state) {
+			return;
+		}
+		if (bodySection != null) {
+			bodySection.setExpanded(true);
+		}
+		Platform.runLater(() -> bodyEditor.revealIssue(issue));
+	}
+
+	private static String resolvedBodyMessage(BodyEditorView.ValidationError error) {
+		return "After resolving variables, the request body is not valid " + error.format() + ".\n"
+				+ error.message();
 	}
 
 	private void confirmUnresolved(List<String> names, Runnable proceed) {

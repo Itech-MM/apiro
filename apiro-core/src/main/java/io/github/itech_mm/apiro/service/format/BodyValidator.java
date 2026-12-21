@@ -19,6 +19,9 @@ public final class BodyValidator {
     public record Issue(int start, int end, String message) {
     }
 
+    public record LineColumn(int line, int column) {
+    }
+
     private BodyValidator() {
     }
 
@@ -34,6 +37,50 @@ public final class BodyValidator {
         };
     }
 
+    public static LineColumn offsetToLineColumn(String text, int offset) {
+        if (text == null || text.isEmpty() || offset <= 0) {
+            return new LineColumn(1, 1);
+        }
+        int target = Math.min(offset, text.length());
+        int line = 1;
+        int column = 1;
+        int i = 0;
+        while (i < target) {
+            char c = text.charAt(i);
+            if (c == '\r') {
+                line++;
+                column = 1;
+                i++;
+                if (i < target && text.charAt(i) == '\n') {
+                    i++;
+                }
+            } else if (c == '\n') {
+                line++;
+                column = 1;
+                i++;
+            } else {
+                column++;
+                i++;
+            }
+        }
+        return new LineColumn(line, column);
+    }
+
+    public static String formatIssue(String language, String text, Issue issue) {
+        String format = switch (language == null ? "" : language.trim().toLowerCase(Locale.ROOT)) {
+            case "json" -> "JSON";
+            case "xml" -> "XML";
+            case "html" -> "HTML";
+            default -> language == null || language.isBlank() ? "body" : language.trim().toUpperCase(Locale.ROOT);
+        };
+        if (issue == null) {
+            return "Invalid " + format + " body";
+        }
+        LineColumn pos = offsetToLineColumn(text, issue.start());
+        String msg = issue.message() == null || issue.message().isBlank() ? "Syntax error" : issue.message();
+        return "Invalid " + format + " body at line " + pos.line() + ", column " + pos.column() + ": " + msg;
+    }
+
     public static List<Issue> validateJson(String text) {
         if (text == null || text.isBlank()) {
             return List.of();
@@ -46,8 +93,11 @@ public final class BodyValidator {
         if (text == null || text.isBlank()) {
             return List.of();
         }
-        String masked = maskVariables(text);
         List<Issue> issues = new ArrayList<>();
+        String masked = maskVariables(text, issues);
+        if (!issues.isEmpty()) {
+            return issues;
+        }
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setNamespaceAware(true);
@@ -90,7 +140,7 @@ public final class BodyValidator {
         return issues;
     }
 
-    private static String maskVariables(String text) {
+    private static String maskVariables(String text, List<Issue> issues) {
         if (text.indexOf("${") < 0) {
             return text;
         }
@@ -100,14 +150,23 @@ public final class BodyValidator {
         while (i < len) {
             if (text.charAt(i) == '$' && i + 1 < len && text.charAt(i + 1) == '{') {
                 int close = text.indexOf('}', i + 2);
-                if (close > i + 2) {
-                    for (int k = i; k <= close; k++) {
-                        char ch = text.charAt(k);
-                        out.append(ch == '\n' || ch == '\r' ? ch : 'x');
-                    }
-                    i = close + 1;
-                    continue;
+                if (close < 0 || close == i + 2) {
+                    int end = close < 0 ? Math.min(len, i + 2) : close + 1;
+                    issues.add(clampedIssue(text, i, end, "Unclosed or empty variable reference"));
+                    return text;
                 }
+                for (int k = i + 2; k < close; k++) {
+                    char ch = text.charAt(k);
+                    if (ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t' || ch == '{') {
+                        issues.add(clampedIssue(text, i, close + 1, "Invalid variable reference"));
+                        return text;
+                    }
+                }
+                for (int k = i; k <= close; k++) {
+                    out.append('x');
+                }
+                i = close + 1;
+                continue;
             }
             out.append(text.charAt(i));
             i++;
