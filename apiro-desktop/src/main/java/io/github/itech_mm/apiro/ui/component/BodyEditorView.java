@@ -7,9 +7,6 @@ import java.util.Map;
 import java.util.Optional;
 
 import io.github.itech_framework.code_editor.CodeEditor;
-import io.github.itech_framework.code_editor.formatting.CodeFormatter;
-import io.github.itech_framework.code_editor.formatting.FormatOptions;
-import io.github.itech_framework.code_editor.internal.BuiltInFormatters;
 import io.github.itech_framework.core.annotations.methods.OnInit;
 import io.github.itech_framework.java_fx.annotations.FxUse;
 import io.github.itech_framework.java_fx.annotations.components.FxComponent;
@@ -19,9 +16,9 @@ import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.service.format.BodyValidator;
-import io.github.itech_mm.apiro.service.format.XmlPretty;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
+import io.github.itech_mm.apiro.ui.editor.EditorConfigManager;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableStyler;
@@ -186,16 +183,7 @@ public class BodyEditorView {
     
     @FXML
     private void onBeautify() {
-        if (selectedType() == BodyType.XML) {
-            XmlPretty.format(editor.getText()).ifPresent(editor::setText);
-            return;
-        }
-        CodeFormatter formatter = BuiltInFormatters.forLanguage(editor.getLanguageDefinition());
-        if (formatter == null) {
-            return;
-        }
-        editor.applyEdits(formatter.format(editor.getText(),
-                new FormatOptions(editor.getTabSize(), editor.isInsertSpaces())));
+        EditorConfigManager.get().format(editor, currentLanguage);
     }
 
     private BodyType selectedType() {
@@ -211,7 +199,6 @@ public class BodyEditorView {
         show(editor, text);
         show(formTable.getRoot(), form);
         show(placeholderLabel, !text && !form);
-        beautifyButton.setVisible(type == BodyType.JSON || type == BodyType.XML);
         placeholderLabel.setText(switch (type) {
             case NONE -> "This request has no body";
             case MULTIPART, BINARY -> "Not available yet";
@@ -225,6 +212,7 @@ public class BodyEditorView {
         } else {
             currentLanguage = "plaintext";
         }
+        beautifyButton.setVisible(text && EditorConfigManager.get().canFormat(currentLanguage));
         String displayedContentType = effectiveContentTypeLabel(type);
         contentTypeLabel.setText(displayedContentType);
         contentTypeLabel.setTooltip(displayedContentType.isBlank() ? null : new Tooltip(displayedContentType));

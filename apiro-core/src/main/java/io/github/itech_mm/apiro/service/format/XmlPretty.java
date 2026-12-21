@@ -39,6 +39,10 @@ public final class XmlPretty {
     }
 
     public static Optional<String> format(String text) {
+        return format(text, 2, true);
+    }
+
+    public static Optional<String> format(String text, int tabSize, boolean insertSpaces) {
         if (text == null || text.isBlank()) {
             return Optional.empty();
         }
@@ -73,7 +77,8 @@ public final class XmlPretty {
             transformer.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, hasDeclaration ? "no" : "yes");
             transformer.setOutputProperty(OutputKeys.INDENT, "yes");
             try {
-                transformer.setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2");
+                int indent = Math.max(1, Math.min(16, insertSpaces ? tabSize : 2));
+                transformer.setOutputProperty("{http://xml.apache.org/xslt}indent-amount", Integer.toString(indent));
             } catch (IllegalArgumentException ignored) {
             }
 
@@ -85,10 +90,38 @@ public final class XmlPretty {
             if (result.endsWith("\n")) {
                 result = result.substring(0, result.length() - 1);
             }
+            if (!insertSpaces) {
+                result = convertLeadingSpacesToTabs(result, 2);
+            }
             return result.isBlank() ? Optional.empty() : Optional.of(result);
         } catch (Exception ignored) {
             return Optional.empty();
         }
+    }
+
+    private static String convertLeadingSpacesToTabs(String text, int spacesPerTab) {
+        String[] lines = text.split("\n", -1);
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) {
+                out.append('\n');
+            }
+            String line = lines[i];
+            int spaces = 0;
+            while (spaces < line.length() && line.charAt(spaces) == ' ') {
+                spaces++;
+            }
+            int tabs = spaces / spacesPerTab;
+            int rem = spaces % spacesPerTab;
+            for (int t = 0; t < tabs; t++) {
+                out.append('\t');
+            }
+            for (int r = 0; r < rem; r++) {
+                out.append(' ');
+            }
+            out.append(line, spaces, line.length());
+        }
+        return out.toString();
     }
 
     private static void stripWhitespaceTextNodes(Node node) {

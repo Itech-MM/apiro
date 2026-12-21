@@ -11,9 +11,6 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 import io.github.itech_framework.code_editor.CodeEditor;
-import io.github.itech_framework.code_editor.formatting.CodeFormatter;
-import io.github.itech_framework.code_editor.formatting.FormatOptions;
-import io.github.itech_framework.code_editor.internal.BuiltInFormatters;
 import io.github.itech_framework.core.annotations.methods.OnInit;
 import io.github.itech_framework.java_fx.annotations.FxUse;
 import io.github.itech_framework.java_fx.annotations.components.FxComponent;
@@ -26,12 +23,12 @@ import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.MockMatch;
 import io.github.itech_mm.apiro.model.MockResponse;
 import io.github.itech_mm.apiro.model.MockRule;
-import io.github.itech_mm.apiro.service.format.XmlPretty;
 import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.mock.MockEngine;
 import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.ui.EditorStyle;
 import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
+import io.github.itech_mm.apiro.ui.editor.EditorConfigManager;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
@@ -938,20 +935,11 @@ public class MockRuleEditorView {
 
     @FXML
     private void onBeautify() {
-        if ("xml".equals(bodyLanguageCombo.getValue())) {
-            XmlPretty.format(bodyEditor.getText()).ifPresent(bodyEditor::setText);
-            return;
-        }
-        CodeFormatter formatter = BuiltInFormatters.forLanguage(bodyEditor.getLanguageDefinition());
-        if (formatter == null) {
-            return;
-        }
-        bodyEditor.applyEdits(formatter.format(bodyEditor.getText(),
-                new FormatOptions(bodyEditor.getTabSize(), bodyEditor.isInsertSpaces())));
+        EditorConfigManager.get().format(bodyEditor, bodyLanguageCombo.getValue());
     }
 
     private static boolean canBeautify(String lang) {
-        return "json".equals(lang) || "xml".equals(lang);
+        return EditorConfigManager.get().canFormat(lang);
     }
 
     private void rebuildGroups() {
