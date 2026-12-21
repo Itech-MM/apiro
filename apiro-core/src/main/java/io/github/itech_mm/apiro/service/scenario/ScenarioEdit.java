@@ -1,16 +1,22 @@
 package io.github.itech_mm.apiro.service.scenario;
 
+import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.project.Inheritance;
+import java.util.Optional;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -37,10 +43,51 @@ public final class ScenarioEdit {
         return withInserted(scenario, requestId, name, scenario.steps().size());
     }
 
+    public static ScenarioItem withAppended(ScenarioItem scenario, Project project, String requestId, String name) {
+        return withInserted(scenario, project, requestId, name, scenario.steps().size());
+    }
+
     public static ScenarioItem withInserted(ScenarioItem scenario, String requestId, String name, int index) {
         List<Step> steps = new ArrayList<>(scenario.steps());
         steps.add(Math.max(0, Math.min(index, steps.size())), Step.of(requestId, name));
         return rebuilt(scenario, steps);
+    }
+
+    public static ScenarioItem withInserted(ScenarioItem scenario, Project project, String requestId, String name,
+                                            int index) {
+        List<Step> steps = new ArrayList<>(scenario.steps());
+        steps.add(Math.max(0, Math.min(index, steps.size())), snapshotStep(project, requestId, name));
+        return rebuilt(scenario, steps);
+    }
+
+    public static Step snapshotStep(Project project, String requestId, String name) {
+        if (project == null || requestId == null || requestId.isBlank()) {
+            return Step.of(requestId, name);
+        }
+        Optional<RequestItem> found = project.findItem(requestId)
+                .filter(RequestItem.class::isInstance)
+                .map(RequestItem.class::cast);
+        if (found.isEmpty()) {
+            return Step.of(requestId, name);
+        }
+        RequestItem request = found.get();
+        Optional<Inheritance.Effective> effective = Inheritance.forItem(project, requestId);
+        List<KeyValue> headers = new ArrayList<>();
+        for (KeyValue entry : effective.map(Inheritance.Effective::headers).orElse(request.headers())) {
+            headers.add(new KeyValue(entry.key(), entry.value(), entry.enabled()));
+        }
+        List<KeyValue> query = new ArrayList<>();
+        for (KeyValue entry : request.query()) {
+            query.add(new KeyValue(entry.key(), entry.value(), entry.enabled()));
+        }
+        String urlOverride = request.url() == null ? "" : request.url();
+        RequestBody body = request.body();
+        BodyOverride bodyOverride = body != null && body.type().isText() && !body.text().isBlank()
+                ? BodyOverride.replace(body.text())
+                : null;
+        AuthConfig auth = effective.map(Inheritance.Effective::auth).orElse(request.auth());
+        return new Step(null, requestId, name, null, null, headers, query, urlOverride, 0, null, 0, 0,
+                bodyOverride, auth);
     }
 
     public static ScenarioItem withoutStep(ScenarioItem scenario, String stepId) {

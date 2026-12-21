@@ -1,15 +1,5 @@
 package io.github.itech_mm.apiro.ui.scenario;
 
-import io.github.itech_mm.apiro.model.Edge;
-import io.github.itech_mm.apiro.model.RequestItem;
-import io.github.itech_mm.apiro.model.ScenarioItem;
-import io.github.itech_mm.apiro.model.Step;
-import io.github.itech_mm.apiro.service.scenario.ScenarioGraph;
-import io.github.itech_mm.apiro.service.scenario.StepResult;
-import io.github.itech_mm.apiro.service.scenario.StepSummary;
-import io.github.itech_mm.apiro.service.scenario.VariableUsage;
-import io.github.itech_mm.apiro.service.settings.AppSettings;
-import io.github.itech_mm.apiro.service.settings.GridUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,6 +10,17 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.prefs.Preferences;
+
+import io.github.itech_mm.apiro.model.Edge;
+import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.service.scenario.ScenarioGraph;
+import io.github.itech_mm.apiro.service.scenario.StepResult;
+import io.github.itech_mm.apiro.service.scenario.StepSummary;
+import io.github.itech_mm.apiro.service.scenario.VariableUsage;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
+import io.github.itech_mm.apiro.service.settings.GridUnit;
 import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
@@ -27,8 +28,8 @@ import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
-import javafx.beans.property.DoubleProperty;
 import javafx.beans.InvalidationListener;
+import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
@@ -44,7 +45,6 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
-import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.Dragboard;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
@@ -98,8 +98,8 @@ final class DiagramView extends StackPane {
     private static final double NODE_HEIGHT = 100;
     private static final double GAP = 80;
     private static final double ROW_GAP = 70;
-    private static final double GRAPH_GAP = 168;
-    private static final double GRAPH_ROW_GAP = 92;
+    private static final double GRAPH_GAP = 184;
+    private static final double GRAPH_ROW_GAP = 104;
     private static final double MARGIN = 40;
     private static final double TARGET_ZOOM = 0.8;
     private static final int MIN_COLUMNS = 2;
@@ -248,7 +248,10 @@ final class DiagramView extends StackPane {
         fit.setOnAction(event -> fit(MIN_ZOOM));
         arrangeButton = tool("Auto layout");
         arrangeButton.setTooltip(new Tooltip("Reset the cards to the automatic layout"));
-        arrangeButton.setOnAction(event -> support.autoArrange());
+        arrangeButton.setOnAction(event -> {
+            support.autoArrange();
+            fit(MIN_ZOOM);
+        });
         arrangeButton.setVisible(false);
         arrangeButton.setManaged(false);
         zoomTools = new HBox(4, zoomOut, zoomLabel, zoomIn, fit, gridButton, arrangeButton);
@@ -399,8 +402,7 @@ final class DiagramView extends StackPane {
         boundedLoopEdgeIds.clear();
 
         ScenarioGraph.Plan plan = nextScenario == null || steps.isEmpty() ? null : ScenarioGraph.plan(nextScenario);
-        graphMode = nextScenario != null && !nextScenario.edges().isEmpty()
-                && (plan == null || !plan.valid() || plan.isBranched());
+        graphMode = nextScenario != null && !nextScenario.edges().isEmpty();
 
         if (plan != null && !plan.valid()) {
             collectCycleEdges(nextScenario, cycleEdgeIds);
@@ -754,6 +756,7 @@ final class DiagramView extends StackPane {
                 break;
             }
         }
+        Set<String> directOutgoing = directOutgoingOf(selectedId);
         for (VariableUsage.Link link : usage.links()) {
             boolean inbound;
             boolean visible;
@@ -765,14 +768,46 @@ final class DiagramView extends StackPane {
             } else if (selectedId == null) {
                 inbound = false;
                 visible = false;
+            } else if (link.toStepId().equals(selectedId)) {
+                StepResult.State producer = support.state(link.fromStepId());
+                StepResult.State target = support.state(selectedId);
+                boolean targetRan = target == StepResult.State.PASSED || target == StepResult.State.FAILED
+                        || target == StepResult.State.RUNNING;
+                boolean producerSkipped = producer == StepResult.State.SKIPPED
+                        || producer == StepResult.State.CANCELLED;
+                inbound = true;
+                visible = !(targetRan && producerSkipped);
+            } else if (link.fromStepId().equals(selectedId)) {
+                inbound = false;
+                visible = directOutgoing.contains(link.toStepId());
             } else {
-                inbound = link.toStepId().equals(selectedId);
-                visible = inbound || link.fromStepId().equals(selectedId);
+                inbound = false;
+                visible = false;
             }
             if (visible) {
                 addDataLink(link, inbound, lanes);
             }
         }
+    }
+
+    private Set<String> directOutgoingOf(String stepId) {
+        Set<String> result = new HashSet<>();
+        if (stepId == null) {
+            return result;
+        }
+        if (scenario == null || scenario.edges().isEmpty()) {
+            int idx = indexOf(stepId);
+            if (idx >= 0 && idx + 1 < steps.size()) {
+                result.add(steps.get(idx + 1).id());
+            }
+            return result;
+        }
+        for (Edge edge : scenario.edges()) {
+            if (edge.from().equals(stepId)) {
+                result.add(edge.to());
+            }
+        }
+        return result;
     }
 
     private void addDataLink(VariableUsage.Link link, boolean inbound, int[] lanes) {
@@ -1855,7 +1890,8 @@ final class DiagramView extends StackPane {
             if (!partial.isEmpty()) {
                 tips.add("Only set on some paths into this step: " + String.join(", ", partial));
             }
-            warnTip.setText(String.join("\n", tips));
+            String warnText = String.join("\n", tips);
+            warnTip.setText(warnText);
             if (state == StepResult.State.RUNNING) {
                 pulse.play();
             } else {
@@ -1870,8 +1906,10 @@ final class DiagramView extends StackPane {
             String address = request.isPresent() ? request.get().method().name() + " " + url.getText() : "";
             String detail = support.detail(step.id());
             String passNote = passes > 1 ? "Passes: " + passes + "\n" : "";
-            updateTip((detail.isEmpty() ? (address + (passNote.isEmpty() ? "" : "\n" + passNote))
-                    : (address + "\n\n" + passNote + detail)).trim());
+            String baseTip = detail.isEmpty() ? (address + (passNote.isEmpty() ? "" : "\n" + passNote))
+                    : (address + "\n\n" + passNote + detail);
+            String warnNote = warnText.isEmpty() ? "" : "\n\nWarning:\n" + warnText;
+            updateTip((baseTip.trim() + warnNote).trim());
             syncSelected();
         }
     }

@@ -963,7 +963,7 @@ public final class ScenarioPane extends BorderPane {
             return;
         }
         selectedEdgeId = null;
-        ScenarioItem next = ScenarioEdit.withAppended(current, requestId, "");
+        ScenarioItem next = ScenarioEdit.withAppended(current, host.project(), requestId, "");
         commit(next, true);
         selectStep(next.steps().get(next.steps().size() - 1).id());
     }
@@ -974,7 +974,7 @@ public final class ScenarioPane extends BorderPane {
         }
         selectedEdgeId = null;
         int targetIndex = Math.max(0, Math.min(index, current.steps().size()));
-        ScenarioItem next = ScenarioEdit.withInserted(current, requestId, "", targetIndex);
+        ScenarioItem next = ScenarioEdit.withInserted(current, host.project(), requestId, "", targetIndex);
         String addedId = next.steps().get(targetIndex).id();
         if (x != null && y != null) {
             next = ScenarioEdit.withStepPosition(next, addedId, x, y);

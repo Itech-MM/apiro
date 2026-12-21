@@ -110,187 +110,501 @@ final class DiagramLayout {
         }
         List<Step> steps = scenario.steps();
         Map<String, Integer> stepOrder = new HashMap<>();
+        Set<String> stepIds = new HashSet<>();
         for (int i = 0; i < steps.size(); i++) {
             stepOrder.put(steps.get(i).id(), i);
+            stepIds.add(steps.get(i).id());
         }
+        List<Edge> rawEdges = scenario.edges().isEmpty() ? linearEdges(steps) : scenario.edges();
         ScenarioGraph.Plan plan = ScenarioGraph.plan(scenario);
-        Map<String, Integer> rank = plan.valid()
-                ? validRanks(plan)
-                : fallbackRanks(steps, scenario.edges());
+        List<Edge> forwardEdges = plan.valid() && !scenario.edges().isEmpty()
+                ? validForwardEdges(plan)
+                : acyclicForwardEdges(steps, stepIds, rawEdges);
 
-        int maxCol = 0;
-        Map<Integer, List<String>> columns = new LinkedHashMap<>();
-        for (Step step : steps) {
-            int col = rank.getOrDefault(step.id(), 0);
-            maxCol = Math.max(maxCol, col);
-            columns.computeIfAbsent(col, k -> new ArrayList<>()).add(step.id());
-        }
-
-        Map<String, Double> rowSlot = new HashMap<>();
-        Map<String, List<Edge>> outgoing = outgoingMap(steps, scenario.edges());
-        Map<String, List<Edge>> incoming = incomingMap(steps, scenario.edges());
-        for (int col = 0; col <= maxCol; col++) {
-            List<String> ids = columns.getOrDefault(col, List.of());
-            if (col > 0 && ids.size() > 1) {
-                ids.sort(Comparator
-                        .comparingDouble((String id) -> barycenter(id, incoming, rowSlot))
-                        .thenComparingInt(id -> edgePriority(id, incoming, outgoing))
-                        .thenComparingInt(id -> stepOrder.getOrDefault(id, 0)));
-            }
-            for (int r = 0; r < ids.size(); r++) {
-                rowSlot.put(ids.get(r), (double) r);
+        Map<String, List<Edge>> outgoing = new HashMap<>();
+        Map<String, List<Edge>> incoming = new HashMap<>();
+        for (Edge edge : forwardEdges) {
+            if (stepIds.contains(edge.from()) && stepIds.contains(edge.to()) && !edge.from().equals(edge.to())) {
+                outgoing.computeIfAbsent(edge.from(), k -> new ArrayList<>()).add(edge);
+                incoming.computeIfAbsent(edge.to(), k -> new ArrayList<>()).add(edge);
             }
         }
 
-        int maxRows = 1;
-        for (List<String> ids : columns.values()) {
-            maxRows = Math.max(maxRows, ids.size());
-        }
-        double totalHeight = maxRows * nodeHeight + (maxRows - 1) * gapY;
-        double totalWidth = (maxCol + 1) * nodeWidth + maxCol * gapX;
+        List<List<String>> components = connectedComponents(steps, outgoing, incoming, stepOrder);
         Map<String, Point> positions = new LinkedHashMap<>();
-        for (int col = 0; col <= maxCol; col++) {
-            List<String> ids = columns.getOrDefault(col, List.of());
-            if (ids.isEmpty()) {
-                continue;
+        double maxWidth = nodeWidth;
+        double nextY = 0;
+        double componentGap = Math.max(gapY * 1.35, 96.0);
+
+        for (List<String> component : components) {
+            GraphLayout part = layoutComponent(component, outgoing, stepOrder,
+                    nodeWidth, nodeHeight, gapX, gapY);
+            for (Map.Entry<String, Point> entry : part.positions().entrySet()) {
+                Point p = entry.getValue();
+                positions.put(entry.getKey(), new Point(p.x(), p.y() + nextY));
             }
-            double colHeight = ids.size() * nodeHeight + (ids.size() - 1) * gapY;
-            double startY = (totalHeight - colHeight) / 2.0;
-            double x = col * (nodeWidth + gapX);
-            for (int r = 0; r < ids.size(); r++) {
-                double y = startY + r * (nodeHeight + gapY);
-                positions.put(ids.get(r), new Point(x, y));
-            }
+            maxWidth = Math.max(maxWidth, part.width());
+            nextY += part.height() + componentGap;
         }
-        return new GraphLayout(Map.copyOf(positions), Math.max(nodeWidth, totalWidth),
-                Math.max(nodeHeight, totalHeight));
+        double totalHeight = Math.max(nodeHeight, nextY - componentGap);
+        return new GraphLayout(Map.copyOf(positions), maxWidth, totalHeight);
     }
 
-    private static Map<String, Integer> validRanks(ScenarioGraph.Plan plan) {
-        Map<String, Integer> rank = new HashMap<>();
+    private static List<Edge> linearEdges(List<Step> steps) {
+        List<Edge> list = new ArrayList<>();
+        for (int i = 1; i < steps.size(); i++) {
+            list.add(new Edge(steps.get(i - 1).id(), steps.get(i).id()));
+        }
+        return list;
+    }
+
+    private static List<Edge> validForwardEdges(ScenarioGraph.Plan plan) {
+        List<Edge> result = new ArrayList<>();
         for (Step step : plan.steps()) {
-            int r = rank.getOrDefault(step.id(), 0);
-            rank.putIfAbsent(step.id(), r);
             for (Edge edge : plan.outgoingOf(step.id())) {
-                if (plan.isLoopEdge(edge)) {
-                    continue;
+                if (!plan.isLoopEdge(edge)) {
+                    result.add(edge);
                 }
-                rank.put(edge.to(), Math.max(rank.getOrDefault(edge.to(), 0), r + 1));
             }
         }
-        return rank;
+        return result;
     }
 
-    private static Map<String, Integer> fallbackRanks(List<Step> steps, List<Edge> edges) {
-        Map<String, List<String>> adj = new HashMap<>();
+    private static List<Edge> acyclicForwardEdges(List<Step> steps, Set<String> stepIds, List<Edge> edges) {
+        Map<String, List<Edge>> adj = new HashMap<>();
         Map<String, Integer> inDegree = new HashMap<>();
         for (Step step : steps) {
             inDegree.put(step.id(), 0);
         }
         for (Edge edge : edges) {
-            if (inDegree.containsKey(edge.from()) && inDegree.containsKey(edge.to())
-                    && !edge.from().equals(edge.to())) {
-                adj.computeIfAbsent(edge.from(), k -> new ArrayList<>()).add(edge.to());
-                inDegree.merge(edge.to(), 1, Integer::sum);
+            if (!stepIds.contains(edge.from()) || !stepIds.contains(edge.to())) {
+                continue;
+            }
+            if (edge.from().equals(edge.to()) || edge.isLoopConfigured()) {
+                continue;
+            }
+            adj.computeIfAbsent(edge.from(), k -> new ArrayList<>()).add(edge);
+            inDegree.merge(edge.to(), 1, Integer::sum);
+        }
+        Map<String, Integer> color = new HashMap<>();
+        Set<Edge> backEdges = new HashSet<>();
+        for (Step step : steps) {
+            if (inDegree.get(step.id()) == 0 && color.getOrDefault(step.id(), 0) == 0) {
+                markBackEdges(step.id(), adj, color, backEdges);
             }
         }
-        Map<String, Integer> rank = new HashMap<>();
+        for (Step step : steps) {
+            if (color.getOrDefault(step.id(), 0) == 0) {
+                markBackEdges(step.id(), adj, color, backEdges);
+            }
+        }
+        List<Edge> result = new ArrayList<>();
+        for (Edge edge : edges) {
+            if (!stepIds.contains(edge.from()) || !stepIds.contains(edge.to())) {
+                continue;
+            }
+            if (edge.from().equals(edge.to()) || edge.isLoopConfigured() || backEdges.contains(edge)) {
+                continue;
+            }
+            result.add(edge);
+        }
+        return result;
+    }
+
+    private static void markBackEdges(String u, Map<String, List<Edge>> adj, Map<String, Integer> color,
+                                      Set<Edge> backEdges) {
+        color.put(u, 1);
+        for (Edge edge : adj.getOrDefault(u, List.of())) {
+            int state = color.getOrDefault(edge.to(), 0);
+            if (state == 1) {
+                backEdges.add(edge);
+            } else if (state == 0) {
+                markBackEdges(edge.to(), adj, color, backEdges);
+            }
+        }
+        color.put(u, 2);
+    }
+
+    private static List<List<String>> connectedComponents(List<Step> steps, Map<String, List<Edge>> outgoing,
+                                                          Map<String, List<Edge>> incoming,
+                                                          Map<String, Integer> stepOrder) {
         Set<String> visited = new HashSet<>();
-        ArrayDeque<String> queue = new ArrayDeque<>();
+        List<List<String>> components = new ArrayList<>();
         for (Step step : steps) {
-            if (inDegree.get(step.id()) == 0) {
-                visited.add(step.id());
-                rank.put(step.id(), 0);
-                queue.add(step.id());
+            if (!visited.add(step.id())) {
+                continue;
             }
-        }
-        while (!queue.isEmpty()) {
-            String u = queue.poll();
-            int nextRank = rank.get(u) + 1;
-            for (String v : adj.getOrDefault(u, List.of())) {
-                if (visited.add(v)) {
-                    rank.put(v, nextRank);
-                    queue.add(v);
-                }
-            }
-        }
-        int orphanRank = rank.values().stream().mapToInt(Integer::intValue).max().orElse(-1) + 1;
-        for (Step step : steps) {
-            if (!visited.contains(step.id())) {
-                visited.add(step.id());
-                rank.put(step.id(), orphanRank);
-                queue.add(step.id());
-                while (!queue.isEmpty()) {
-                    String u = queue.poll();
-                    int nextRank = rank.get(u) + 1;
-                    for (String v : adj.getOrDefault(u, List.of())) {
-                        if (visited.add(v)) {
-                            rank.put(v, nextRank);
-                            queue.add(v);
-                        }
+            List<String> comp = new ArrayList<>();
+            ArrayDeque<String> queue = new ArrayDeque<>();
+            queue.add(step.id());
+            while (!queue.isEmpty()) {
+                String u = queue.poll();
+                comp.add(u);
+                for (Edge e : outgoing.getOrDefault(u, List.of())) {
+                    if (visited.add(e.to())) {
+                        queue.add(e.to());
                     }
                 }
-                orphanRank = rank.values().stream().mapToInt(Integer::intValue).max().orElse(orphanRank) + 1;
+                for (Edge e : incoming.getOrDefault(u, List.of())) {
+                    if (visited.add(e.from())) {
+                        queue.add(e.from());
+                    }
+                }
             }
+            comp.sort(Comparator.comparingInt(id -> stepOrder.getOrDefault(id, 0)));
+            components.add(comp);
+        }
+        components.sort(Comparator
+                .comparingInt((List<String> c) -> -c.size())
+                .thenComparingInt(c -> stepOrder.getOrDefault(c.get(0), 0)));
+        return components;
+    }
+
+    private static GraphLayout layoutComponent(List<String> component, Map<String, List<Edge>> outgoing,
+                                               Map<String, Integer> stepOrder,
+                                               double nodeWidth, double nodeHeight, double gapX, double gapY) {
+        Set<String> compSet = new HashSet<>(component);
+        Set<String> verticalPairs = findBypassVerticalEdges(component, compSet, outgoing);
+        Map<String, List<Edge>> rankOut = new HashMap<>();
+        for (String id : component) {
+            List<Edge> filtered = new ArrayList<>();
+            for (Edge edge : outgoing.getOrDefault(id, List.of())) {
+                if (compSet.contains(edge.to()) && !verticalPairs.contains(id + "->" + edge.to())) {
+                    filtered.add(edge);
+                }
+            }
+            if (!filtered.isEmpty()) {
+                rankOut.put(id, filtered);
+            }
+        }
+        Map<String, Integer> rank = longestPathRanks(component, compSet, rankOut);
+        verticalPairs.removeIf(pair -> {
+            int arrow = pair.indexOf("->");
+            String from = pair.substring(0, arrow);
+            String to = pair.substring(arrow + 2);
+            return !rank.getOrDefault(from, 0).equals(rank.getOrDefault(to, 0));
+        });
+        int maxCol = 0;
+        Map<Integer, List<String>> columns = new LinkedHashMap<>();
+        for (String id : component) {
+            int col = rank.getOrDefault(id, 0);
+            maxCol = Math.max(maxCol, col);
+            columns.computeIfAbsent(col, k -> new ArrayList<>()).add(id);
+        }
+
+        Map<String, List<String>> vOut = new HashMap<>();
+        Map<String, List<String>> vIn = new HashMap<>();
+        Set<String> dummies = new HashSet<>();
+        Map<String, Integer> priorityMap = new HashMap<>();
+        for (String id : component) {
+            List<Edge> out = outgoing.getOrDefault(id, List.of());
+            for (int i = 0; i < out.size(); i++) {
+                String to = out.get(i).to();
+                if (compSet.contains(to)) {
+                    priorityMap.merge(id + "->" + to, i, Math::min);
+                }
+            }
+        }
+        int dummySeq = 0;
+        Set<String> seenPairs = new HashSet<>();
+        for (String from : component) {
+            int fromCol = rank.getOrDefault(from, 0);
+            for (Edge edge : outgoing.getOrDefault(from, List.of())) {
+                String to = edge.to();
+                if (!compSet.contains(to) || verticalPairs.contains(from + "->" + to)) {
+                    continue;
+                }
+                int toCol = rank.getOrDefault(to, 0);
+                if (toCol <= fromCol || !seenPairs.add(from + "->" + to)) {
+                    continue;
+                }
+                int prio = priorityMap.getOrDefault(from + "->" + to, Integer.MAX_VALUE);
+                if (toCol == fromCol + 1) {
+                    vOut.computeIfAbsent(from, k -> new ArrayList<>()).add(to);
+                    vIn.computeIfAbsent(to, k -> new ArrayList<>()).add(from);
+                } else {
+                    String prev = from;
+                    for (int c = fromCol + 1; c < toCol; c++) {
+                        String dummy = "\u0000d" + (dummySeq++);
+                        dummies.add(dummy);
+                        columns.computeIfAbsent(c, k -> new ArrayList<>()).add(dummy);
+                        priorityMap.put(prev + "->" + dummy, prio);
+                        priorityMap.put(dummy + "->" + to, prio);
+                        vOut.computeIfAbsent(prev, k -> new ArrayList<>()).add(dummy);
+                        vIn.computeIfAbsent(dummy, k -> new ArrayList<>()).add(prev);
+                        prev = dummy;
+                    }
+                    vOut.computeIfAbsent(prev, k -> new ArrayList<>()).add(to);
+                    vIn.computeIfAbsent(to, k -> new ArrayList<>()).add(prev);
+                }
+            }
+        }
+
+        Map<String, Double> slot = new HashMap<>();
+        for (int col = 0; col <= maxCol; col++) {
+            List<String> ids = columns.getOrDefault(col, List.of());
+            for (int r = 0; r < ids.size(); r++) {
+                slot.put(ids.get(r), (double) r);
+            }
+        }
+        for (int pass = 0; pass < 4; pass++) {
+            if (pass % 2 == 0) {
+                for (int col = 1; col <= maxCol; col++) {
+                    List<String> ids = columns.getOrDefault(col, List.of());
+                    if (ids.size() > 1) {
+                        sortLayer(ids, vIn, slot, priorityMap, stepOrder, true);
+                    }
+                    updateSlots(ids, slot);
+                }
+            } else {
+                for (int col = maxCol - 1; col >= 0; col--) {
+                    List<String> ids = columns.getOrDefault(col, List.of());
+                    if (ids.size() > 1) {
+                        sortLayer(ids, vOut, slot, priorityMap, stepOrder, false);
+                    }
+                    updateSlots(ids, slot);
+                }
+            }
+        }
+
+        double dummyHeight = Math.max(28.0, Math.min(48.0, gapY * 0.45));
+        Map<String, Double> centerY = new HashMap<>();
+        for (int col = 0; col <= maxCol; col++) {
+            List<String> ids = columns.getOrDefault(col, List.of());
+            if (ids.isEmpty()) {
+                continue;
+            }
+            double[] heights = layerHeights(ids, dummies, nodeHeight, dummyHeight);
+            double[] seps = layerSeparations(ids, dummies, heights, gapY);
+            double span = 0;
+            for (double sep : seps) {
+                span += sep;
+            }
+            double cur = -span / 2.0;
+            centerY.put(ids.get(0), cur);
+            for (int i = 1; i < ids.size(); i++) {
+                cur += seps[i - 1];
+                centerY.put(ids.get(i), cur);
+            }
+        }
+
+        for (int sweep = 0; sweep < 4; sweep++) {
+            if (sweep % 2 == 0) {
+                for (int col = 1; col <= maxCol; col++) {
+                    alignLayer(columns.getOrDefault(col, List.of()), vIn, centerY, dummies, nodeHeight,
+                            dummyHeight, gapY);
+                }
+            } else {
+                for (int col = maxCol - 1; col >= 0; col--) {
+                    alignLayer(columns.getOrDefault(col, List.of()), vOut, centerY, dummies, nodeHeight,
+                            dummyHeight, gapY);
+                }
+            }
+        }
+
+        double minY = Double.POSITIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        for (String id : component) {
+            double y = centerY.getOrDefault(id, 0.0) - nodeHeight / 2.0;
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y + nodeHeight);
+        }
+        if (minY == Double.POSITIVE_INFINITY) {
+            minY = 0;
+            maxY = nodeHeight;
+        }
+        Map<String, Point> positions = new LinkedHashMap<>();
+        for (int col = 0; col <= maxCol; col++) {
+            double x = col * (nodeWidth + gapX);
+            for (String id : columns.getOrDefault(col, List.of())) {
+                if (!dummies.contains(id)) {
+                    double y = centerY.getOrDefault(id, 0.0) - nodeHeight / 2.0 - minY;
+                    positions.put(id, new Point(x, y));
+                }
+            }
+        }
+        double totalWidth = Math.max(nodeWidth, (maxCol + 1) * nodeWidth + maxCol * gapX);
+        double totalHeight = Math.max(nodeHeight, maxY - minY);
+        return new GraphLayout(positions, totalWidth, totalHeight);
+    }
+
+    private static Set<String> findBypassVerticalEdges(List<String> component, Set<String> compSet,
+                                                       Map<String, List<Edge>> outgoing) {
+        Map<String, Set<String>> distinctIn = new HashMap<>();
+        Map<String, Set<String>> distinctOut = new HashMap<>();
+        Set<String> directPairs = new HashSet<>();
+        for (String from : component) {
+            for (Edge edge : outgoing.getOrDefault(from, List.of())) {
+                String to = edge.to();
+                if (!compSet.contains(to) || from.equals(to)) {
+                    continue;
+                }
+                directPairs.add(from + "->" + to);
+                distinctOut.computeIfAbsent(from, k -> new HashSet<>()).add(to);
+                distinctIn.computeIfAbsent(to, k -> new HashSet<>()).add(from);
+            }
+        }
+        Map<String, List<String>> candidates = new HashMap<>();
+        for (String mid : component) {
+            Set<String> in = distinctIn.getOrDefault(mid, Set.of());
+            Set<String> out = distinctOut.getOrDefault(mid, Set.of());
+            if (in.size() != 1 || out.size() != 1) {
+                continue;
+            }
+            String parent = in.iterator().next();
+            String child = out.iterator().next();
+            if (!parent.equals(child) && directPairs.contains(parent + "->" + child)) {
+                candidates.computeIfAbsent(parent + "->" + child, k -> new ArrayList<>()).add(mid + "->" + child);
+            }
+        }
+        Set<String> vertical = new HashSet<>();
+        for (List<String> list : candidates.values()) {
+            if (list.size() == 1) {
+                vertical.add(list.get(0));
+            }
+        }
+        return vertical;
+    }
+
+    private static Map<String, Integer> longestPathRanks(List<String> component, Set<String> compSet,
+                                                         Map<String, List<Edge>> outgoing) {
+        Map<String, Integer> inDegree = new HashMap<>();
+        for (String id : component) {
+            inDegree.put(id, 0);
+        }
+        for (String from : component) {
+            for (Edge edge : outgoing.getOrDefault(from, List.of())) {
+                if (compSet.contains(edge.to())) {
+                    inDegree.merge(edge.to(), 1, Integer::sum);
+                }
+            }
+        }
+        ArrayDeque<String> ready = new ArrayDeque<>();
+        Map<String, Integer> rank = new HashMap<>();
+        for (String id : component) {
+            if (inDegree.get(id) == 0) {
+                ready.add(id);
+                rank.put(id, 0);
+            }
+        }
+        while (!ready.isEmpty()) {
+            String u = ready.poll();
+            int nextRank = rank.getOrDefault(u, 0) + 1;
+            for (Edge edge : outgoing.getOrDefault(u, List.of())) {
+                String v = edge.to();
+                if (!compSet.contains(v)) {
+                    continue;
+                }
+                rank.put(v, Math.max(rank.getOrDefault(v, 0), nextRank));
+                if (inDegree.merge(v, -1, Integer::sum) == 0) {
+                    ready.add(v);
+                }
+            }
+        }
+        for (String id : component) {
+            rank.putIfAbsent(id, 0);
         }
         return rank;
     }
 
-    private static Map<String, List<Edge>> outgoingMap(List<Step> steps, List<Edge> edges) {
-        Map<String, List<Edge>> map = new HashMap<>();
-        if (edges.isEmpty()) {
-            for (int i = 1; i < steps.size(); i++) {
-                Edge e = new Edge(steps.get(i - 1).id(), steps.get(i).id());
-                map.computeIfAbsent(e.from(), k -> new ArrayList<>()).add(e);
+    private static void sortLayer(List<String> ids, Map<String, List<String>> neighbors, Map<String, Double> slot,
+                                  Map<String, Integer> priorityMap, Map<String, Integer> stepOrder,
+                                  boolean useIncomingPriority) {
+        Map<String, Double> bary = new HashMap<>();
+        Map<String, Integer> prio = new HashMap<>();
+        for (String id : ids) {
+            bary.put(id, barycenter(id, neighbors, slot));
+            int best = Integer.MAX_VALUE;
+            if (useIncomingPriority) {
+                for (String n : neighbors.getOrDefault(id, List.of())) {
+                    best = Math.min(best, priorityMap.getOrDefault(n + "->" + id, Integer.MAX_VALUE));
+                }
             }
-            return map;
+            prio.put(id, best);
         }
-        for (Edge edge : edges) {
-            map.computeIfAbsent(edge.from(), k -> new ArrayList<>()).add(edge);
-        }
-        return map;
+        ids.sort(Comparator
+                .comparingDouble((String id) -> bary.getOrDefault(id, 0.0))
+                .thenComparingInt(id -> prio.getOrDefault(id, Integer.MAX_VALUE))
+                .thenComparingDouble(id -> slot.getOrDefault(id, 0.0))
+                .thenComparingInt(id -> stepOrder.getOrDefault(id, Integer.MAX_VALUE)));
     }
 
-    private static Map<String, List<Edge>> incomingMap(List<Step> steps, List<Edge> edges) {
-        Map<String, List<Edge>> map = new HashMap<>();
-        if (edges.isEmpty()) {
-            for (int i = 1; i < steps.size(); i++) {
-                Edge e = new Edge(steps.get(i - 1).id(), steps.get(i).id());
-                map.computeIfAbsent(e.to(), k -> new ArrayList<>()).add(e);
-            }
-            return map;
+    private static void updateSlots(List<String> ids, Map<String, Double> slot) {
+        for (int r = 0; r < ids.size(); r++) {
+            slot.put(ids.get(r), (double) r);
         }
-        for (Edge edge : edges) {
-            map.computeIfAbsent(edge.to(), k -> new ArrayList<>()).add(edge);
-        }
-        return map;
     }
 
-    private static double barycenter(String stepId, Map<String, List<Edge>> incoming, Map<String, Double> rowSlot) {
-        List<Edge> parents = incoming.getOrDefault(stepId, List.of());
+    private static double barycenter(String id, Map<String, List<String>> neighbors, Map<String, Double> values) {
+        List<String> list = neighbors.getOrDefault(id, List.of());
         double sum = 0;
         int count = 0;
-        for (Edge edge : parents) {
-            Double slot = rowSlot.get(edge.from());
-            if (slot != null) {
-                sum += slot;
+        for (String n : list) {
+            Double v = values.get(n);
+            if (v != null) {
+                sum += v;
                 count++;
             }
         }
-        return count == 0 ? 0 : sum / count;
+        return count == 0 ? values.getOrDefault(id, 0.0) : sum / count;
     }
 
-    private static int edgePriority(String stepId, Map<String, List<Edge>> incoming, Map<String, List<Edge>> outgoing) {
-        int best = Integer.MAX_VALUE;
-        for (Edge in : incoming.getOrDefault(stepId, List.of())) {
-            List<Edge> siblings = outgoing.getOrDefault(in.from(), List.of());
-            for (int i = 0; i < siblings.size(); i++) {
-                if (siblings.get(i).to().equals(stepId)) {
-                    best = Math.min(best, i);
-                }
+    private static double[] layerHeights(List<String> ids, Set<String> dummies, double nodeHeight, double dummyHeight) {
+        double[] heights = new double[ids.size()];
+        for (int i = 0; i < ids.size(); i++) {
+            heights[i] = dummies.contains(ids.get(i)) ? dummyHeight : nodeHeight;
+        }
+        return heights;
+    }
+
+    private static double[] layerSeparations(List<String> ids, Set<String> dummies, double[] heights, double gapY) {
+        double[] seps = new double[Math.max(0, ids.size() - 1)];
+        for (int i = 0; i < seps.length; i++) {
+            boolean anyDummy = dummies.contains(ids.get(i)) || dummies.contains(ids.get(i + 1));
+            double gap = anyDummy ? Math.max(36.0, gapY * 0.55) : gapY;
+            seps[i] = (heights[i] + heights[i + 1]) / 2.0 + gap;
+        }
+        return seps;
+    }
+
+    private static void alignLayer(List<String> ids, Map<String, List<String>> neighbors,
+                                   Map<String, Double> centerY, Set<String> dummies,
+                                   double nodeHeight, double dummyHeight, double gapY) {
+        int n = ids.size();
+        if (n == 0) {
+            return;
+        }
+        double[] desired = new double[n];
+        for (int i = 0; i < n; i++) {
+            desired[i] = barycenter(ids.get(i), neighbors, centerY);
+        }
+        double[] heights = layerHeights(ids, dummies, nodeHeight, dummyHeight);
+        double[] seps = layerSeparations(ids, dummies, heights, gapY);
+        double[] offsets = new double[n];
+        for (int i = 1; i < n; i++) {
+            offsets[i] = offsets[i - 1] + seps[i - 1];
+        }
+        double[] blockSum = new double[n];
+        int[] blockCount = new int[n];
+        int top = -1;
+        for (int i = 0; i < n; i++) {
+            top++;
+            blockSum[top] = desired[i] - offsets[i];
+            blockCount[top] = 1;
+            while (top > 0 && blockSum[top - 1] / blockCount[top - 1] > blockSum[top] / blockCount[top]) {
+                blockSum[top - 1] += blockSum[top];
+                blockCount[top - 1] += blockCount[top];
+                top--;
             }
         }
-        return best;
+        int idx = 0;
+        for (int b = 0; b <= top; b++) {
+            double val = blockSum[b] / blockCount[b];
+            for (int k = 0; k < blockCount[b]; k++) {
+                centerY.put(ids.get(idx), val + offsets[idx]);
+                idx++;
+            }
+        }
     }
 
     static Optional<Point> panIntoView(double nodeX, double nodeY, double nodeWidth, double nodeHeight,
