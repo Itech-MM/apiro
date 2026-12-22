@@ -2,20 +2,23 @@ package io.github.itech_mm.apiro.ui.component;
 
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 import io.github.itech_framework.code_editor.CodeEditor;
-import io.github.itech_framework.code_editor.formatting.CodeFormatter;
-import io.github.itech_framework.code_editor.formatting.FormatOptions;
-import io.github.itech_framework.code_editor.internal.BuiltInFormatters;
 import io.github.itech_framework.core.annotations.methods.OnInit;
 import io.github.itech_framework.java_fx.annotations.FxUse;
 import io.github.itech_framework.java_fx.annotations.components.FxComponent;
 import io.github.itech_framework.java_fx.annotations.components.Root;
 import io.github.itech_framework.java_fx.loader.FxProvider;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.RequestBody;
+import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
+import io.github.itech_mm.apiro.ui.editor.EditorConfigManager;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableStyler;
@@ -29,6 +32,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
@@ -66,12 +70,18 @@ public class BodyEditorView {
     private FxProvider<KeyValueTableView> formTables;
 
     private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
-    private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
+    private static final VariableDiagnosticsProvider VARIABLE_DIAGNOSTICS = new VariableDiagnosticsProvider();
 
     private final ToggleGroup group = new ToggleGroup();
     private final Map<BodyType, ToggleButton> chips = new EnumMap<>(BodyType.class);
     private final ReadOnlyStringWrapper preview = new ReadOnlyStringWrapper("none");
     private KeyValueTableView formTable;
+    private String currentLanguage = "plaintext";
+    private BodyType loadedType = BodyType.NONE;
+    private String loadedContentType = "";
+    private String loadedCharset = "UTF-8";
+    private List<FormPart> loadedParts = List.of();
+    private String loadedFilePath = "";
 
     @OnInit
     private void init() {
@@ -111,13 +121,56 @@ public class BodyEditorView {
     }
 
     public void setBody(RequestBody body) {
+        loadedType = body.type();
+        loadedContentType = body.contentType();
+        loadedCharset = body.charset();
+        loadedParts = body.parts();
+        loadedFilePath = body.filePath();
         editor.setText(body.text());
         formTable.setItems(body.form());
-        group.selectToggle(chips.get(body.type()));
+        Toggle target = chips.get(body.type());
+        if (group.getSelectedToggle() == target) {
+            render();
+        } else {
+            group.selectToggle(target);
+        }
     }
 
     public RequestBody getBody() {
-        return new RequestBody(selectedType(), editor.getText(), "", "UTF-8", formTable.getItems(), List.of(), "");
+        BodyType type = selectedType();
+        String contentType = type == loadedType ? loadedContentType : "";
+        return new RequestBody(type, editor.getText(), contentType, loadedCharset, formTable.getItems(),
+                loadedParts, loadedFilePath);
+    }
+
+    public record ValidationError(String format, String message, BodyValidator.Issue issue) {
+    }
+
+    public static Optional<ValidationError> validateBody(RequestBody body) {
+        if (body == null || body.type() == null) {
+            return Optional.empty();
+        }
+        String language = languageFor(body.type());
+        List<BodyValidator.Issue> issues = BodyValidator.validate(language, body.text());
+        if (issues.isEmpty()) {
+            return Optional.empty();
+        }
+        BodyValidator.Issue first = issues.get(0);
+        String format = label(body.type());
+        String message = BodyValidator.formatIssue(language, body.text(), first);
+        return Optional.of(new ValidationError(format, message, first));
+    }
+
+    public void revealIssue(BodyValidator.Issue issue) {
+        if (!selectedType().isText()) {
+            return;
+        }
+        if (issue != null) {
+            int len = editor.getLength();
+            int pos = Math.max(0, Math.min(issue.start(), len));
+            editor.moveCaret(pos);
+        }
+        editor.requestFocus();
     }
 
     private void onSelectionChanged(Toggle oldToggle, Toggle newToggle) {
@@ -130,12 +183,7 @@ public class BodyEditorView {
     
     @FXML
     private void onBeautify() {
-        CodeFormatter formatter = BuiltInFormatters.forLanguage(editor.getLanguageDefinition());
-        if (formatter == null) {
-            return;
-        }
-        editor.applyEdits(formatter.format(editor.getText(),
-                new FormatOptions(editor.getTabSize(), editor.isInsertSpaces())));
+        EditorConfigManager.get().format(editor, currentLanguage);
     }
 
     private BodyType selectedType() {
@@ -151,7 +199,6 @@ public class BodyEditorView {
         show(editor, text);
         show(formTable.getRoot(), form);
         show(placeholderLabel, !text && !form);
-        beautifyButton.setVisible(type == BodyType.JSON);
         placeholderLabel.setText(switch (type) {
             case NONE -> "This request has no body";
             case MULTIPART, BINARY -> "Not available yet";
@@ -159,10 +206,16 @@ public class BodyEditorView {
         });
 
         if (text) {
-            editor.setLanguage(type == BodyType.JSON ? "json" : "plaintext");
+            currentLanguage = languageFor(type);
+            editor.setLanguage(currentLanguage);
             installVariableCompletion();
+        } else {
+            currentLanguage = "plaintext";
         }
-        contentTypeLabel.setText(type.defaultContentType());
+        beautifyButton.setVisible(text && EditorConfigManager.get().canFormat(currentLanguage));
+        String displayedContentType = effectiveContentTypeLabel(type);
+        contentTypeLabel.setText(displayedContentType);
+        contentTypeLabel.setTooltip(displayedContentType.isBlank() ? null : new Tooltip(displayedContentType));
         preview.set(label(type));
     }
 
@@ -170,7 +223,29 @@ public class BodyEditorView {
         editor.setCompletionProvider(COMPLETION);
         editor.setCompletionAutoOpen(true);
         editor.setCompletionMinChars(1);
-        editor.setDiagnosticsProvider(DIAGNOSTICS);
+        String activeLanguage = currentLanguage;
+        editor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> activeLanguage, VARIABLE_DIAGNOSTICS));
+    }
+
+    private String effectiveContentTypeLabel(BodyType type) {
+        String base = type == loadedType && !loadedContentType.isBlank()
+                ? loadedContentType
+                : type.defaultContentType();
+        if (type.isText() && !base.isBlank()
+                && !loadedCharset.equalsIgnoreCase("UTF-8")
+                && !base.toLowerCase(Locale.ROOT).contains("charset=")) {
+            return base + "; charset=" + loadedCharset;
+        }
+        return base;
+    }
+
+    private static String languageFor(BodyType type) {
+        return switch (type) {
+            case JSON -> "json";
+            case XML -> "xml";
+            case HTML -> "html";
+            default -> "plaintext";
+        };
     }
 
     private void show(Node node, boolean visible) {

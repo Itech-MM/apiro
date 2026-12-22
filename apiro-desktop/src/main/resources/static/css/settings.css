@@ -842,3 +842,163 @@
     -fx-font-size: 12.5px;
     -fx-text-fill: -fx-text-color;
 }
+
+.editor-settings-page {
+    -fx-padding: 0;
+}
+
+.editor-settings-tabs {
+    -fx-border-color: transparent transparent -fx-border-base transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 0;
+}
+
+.editor-settings-path {
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+}
+
+.editor-settings-card {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 10 12 10 12;
+}
+
+.editor-settings-card-title {
+    -fx-font-size: 12.5px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+
+.editor-settings-card-hint {
+    -fx-font-size: 11.5px;
+    -fx-text-fill: -app-muted;
+}
+
+.editor-settings-field {
+    -fx-background-color: -app-layer;
+    -fx-background-insets: 0;
+    -fx-background-radius: 5;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 5;
+    -fx-border-width: 1;
+    -fx-padding: 4 8 4 8;
+    -fx-text-fill: -fx-text-color;
+    -fx-prompt-text-fill: -app-muted;
+    -fx-font-size: 12px;
+}
+
+.editor-settings-field:focused {
+    -fx-border-color: -fx-primary;
+}
+
+.editor-settings-mono {
+    -fx-font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "DejaVu Sans Mono", monospace;
+    -fx-font-size: 11.5px;
+}
+
+.editor-settings-spinner {
+    -fx-background-color: -app-layer;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+}
+
+.editor-settings-spinner .text-field {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 3 6 3 8;
+    -fx-text-fill: -fx-text-color;
+    -fx-font-size: 12px;
+}
+
+.editor-settings-spinner .increment-arrow-button,
+.editor-settings-spinner .decrement-arrow-button {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 2 6 2 6;
+    -fx-cursor: hand;
+}
+
+.editor-settings-spinner .increment-arrow-button:hover,
+.editor-settings-spinner .decrement-arrow-button:hover {
+    -fx-background-color: -fx-control-hover;
+}
+
+.editor-settings-color-row {
+    -fx-padding: 3 4 3 4;
+    -fx-background-radius: 4;
+}
+
+.editor-settings-color-row:hover {
+    -fx-background-color: -fx-row-hover;
+}
+
+.color-picker.editor-color-picker,
+.color-picker.editor-color-picker:focused {
+    -fx-background-color: -app-layer;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 4;
+    -fx-color-label-visible: false;
+    -fx-padding: 1 3 1 3;
+    -fx-cursor: hand;
+    -fx-min-width: 38;
+    -fx-pref-width: 38;
+    -fx-max-width: 38;
+    -fx-min-height: 26;
+    -fx-pref-height: 26;
+    -fx-max-height: 26;
+}
+
+.color-picker.editor-color-picker:hover {
+    -fx-border-color: -fx-primary;
+}
+
+.button.editor-color-reset,
+.button.editor-color-reset:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 4;
+    -fx-background-radius: 4;
+    -fx-padding: 2 6 2 6;
+    -fx-font-size: 10.5px;
+    -fx-text-fill: -app-muted;
+    -fx-cursor: hand;
+}
+
+.button.editor-color-reset:hover:enabled {
+    -fx-background-color: -fx-control-hover;
+    -fx-text-fill: -fx-text-color;
+}
+
+.button.editor-color-reset:disabled {
+    -fx-opacity: 0.35;
+}
+
+.editor-settings-footer {
+    -fx-padding: 4 2 2 2;
+}
+
+.editor-json-toolbar {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 6 10 6 10;
+}
+
+.editor-status-ok {
+    -fx-font-size: 11.5px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-success;
+}
+
+.editor-status-err {
+    -fx-font-size: 11.5px;
+    -fx-text-fill: -fx-danger;
+}

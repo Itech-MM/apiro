@@ -22,6 +22,10 @@ on:
         required: false
         default: false
         type: boolean
+      notes:
+        description: 'Optional release notes (markdown). Overrides RELEASE_NOTES.md and auto-generated notes.'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -306,49 +310,6 @@ jobs:
           name: release-${{ matrix.label }}
           path: dist/*
 
-      - name: Screenshot installed app (Linux)
-        if: runner.os == 'Linux' && needs.verify.outputs.publish != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y xvfb imagemagick
-          DEB="$(ls dist/*.deb | head -1)"
-          sudo mkdir -p /usr/share/desktop-directories
-          sudo apt-get install -y "./$DEB"
-          export APP="$(dpkg -L "$(dpkg-deb -f "$DEB" Package)" | awk 'tolower($0) ~ /\/bin\/apiro$/')"
-          mkdir -p screenshots
-          xvfb-run -a -s "-screen 0 1440x900x24" bash -c '"$APP" > screenshots/linux.log 2>&1 & PID=$!; sleep 30; import -window root screenshots/linux.png; kill -0 $PID && kill $PID'
-
-      - name: Screenshot installed app (macOS)
-        if: runner.os == 'macOS' && needs.verify.outputs.publish != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          DMG="$(ls dist/*.dmg | head -1)"
-          hdiutil attach "$DMG" -nobrowse -noautoopen -mountpoint /tmp/apiro-dmg
-          cp -R /tmp/apiro-dmg/*.app /Applications/
-          hdiutil detach /tmp/apiro-dmg
-          mkdir -p screenshots
-          echo "127.0.0.1 $(hostname)" | sudo tee -a /etc/hosts
-          open /Applications/Apiro.app
-          sleep 45
-          open /Applications/Apiro.app
-          sleep 15
-          screencapture -x screenshots/macos.png
-          cp "$HOME/.apiro/logs/apiro.log" screenshots/macos.log || true
-          for PID in $(pgrep -f '/Applications/Apiro.app/' || true); do
-            jstack "$PID" >> screenshots/macos-threads.txt 2>&1 || true
-          done
-          pgrep -f '/Applications/Apiro.app/' > /dev/null
-
-      - name: Upload screenshots
-        if: always() && runner.os != 'Windows' && needs.verify.outputs.publish != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: screenshot-${{ matrix.label }}
-          path: screenshots/
-          if-no-files-found: ignore
-
   publish:
     name: Publish GitHub Release
     needs: [verify, package]
@@ -356,6 +317,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Validate public release repository token
         shell: bash
@@ -383,15 +346,29 @@ jobs:
 
       - name: Prepare release notes
         shell: bash
+        env:
+          INPUT_NOTES: ${{ inputs.notes }}
+          TAG: ${{ needs.verify.outputs.tag }}
         run: |
-          TAG="${{ needs.verify.outputs.tag }}"
-          if [ -f "RELEASE_NOTES.md" ]; then
-            cp "RELEASE_NOTES.md" release-body.md
-          else
-            printf '## Apiro %s\n\n' "$TAG" > release-body.md
-            cat <<'EOF' >> release-body.md
-          Published by **Flexitech MM**.
-
+          set -euo pipefail
+          {
+            printf '## Apiro %s\n\n' "$TAG"
+            if [ -n "${INPUT_NOTES:-}" ]; then
+              printf '%s\n\n' "$INPUT_NOTES"
+            elif [ -f "RELEASE_NOTES.md" ]; then
+              cat "RELEASE_NOTES.md"
+              printf '\n\n'
+            else
+              PREV_TAG="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname --merged HEAD | grep -vxF "$TAG" | head -n1 || true)"
+              RANGE="${PREV_TAG:+${PREV_TAG}..}HEAD"
+              printf "### What's Changed\n"
+              if [ -n "$PREV_TAG" ]; then
+                printf '_Changes since `%s`_\n\n' "$PREV_TAG"
+              fi
+              git log --no-merges --format='- %s' "$RANGE" || true
+              printf '\n'
+            fi
+            cat <<'EOF'
           ### Downloads
           - **Windows (x64):** `.msi` / `.exe` installer
           - **macOS (Apple Silicon):** `.dmg` installer
@@ -401,7 +378,7 @@ jobs:
           ### Verify Checksums
           Verify downloaded installers against `SHA256SUMS.txt` before installation.
           EOF
-          fi
+          } > release-body.md
 
       - name: Create GitHub Release on public distribution repo
         uses: softprops/action-gh-release@v2

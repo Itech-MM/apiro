@@ -5,12 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.BodyOverride;
+import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
@@ -142,5 +147,51 @@ class ScenarioEditTest {
         assertEquals("••••", ScenarioEdit.maskedValue("accessToken", "abc"));
         assertEquals("42", ScenarioEdit.maskedValue("orderId", "42"));
         assertEquals(81, ScenarioEdit.maskedValue("note", "x".repeat(200)).length());
+    }
+
+    @Test
+    void snapshotStepCopiesRequestOverridesAsDefaults() {
+        RequestItem request = new RequestItem("r1", "Create", HttpMethod.POST, "http://api.test/items",
+                List.of(KeyValue.of("page", "1"), new KeyValue("debug", "true", false)),
+                List.of(KeyValue.of("X-Req", "yes")),
+                AuthConfig.inherit(),
+                RequestBody.of(BodyType.JSON, "{\"name\":\"alpha\"}"),
+                null);
+        Folder folder = new Folder("f1", "API", AuthConfig.bearer("${token}"),
+                List.of(KeyValue.of("X-Folder", "inherited")), null, null, List.of(request), null, null);
+        Project project = new Project(null, 0, "p1", "Demo", null, null, null, null, null, null,
+                List.of(folder));
+
+        ScenarioItem next = ScenarioEdit.withAppended(three(), project, "r1", "Create step");
+        Step added = next.steps().get(3);
+
+        assertEquals("http://api.test/items", added.urlOverride());
+        assertEquals(2, added.query().size());
+        assertEquals("page", added.query().get(0).key());
+        assertFalse(added.query().get(1).enabled());
+        assertEquals(2, added.headers().size());
+        assertEquals(BodyOverride.Mode.REPLACE, added.bodyOverride().mode());
+        assertEquals("{\"name\":\"alpha\"}", added.bodyOverride().text());
+        assertEquals(AuthConfig.bearer("${token}"), added.auth());
+    }
+
+    @Test
+    void snapshotStepSkipsBodyOverrideForNonTextAndMissingRequests() {
+        RequestItem form = new RequestItem("r1", "Form", HttpMethod.POST, "http://api.test/form",
+                null, null, AuthConfig.none(),
+                new RequestBody(BodyType.FORM, null, null, null, List.of(KeyValue.of("a", "1")), null, null),
+                null);
+        Project project = new Project(null, 0, "p1", "Demo", null, null, null, null, null, null,
+                List.of(form));
+
+        Step fromForm = ScenarioEdit.snapshotStep(project, "r1", "");
+        Step missing = ScenarioEdit.snapshotStep(project, "unknown", "Missing");
+
+        assertEquals("http://api.test/form", fromForm.urlOverride());
+        assertEquals(null, fromForm.bodyOverride());
+        assertEquals(AuthConfig.none(), fromForm.auth());
+        assertEquals("", missing.urlOverride());
+        assertEquals(null, missing.bodyOverride());
+        assertEquals(null, missing.auth());
     }
 }

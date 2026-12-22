@@ -11,9 +11,6 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 import io.github.itech_framework.code_editor.CodeEditor;
-import io.github.itech_framework.code_editor.formatting.CodeFormatter;
-import io.github.itech_framework.code_editor.formatting.FormatOptions;
-import io.github.itech_framework.code_editor.internal.BuiltInFormatters;
 import io.github.itech_framework.core.annotations.methods.OnInit;
 import io.github.itech_framework.java_fx.annotations.FxUse;
 import io.github.itech_framework.java_fx.annotations.components.FxComponent;
@@ -30,6 +27,8 @@ import io.github.itech_mm.apiro.service.http.FailureKind;
 import io.github.itech_mm.apiro.service.mock.MockEngine;
 import io.github.itech_mm.apiro.service.mock.MockRules;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
+import io.github.itech_mm.apiro.ui.editor.EditorConfigManager;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
@@ -70,7 +69,7 @@ import javafx.stage.Stage;
 public class MockRuleEditorView {
 
     private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
-    private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
+    private static final VariableDiagnosticsProvider VARIABLE_DIAGNOSTICS = new VariableDiagnosticsProvider();
     private static final Comparator<Entry> CASE_ORDER = Comparator.comparing(Entry::toRule, MockEngine.RULE_ORDER);
     private static final double BODY_CONDITION_LEFT_WIDTH = 224;
     private static final double ICON_BUTTON_SM_WIDTH = 26;
@@ -266,7 +265,9 @@ public class MockRuleEditorView {
 
         matchQueryTable = tables.create();
         matchHeadersTable = tables.create();
+        matchHeadersTable.enableHeaderAutocomplete();
         responseHeadersTable = tables.create();
+        responseHeadersTable.enableHeaderAutocomplete();
         matchQueryHost.getChildren().setAll(matchQueryTable.getRoot());
         matchHeadersHost.getChildren().setAll(matchHeadersTable.getRoot());
         responseHeadersHost.getChildren().setAll(responseHeadersTable.getRoot());
@@ -294,7 +295,7 @@ public class MockRuleEditorView {
         bodyEditor.setCompletionProvider(COMPLETION);
         bodyEditor.setCompletionAutoOpen(true);
         bodyEditor.setCompletionMinChars(1);
-        bodyEditor.setDiagnosticsProvider(DIAGNOSTICS);
+        bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> bodyLanguageCombo.getValue(), VARIABLE_DIAGNOSTICS));
         VariableStyler.install(bodyEditor);
 
         listPlaceholder.getStyleClass().add("settings-page-hint");
@@ -420,7 +421,8 @@ public class MockRuleEditorView {
         bodyLanguageCombo.valueProperty().addListener((obs, old, lang) -> {
             if (lang != null) {
                 bodyEditor.setLanguage(lang);
-                beautifyButton.setDisable(!"json".equals(lang));
+                bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> lang, VARIABLE_DIAGNOSTICS));
+                beautifyButton.setDisable(!canBeautify(lang));
             }
         });
         bodyEditor.textProperty().addListener((obs, old, text) -> {
@@ -933,12 +935,11 @@ public class MockRuleEditorView {
 
     @FXML
     private void onBeautify() {
-        CodeFormatter formatter = BuiltInFormatters.forLanguage(bodyEditor.getLanguageDefinition());
-        if (formatter == null) {
-            return;
-        }
-        bodyEditor.applyEdits(formatter.format(bodyEditor.getText(),
-                new FormatOptions(bodyEditor.getTabSize(), bodyEditor.isInsertSpaces())));
+        EditorConfigManager.get().format(bodyEditor, bodyLanguageCombo.getValue());
+    }
+
+    private static boolean canBeautify(String lang) {
+        return EditorConfigManager.get().canFormat(lang);
     }
 
     private void rebuildGroups() {
@@ -1272,7 +1273,8 @@ public class MockRuleEditorView {
                 String lang = detectLanguage(resp);
                 bodyLanguageCombo.setValue(lang);
                 bodyEditor.setLanguage(lang);
-                beautifyButton.setDisable(!"json".equals(lang));
+                bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> lang, VARIABLE_DIAGNOSTICS));
+                beautifyButton.setDisable(!canBeautify(lang));
                 bodyEditor.setText(resp.body());
                 updateSecretWarning(resp.body());
             }
@@ -1291,7 +1293,7 @@ public class MockRuleEditorView {
         failureCombo.setDisable(!hasResponse);
         responseHeadersTable.getRoot().setDisable(!hasResponse || failed);
         bodyLanguageCombo.setDisable(!hasResponse || failed);
-        beautifyButton.setDisable(!hasResponse || failed || !"json".equals(bodyLanguageCombo.getValue()));
+        beautifyButton.setDisable(!hasResponse || failed || !canBeautify(bodyLanguageCombo.getValue()));
         bodyEditor.setDisable(!hasResponse || failed);
     }
 
@@ -1602,7 +1604,7 @@ public class MockRuleEditorView {
                 .orElse(failureCombo.getItems().get(0));
     }
 
-    private static String detectLanguage(MockResponse response) {
+    public static String detectLanguage(MockResponse response) {
         for (KeyValue header : response.headers()) {
             if ("content-type".equalsIgnoreCase(header.key())) {
                 String value = header.value().toLowerCase(Locale.ROOT);

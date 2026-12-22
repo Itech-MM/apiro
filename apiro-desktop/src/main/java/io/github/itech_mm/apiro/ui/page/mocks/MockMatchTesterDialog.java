@@ -16,6 +16,8 @@ import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.mock.MockEngine;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
+import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -312,7 +314,15 @@ final class MockMatchTesterDialog extends AbstractFxDialog {
     private void syncBodyEditorMode(BodyType type) {
         boolean disabled = type == null || type == BodyType.NONE;
         bodyEditor.setDisable(disabled);
-        bodyEditor.setLanguage(type == BodyType.JSON ? "json" : "plaintext");
+        String language = type == null ? "plaintext" : switch (type) {
+            case JSON -> "json";
+            case XML -> "xml";
+            case HTML -> "html";
+            default -> "plaintext";
+        };
+        bodyEditor.setLanguage(language);
+        bodyEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> language,
+                new VariableDiagnosticsProvider()));
     }
 
     private void evaluate() {

@@ -36,7 +36,8 @@ public final class DoctorCommand implements Command {
                 Usage: apiro doctor <project> [options]
 
                 Checks a project for missing baseUrl, empty or unset secrets, unresolved
-                variables, and shadowed mock rules, then prints suggested fixes.
+                variables, invalid JSON/XML bodies, missing upload files, broken scenario
+                body overrides, and shadowed mock rules, then prints suggested fixes.
 
                 Options:
                   -e, --env <environment>   Check against this environment (defaults to active)

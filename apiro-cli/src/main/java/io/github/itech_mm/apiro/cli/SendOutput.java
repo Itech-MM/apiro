@@ -6,6 +6,7 @@ import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.service.format.JsonPretty;
 import io.github.itech_mm.apiro.service.workspace.ProjectLookup;
+import io.github.itech_mm.apiro.service.format.XmlPretty;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -45,7 +46,10 @@ final class SendOutput {
         String trimmed = body.strip();
         boolean json = trimmed.startsWith("{") && trimmed.endsWith("}")
                 || trimmed.startsWith("[") && trimmed.endsWith("]");
-        return json ? JsonPretty.format(trimmed).orElse(body) : body;
+        if (json) {
+            return JsonPretty.format(trimmed).orElse(body);
+        }
+        return XmlPretty.looksLikeXml(trimmed) ? XmlPretty.format(trimmed).orElse(body) : body;
     }
 
     static void headers(PrintStream out, ResponseData data) {

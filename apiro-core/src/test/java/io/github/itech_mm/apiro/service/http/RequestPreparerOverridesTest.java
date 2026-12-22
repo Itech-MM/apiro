@@ -163,4 +163,21 @@ class RequestPreparerOverridesTest {
         org.junit.jupiter.api.Assertions.assertEquals(1, prepared.headers().size());
         org.junit.jupiter.api.Assertions.assertTrue(prepared.unresolved().isEmpty());
     }
+
+    @Test
+    void insertsQueryParametersBeforeFragmentAndEncodesSpacesAsPercent20() {
+        RequestItem req = new RequestItem("r", "r", HttpMethod.GET, "https://api.test/search#results",
+                List.of(KeyValue.of("q", "hello world"), KeyValue.of("math", "a+b"), KeyValue.of("ref", "1A/1234")),
+                null, null, null, null);
+        PreparedRequest prepared = RequestPreparer.prepare(project(req, null), "", "r");
+        assertEquals("https://api.test/search?q=hello%20world&math=a%2Bb&ref=1A%2F1234#results", prepared.url());
+    }
+
+    @Test
+    void appendsToExistingQueryBeforeFragment() {
+        RequestItem req = new RequestItem("r", "r", HttpMethod.GET, "https://api.test/items?page=1#top",
+                List.of(KeyValue.of("filter", "in stock")), null, null, null, null);
+        PreparedRequest prepared = RequestPreparer.prepare(project(req, null), "", "r");
+        assertEquals("https://api.test/items?page=1&filter=in%20stock#top", prepared.url());
+    }
 }

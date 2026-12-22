@@ -211,26 +211,28 @@ public final class RequestPreparer {
     }
 
     private static String withQuery(String url, List<KeyValue> query) {
-        String result = url;
+        int hash = url.indexOf('#');
+        String base = hash < 0 ? url : url.substring(0, hash);
+        String fragment = hash < 0 ? "" : url.substring(hash);
         for (KeyValue entry : query) {
             String key = entry.key();
             if (!entry.enabled() || key.isBlank()) {
                 continue;
             }
             String pair = encode(key) + "=" + encode(entry.value());
-            if (!result.contains("?")) {
-                result = result + "?" + pair;
-            } else if (result.endsWith("?") || result.endsWith("&")) {
-                result = result + pair;
+            if (!base.contains("?")) {
+                base = base + "?" + pair;
+            } else if (base.endsWith("?") || base.endsWith("&")) {
+                base = base + pair;
             } else {
-                result = result + "&" + pair;
+                base = base + "&" + pair;
             }
         }
-        return result;
+        return base + fragment;
     }
 
     private static String encode(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     private static void applyOverrides(List<KeyValue> headers, List<KeyValue> overrides, VariableResolver resolver) {

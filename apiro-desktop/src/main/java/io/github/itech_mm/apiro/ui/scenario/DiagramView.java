@@ -1,15 +1,5 @@
 package io.github.itech_mm.apiro.ui.scenario;
 
-import io.github.itech_mm.apiro.model.Edge;
-import io.github.itech_mm.apiro.model.RequestItem;
-import io.github.itech_mm.apiro.model.ScenarioItem;
-import io.github.itech_mm.apiro.model.Step;
-import io.github.itech_mm.apiro.service.scenario.ScenarioGraph;
-import io.github.itech_mm.apiro.service.scenario.StepResult;
-import io.github.itech_mm.apiro.service.scenario.StepSummary;
-import io.github.itech_mm.apiro.service.scenario.VariableUsage;
-import io.github.itech_mm.apiro.service.settings.AppSettings;
-import io.github.itech_mm.apiro.service.settings.GridUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,15 +10,27 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.prefs.Preferences;
+
+import io.github.itech_mm.apiro.model.Edge;
+import io.github.itech_mm.apiro.model.RequestItem;
+import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.service.scenario.ScenarioGraph;
+import io.github.itech_mm.apiro.service.scenario.StepResult;
+import io.github.itech_mm.apiro.service.scenario.StepSummary;
+import io.github.itech_mm.apiro.service.scenario.VariableUsage;
+import io.github.itech_mm.apiro.service.settings.AppSettings;
+import io.github.itech_mm.apiro.service.settings.GridUnit;
 import javafx.animation.Animation;
 import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
+import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
-import javafx.beans.property.DoubleProperty;
 import javafx.beans.InvalidationListener;
+import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
@@ -44,9 +46,9 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
-import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.Dragboard;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.HBox;
@@ -75,6 +77,10 @@ final class DiagramView extends StackPane {
 
         void add(String requestId, int index);
 
+        default void addAt(String requestId, int index, double x, double y) {
+            add(requestId, index);
+        }
+
         void undo();
 
         void redo();
@@ -94,8 +100,8 @@ final class DiagramView extends StackPane {
     private static final double NODE_HEIGHT = 100;
     private static final double GAP = 80;
     private static final double ROW_GAP = 70;
-    private static final double GRAPH_GAP = 168;
-    private static final double GRAPH_ROW_GAP = 92;
+    private static final double GRAPH_GAP = 184;
+    private static final double GRAPH_ROW_GAP = 104;
     private static final double MARGIN = 40;
     private static final double TARGET_ZOOM = 0.8;
     private static final int MIN_COLUMNS = 2;
@@ -108,6 +114,7 @@ final class DiagramView extends StackPane {
     private final Consumer<String> onSelect;
     private final Actions actions;
     private final Rectangle marker = new Rectangle(4, NODE_HEIGHT + 24);
+    private final Rectangle dropPreview = new Rectangle(NODE_WIDTH, NODE_HEIGHT);
     private final CubicCurve wirePreview = new CubicCurve();
     private final Pane viewport = new Pane();
     private final Canvas grid = new Canvas();
@@ -137,6 +144,13 @@ final class DiagramView extends StackPane {
     private ScenarioItem scenario;
     private List<Step> steps = List.of();
     private boolean graphMode;
+    private static final double KEY_NUDGE_STEP = 10.0;
+    private static final double KEY_NUDGE_FAST_STEP = 50.0;
+    private static final double KEY_COMMIT_DELAY_MS = 220;
+
+    private boolean draggingNode;
+    private String keyboardMoveStepId;
+    private final PauseTransition keyboardMoveCommit = new PauseTransition(Duration.millis(KEY_COMMIT_DELAY_MS));
     private final Button arrangeButton;
 
     private enum GridMode {
@@ -179,11 +193,34 @@ final class DiagramView extends StackPane {
         this.onSelect = onSelect;
         this.actions = actions;
         setFocusTraversable(true);
+        keyboardMoveCommit.setOnFinished(event -> commitKeyboardMove());
+        focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+            if (!Boolean.TRUE.equals(isFocused)) {
+                commitKeyboardMove();
+            }
+        });
+        addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.isShortcutDown() || event.isAltDown()) {
+                return;
+            }
+            KeyCode code = event.getCode();
+            if (code == KeyCode.UP || code == KeyCode.DOWN || code == KeyCode.LEFT || code == KeyCode.RIGHT) {
+                if (nudgeSelected(code, event.isShiftDown())) {
+                    event.consume();
+                }
+            }
+        });
         marker.getStyleClass().add("diagram-drop-marker");
         marker.setArcWidth(4);
         marker.setArcHeight(4);
         marker.setVisible(false);
         marker.setMouseTransparent(true);
+
+        dropPreview.getStyleClass().add("diagram-drop-preview");
+        dropPreview.setArcWidth(10);
+        dropPreview.setArcHeight(10);
+        dropPreview.setVisible(false);
+        dropPreview.setMouseTransparent(true);
 
         wirePreview.setFill(null);
         wirePreview.getStyleClass().add("diagram-wire-preview");
@@ -198,7 +235,7 @@ final class DiagramView extends StackPane {
         clip.heightProperty().bind(viewport.heightProperty());
         viewport.setClip(clip);
         dataLayer.setMouseTransparent(true);
-        world.getChildren().addAll(edgeLayer, nodeLayer, dataLayer, badgeLayer, marker, wirePreview);
+        world.getChildren().addAll(edgeLayer, nodeLayer, dataLayer, badgeLayer, marker, dropPreview, wirePreview);
         world.getTransforms().add(view);
         grid.setMouseTransparent(true);
         grid.widthProperty().bind(viewport.widthProperty());
@@ -236,7 +273,10 @@ final class DiagramView extends StackPane {
         fit.setOnAction(event -> fit(MIN_ZOOM));
         arrangeButton = tool("Auto layout");
         arrangeButton.setTooltip(new Tooltip("Reset the cards to the automatic layout"));
-        arrangeButton.setOnAction(event -> support.autoArrange());
+        arrangeButton.setOnAction(event -> {
+            support.autoArrange();
+            fit(MIN_ZOOM);
+        });
         arrangeButton.setVisible(false);
         arrangeButton.setManaged(false);
         zoomTools = new HBox(4, zoomOut, zoomLabel, zoomIn, fit, gridButton, arrangeButton);
@@ -276,13 +316,16 @@ final class DiagramView extends StackPane {
 
         setOnKeyPressed(event -> {
             if (event.isShortcutDown() && event.getCode() == KeyCode.Z && !event.isShiftDown()) {
+                commitKeyboardMove();
                 actions.undo();
                 event.consume();
             } else if (event.isShortcutDown() && (event.getCode() == KeyCode.Y
                     || event.getCode() == KeyCode.Z && event.isShiftDown())) {
+                commitKeyboardMove();
                 actions.redo();
                 event.consume();
             } else if (event.getCode() == KeyCode.DELETE || event.getCode() == KeyCode.BACK_SPACE) {
+                commitKeyboardMove();
                 if (this.selectedEdgeId != null) {
                     support.removeEdge(this.selectedEdgeId);
                     event.consume();
@@ -294,19 +337,32 @@ final class DiagramView extends StackPane {
         });
         viewport.setOnDragOver(event -> {
             Dragboard board = event.getDragboard();
-            if (board.hasContent(StepCell.STEP) || actions.dropped(board).isPresent()) {
+            if (board.hasContent(StepCell.STEP)) {
                 event.acceptTransferModes(TransferMode.MOVE);
+                dropPreview.setVisible(false);
                 if (!graphMode) {
                     showMarker(gapAt(event.getSceneX(), event.getSceneY()));
                 }
                 event.consume();
+            } else if (actions.dropped(board).isPresent()) {
+                event.acceptTransferModes(TransferMode.MOVE);
+                marker.setVisible(false);
+                Point2D snapped = dropPosition(event.getSceneX(), event.getSceneY());
+                dropPreview.setX(snapped.getX());
+                dropPreview.setY(snapped.getY());
+                dropPreview.setVisible(true);
+                event.consume();
             }
         });
-        viewport.setOnDragExited(event -> marker.setVisible(false));
+        viewport.setOnDragExited(event -> {
+            marker.setVisible(false);
+            dropPreview.setVisible(false);
+        });
         viewport.setOnDragDropped(event -> {
             Dragboard board = event.getDragboard();
             int gap = graphMode ? steps.size() : gapAt(event.getSceneX(), event.getSceneY());
             marker.setVisible(false);
+            dropPreview.setVisible(false);
             if (board.hasContent(StepCell.STEP)) {
                 String id = (String) board.getContent(StepCell.STEP);
                 int from = indexOf(id);
@@ -317,7 +373,8 @@ final class DiagramView extends StackPane {
             } else {
                 Optional<RequestItem> request = actions.dropped(board);
                 if (request.isPresent()) {
-                    actions.add(request.get().id(), gap);
+                    Point2D snapped = dropPosition(event.getSceneX(), event.getSceneY());
+                    actions.addAt(request.get().id(), gap, snapped.getX(), snapped.getY());
                     event.setDropCompleted(true);
                 }
             }
@@ -373,8 +430,7 @@ final class DiagramView extends StackPane {
         boundedLoopEdgeIds.clear();
 
         ScenarioGraph.Plan plan = nextScenario == null || steps.isEmpty() ? null : ScenarioGraph.plan(nextScenario);
-        graphMode = nextScenario != null && !nextScenario.edges().isEmpty()
-                && (plan == null || !plan.valid() || plan.isBranched());
+        graphMode = nextScenario != null && !nextScenario.edges().isEmpty();
 
         if (plan != null && !plan.valid()) {
             collectCycleEdges(nextScenario, cycleEdgeIds);
@@ -490,8 +546,16 @@ final class DiagramView extends StackPane {
         return -1;
     }
 
+    private boolean hasManualPositions() {
+        return steps.stream().anyMatch(Step::hasManualPosition);
+    }
+
+    private boolean useFreeRouting() {
+        return graphMode || draggingNode || hasManualPositions();
+    }
+
     private void relayout() {
-        boolean manual = graphMode && steps.stream().anyMatch(Step::hasManualPosition);
+        boolean manual = hasManualPositions();
         arrangeButton.setVisible(manual);
         arrangeButton.setManaged(manual);
         if (graphMode && scenario != null) {
@@ -508,9 +572,17 @@ final class DiagramView extends StackPane {
         } else {
             int index = 0;
             for (StepNode node : nodes.values()) {
-                node.setLayoutX(DiagramLayout.nodeX(index, cols, NODE_WIDTH, GAP));
-                node.setLayoutY(DiagramLayout.nodeY(index, cols, NODE_HEIGHT, ROW_GAP));
-                node.placePorts(index, steps.size());
+                double defaultX = DiagramLayout.nodeX(index, cols, NODE_WIDTH, GAP);
+                double defaultY = DiagramLayout.nodeY(index, cols, NODE_HEIGHT, ROW_GAP);
+                double x = node.step.hasManualPosition() ? node.step.x() : defaultX;
+                double y = node.step.hasManualPosition() ? node.step.y() : defaultY;
+                node.setLayoutX(x);
+                node.setLayoutY(y);
+                if (manual) {
+                    node.placeGraphPorts();
+                } else {
+                    node.placePorts(index, steps.size());
+                }
                 index++;
             }
         }
@@ -536,6 +608,13 @@ final class DiagramView extends StackPane {
                     segment.y2()));
         }
         return elements;
+    }
+
+    private Point2D dropPosition(double sceneX, double sceneY) {
+        Point2D point = worldOf(sceneX, sceneY);
+        double x = Math.round((point.getX() - NODE_WIDTH / 2.0) / 10.0) * 10.0;
+        double y = Math.round((point.getY() - NODE_HEIGHT / 2.0) / 10.0) * 10.0;
+        return new Point2D(x, y);
     }
 
     private Point2D worldOf(double sceneX, double sceneY) {
@@ -656,6 +735,59 @@ final class DiagramView extends StackPane {
                 .ifPresent(target -> animatePan(target.x(), target.y()));
     }
 
+    private boolean nudgeSelected(KeyCode code, boolean fast) {
+        if (selectedId == null) {
+            return false;
+        }
+        StepNode node = nodes.get(selectedId);
+        if (node == null) {
+            return false;
+        }
+        if (keyboardMoveStepId != null && !keyboardMoveStepId.equals(selectedId)) {
+            commitKeyboardMove();
+        }
+        double delta = fast ? KEY_NUDGE_FAST_STEP : KEY_NUDGE_STEP;
+        double dx = code == KeyCode.LEFT ? -delta : code == KeyCode.RIGHT ? delta : 0;
+        double dy = code == KeyCode.UP ? -delta : code == KeyCode.DOWN ? delta : 0;
+        double nextX = Math.round((node.getLayoutX() + dx) / KEY_NUDGE_STEP) * KEY_NUDGE_STEP;
+        double nextY = Math.round((node.getLayoutY() + dy) / KEY_NUDGE_STEP) * KEY_NUDGE_STEP;
+        if (!draggingNode && !graphMode) {
+            draggingNode = true;
+            for (StepNode other : nodes.values()) {
+                other.placeGraphPorts();
+            }
+        }
+        node.setLayoutX(nextX);
+        node.setLayoutY(nextY);
+        node.toFront();
+        replaceLinks();
+        stopPanAnimation();
+        DiagramLayout.panIntoView(nextX, nextY, NODE_WIDTH, NODE_HEIGHT,
+                panX, panY, zoom, viewport.getWidth(), viewport.getHeight(), rightInset)
+                .ifPresent(target -> {
+                    panX = target.x();
+                    panY = target.y();
+                    apply();
+                });
+        keyboardMoveStepId = selectedId;
+        keyboardMoveCommit.playFromStart();
+        return true;
+    }
+
+    private void commitKeyboardMove() {
+        if (keyboardMoveStepId == null) {
+            return;
+        }
+        keyboardMoveCommit.stop();
+        String id = keyboardMoveStepId;
+        keyboardMoveStepId = null;
+        draggingNode = false;
+        StepNode node = nodes.get(id);
+        if (node != null) {
+            support.moveTo(id, node.getLayoutX(), node.getLayoutY());
+        }
+    }
+
     private void scrollToCurrentRunning() {
         for (StepNode node : nodes.values()) {
             if (support.state(node.step.id()) == StepResult.State.RUNNING) {
@@ -675,6 +807,9 @@ final class DiagramView extends StackPane {
     }
 
     void select(String stepId, String edgeId) {
+        if (keyboardMoveStepId != null && !keyboardMoveStepId.equals(stepId)) {
+            commitKeyboardMove();
+        }
         selectedId = stepId;
         selectedEdgeId = edgeId;
         nodes.values().forEach(StepNode::syncSelected);
@@ -705,6 +840,7 @@ final class DiagramView extends StackPane {
                 break;
             }
         }
+        Set<String> directOutgoing = directOutgoingOf(selectedId);
         for (VariableUsage.Link link : usage.links()) {
             boolean inbound;
             boolean visible;
@@ -716,14 +852,46 @@ final class DiagramView extends StackPane {
             } else if (selectedId == null) {
                 inbound = false;
                 visible = false;
+            } else if (link.toStepId().equals(selectedId)) {
+                StepResult.State producer = support.state(link.fromStepId());
+                StepResult.State target = support.state(selectedId);
+                boolean targetRan = target == StepResult.State.PASSED || target == StepResult.State.FAILED
+                        || target == StepResult.State.RUNNING;
+                boolean producerSkipped = producer == StepResult.State.SKIPPED
+                        || producer == StepResult.State.CANCELLED;
+                inbound = true;
+                visible = !(targetRan && producerSkipped);
+            } else if (link.fromStepId().equals(selectedId)) {
+                inbound = false;
+                visible = directOutgoing.contains(link.toStepId());
             } else {
-                inbound = link.toStepId().equals(selectedId);
-                visible = inbound || link.fromStepId().equals(selectedId);
+                inbound = false;
+                visible = false;
             }
             if (visible) {
                 addDataLink(link, inbound, lanes);
             }
         }
+    }
+
+    private Set<String> directOutgoingOf(String stepId) {
+        Set<String> result = new HashSet<>();
+        if (stepId == null) {
+            return result;
+        }
+        if (scenario == null || scenario.edges().isEmpty()) {
+            int idx = indexOf(stepId);
+            if (idx >= 0 && idx + 1 < steps.size()) {
+                result.add(steps.get(idx + 1).id());
+            }
+            return result;
+        }
+        for (Edge edge : scenario.edges()) {
+            if (edge.from().equals(stepId)) {
+                result.add(edge.to());
+            }
+        }
+        return result;
     }
 
     private void addDataLink(VariableUsage.Link link, boolean inbound, int[] lanes) {
@@ -812,7 +980,7 @@ final class DiagramView extends StackPane {
         double minY = 0;
         double contentWidth;
         double contentHeight;
-        if (graphMode && scenario != null) {
+        if ((graphMode || hasManualPositions()) && scenario != null) {
             minX = Double.POSITIVE_INFINITY;
             minY = Double.POSITIVE_INFINITY;
             double maxX = Double.NEGATIVE_INFINITY;
@@ -1273,7 +1441,7 @@ final class DiagramView extends StackPane {
 
         void place(int[] lanes) {
             DiagramRouter.Route route;
-            if (graphMode) {
+            if (useFreeRouting()) {
                 StepNode fn = nodes.get(fromId);
                 StepNode tn = nodes.get(toId);
                 if (fn == null || tn == null) {
@@ -1561,16 +1729,6 @@ final class DiagramView extends StackPane {
                 menu.show(this, event.getScreenX(), event.getScreenY());
                 event.consume();
             });
-            setOnDragDetected(event -> {
-                if (graphMode) {
-                    return;
-                }
-                Dragboard board = startDragAndDrop(TransferMode.MOVE);
-                ClipboardContent content = new ClipboardContent();
-                content.put(StepCell.STEP, step.id());
-                board.setContent(content);
-                event.consume();
-            });
             setOnDragDone(event -> marker.setVisible(false));
             setOnMousePressed(event -> {
                 DiagramView.this.requestFocus();
@@ -1584,18 +1742,22 @@ final class DiagramView extends StackPane {
                     dragOffsetX = world.getX() - getLayoutX();
                     dragOffsetY = world.getY() - getLayoutY();
                     dragged = false;
-                    if (graphMode) {
-                        toFront();
-                    }
+                    toFront();
                 }
                 event.consume();
             });
             setOnMouseDragged(event -> {
-                if (graphMode && event.getButton() == MouseButton.PRIMARY) {
+                if (event.getButton() == MouseButton.PRIMARY) {
                     Point2D world = worldOf(event.getSceneX(), event.getSceneY());
                     double nextX = Math.round((world.getX() - dragOffsetX) / 10.0) * 10.0;
                     double nextY = Math.round((world.getY() - dragOffsetY) / 10.0) * 10.0;
                     if (dragged || Math.hypot(nextX - getLayoutX(), nextY - getLayoutY()) >= 6) {
+                        if (!dragged && !graphMode) {
+                            draggingNode = true;
+                            for (StepNode node : nodes.values()) {
+                                node.placeGraphPorts();
+                            }
+                        }
                         dragged = true;
                         setLayoutX(nextX);
                         setLayoutY(nextY);
@@ -1606,7 +1768,10 @@ final class DiagramView extends StackPane {
             });
             setOnMouseReleased(event -> {
                 if (dragged) {
+                    keyboardMoveCommit.stop();
+                    keyboardMoveStepId = null;
                     dragged = false;
+                    draggingNode = false;
                     support.moveTo(step.id(), getLayoutX(), getLayoutY());
                 }
                 event.consume();
@@ -1811,7 +1976,8 @@ final class DiagramView extends StackPane {
             if (!partial.isEmpty()) {
                 tips.add("Only set on some paths into this step: " + String.join(", ", partial));
             }
-            warnTip.setText(String.join("\n", tips));
+            String warnText = String.join("\n", tips);
+            warnTip.setText(warnText);
             if (state == StepResult.State.RUNNING) {
                 pulse.play();
             } else {
@@ -1826,8 +1992,10 @@ final class DiagramView extends StackPane {
             String address = request.isPresent() ? request.get().method().name() + " " + url.getText() : "";
             String detail = support.detail(step.id());
             String passNote = passes > 1 ? "Passes: " + passes + "\n" : "";
-            updateTip((detail.isEmpty() ? (address + (passNote.isEmpty() ? "" : "\n" + passNote))
-                    : (address + "\n\n" + passNote + detail)).trim());
+            String baseTip = detail.isEmpty() ? (address + (passNote.isEmpty() ? "" : "\n" + passNote))
+                    : (address + "\n\n" + passNote + detail);
+            String warnNote = warnText.isEmpty() ? "" : "\n\nWarning:\n" + warnText;
+            updateTip((baseTip.trim() + warnNote).trim());
             syncSelected();
         }
     }

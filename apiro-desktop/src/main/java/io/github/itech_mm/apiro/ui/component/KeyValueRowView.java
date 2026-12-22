@@ -5,6 +5,8 @@ import io.github.itech_framework.core.annotations.methods.OnInit;
 import io.github.itech_framework.core.annotations.methods.PreDestroy;
 import io.github.itech_framework.java_fx.annotations.components.FxComponent;
 import io.github.itech_framework.java_fx.annotations.components.Root;
+import io.github.itech_mm.apiro.ui.editor.HeaderCompletionProvider;
+import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
 import javafx.beans.value.ChangeListener;
 import javafx.fxml.FXML;
@@ -15,6 +17,7 @@ import javafx.scene.layout.HBox;
 public class KeyValueRowView {
 
     private static final String DISABLED_STYLE = "kv-disabled";
+    private static final VariableCompletionProvider DEFAULT_COMPLETION = new VariableCompletionProvider();
 
     @FXML
     @Root
@@ -32,6 +35,7 @@ public class KeyValueRowView {
     private KeyValueRow row;
     private Runnable onRemove;
     private boolean bound;
+    private boolean headerAutocomplete;
     private final ChangeListener<Boolean> enabledListener = (observable, oldValue, newValue) -> syncStyle();
 
     @DefaultConstructor
@@ -89,6 +93,20 @@ public class KeyValueRowView {
 
     public void focusKey() {
         keyField.requestFocus();
+    }
+
+    public void setHeaderAutocomplete(boolean enabled) {
+        if (this.headerAutocomplete == enabled) {
+            return;
+        }
+        this.headerAutocomplete = enabled;
+        if (enabled) {
+            keyField.setCompletionProvider(HeaderCompletionProvider.forName());
+            valueField.setCompletionProvider(HeaderCompletionProvider.forValue(keyField::getText));
+        } else {
+            keyField.setCompletionProvider(DEFAULT_COMPLETION);
+            valueField.setCompletionProvider(DEFAULT_COMPLETION);
+        }
     }
 
     @FXML

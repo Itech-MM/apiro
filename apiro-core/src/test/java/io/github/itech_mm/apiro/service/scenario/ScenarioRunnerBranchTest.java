@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.service.scenario;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.itech_framework.api_client.utils.CancelToken;
@@ -258,5 +259,70 @@ class ScenarioRunnerBranchTest {
         assertEquals(ScenarioResult.State.FAILED, result.state());
         assertEquals(1, fake.sent.size());
         assertEquals(StepResult.State.FAILED, byStep(result).get("checkSub"));
+    }
+
+    @Test
+    void unmatchedBranchOnHttpErrorResponseFailsAndStopsScenario() {
+        Project project = project(get("login", "/login"), get("next", "/next"));
+        Step sLogin = step("login", "login", null, null);
+        Step sNext = step("next", "next", null, null);
+
+        ScenarioItem flow = new ScenarioItem("sc", "ErrorStop", null,
+                List.of(sLogin, sNext),
+                List.of(Edge.of("login", "next",
+                        EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200")),
+                        "ok")),
+                OnFailure.STOP);
+
+        Fake fake = new Fake(reply(500, "{\"error\":\"boom\"}"));
+        ScenarioResult result = new ScenarioRunner(fake).run(project, "", flow, new CancelToken());
+
+        assertEquals(ScenarioResult.State.FAILED, result.state());
+        assertEquals(1, fake.sent.size());
+        assertEquals(StepResult.State.FAILED, byStep(result).get("login"));
+        assertEquals(StepResult.State.SKIPPED, byStep(result).get("next"));
+        assertTrue(result.message().contains("500"));
+        assertTrue(result.message().toLowerCase().contains("no branch condition matched"));
+    }
+
+    @Test
+    void missingExtractionStopDoesNotMarkBranchAsTaken() {
+        Project project = project(
+        		get("getSubscription", "/members/1/subscription"),
+                get("validateSupervisor", "/validate-supervisor"),
+                get("transactions", "/subscriptions/${supId}/transactions"));
+
+        Step sSub = step("getSubscription", "getSubscription",
+                List.of(new Extractor("supId", Extractor.Source.JSON_PATH, "$.data.id")), null);
+        Step sValidate = step("validateSupervisor", "validateSupervisor", null, null);
+        Step sTx = step("transactions", "transactions", null, null);
+
+        ScenarioItem flow = new ScenarioItem("sc", "SubscriptionStop", null,
+                List.of(sSub, sValidate, sTx),
+                List.of(
+                        Edge.of("getSubscription", "validateSupervisor",
+                                EdgeCondition.all(BranchRule.jsonPath("$.data.isExpired",
+                                        BranchRule.Operator.EQUALS, "true")),
+                                "expired"),
+                        Edge.of("getSubscription", "transactions", EdgeCondition.ELSE, "else")),
+                OnFailure.STOP);
+
+        String notFoundBody = "{\"success\":false,\"message\":\"No active subscription for this member.\"}";
+        Fake fake = new Fake(reply(404, notFoundBody));
+
+        ScenarioResult result = new ScenarioRunner(fake).run(project, "", flow, new CancelToken());
+
+        assertEquals(ScenarioResult.State.FAILED, result.state());
+        assertEquals(1, fake.sent.size());
+        Map<String, StepResult.State> states = byStep(result);
+        assertEquals(StepResult.State.FAILED, states.get("getSubscription"));
+        assertEquals(StepResult.State.SKIPPED, states.get("transactions"));
+        assertEquals(StepResult.State.SKIPPED, states.get("validateSupervisor"));
+        StepResult.BranchDecision branch = result.steps().get(0).branch();
+        assertTrue(branch != null);
+        assertFalse(branch.taken());
+        assertEquals("", branch.edgeId());
+        assertEquals("", branch.toStepId());
+        assertTrue(branch.reason().contains("supId"));
     }
 }

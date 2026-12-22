@@ -7,8 +7,10 @@ import io.github.itech_mm.apiro.service.mock.MockTransport;
 import io.github.itech_mm.apiro.service.mock.MockState;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.service.http.RequestExecutor;
 import io.github.itech_mm.apiro.service.http.RequestPreparer;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
@@ -134,6 +136,7 @@ public final class SendCommand implements Command {
             return 0;
         }
 
+        validateBody(prepared.body());
         String method = prepared.method().name();
         String url = printable(prepared.url());
         boolean mocked = arguments.flag(MOCK) || MockTransport.isMock(used, environmentId);
@@ -180,6 +183,24 @@ public final class SendCommand implements Command {
             String message = error.getMessage();
             throw new CliException(message == null ? "The request cannot be prepared"
                     : message.replace("use Replace instead", "use --body or --body-file instead"));
+        }
+    }
+
+    private static void validateBody(RequestBody body) {
+        if (body == null || body.text().isBlank()) {
+            return;
+        }
+        String language = switch (body.type()) {
+            case JSON -> "json";
+            case XML -> "xml";
+            default -> null;
+        };
+        if (language == null) {
+            return;
+        }
+        List<BodyValidator.Issue> issues = BodyValidator.validate(language, body.text());
+        if (!issues.isEmpty()) {
+            throw new CliException(BodyValidator.formatIssue(language, body.text(), issues.get(0)));
         }
     }
 

@@ -15,9 +15,12 @@ import io.github.itech_mm.apiro.ui.ApiroPreloader.StatusNotification;
 import io.github.itech_mm.apiro.ui.MonoFont;
 import io.github.itech_mm.apiro.ui.Pages;
 import io.github.itech_mm.apiro.ui.WorkspaceController;
+import io.github.itech_mm.apiro.ui.editor.EditorConfigManager;
+import io.github.itech_mm.apiro.ui.editor.HtmlLanguage;
 import io.github.itech_mm.apiro.ui.editor.HttpHeadersLanguage;
 import io.github.itech_mm.apiro.ui.editor.McpAuditLogLanguage;
 import io.github.itech_mm.apiro.ui.editor.ScenarioLogLanguage;
+import io.github.itech_mm.apiro.ui.editor.XmlLanguage;
 import io.github.itech_mm.apiro.ui.page.environments.EnvironmentsController;
 import io.github.itech_mm.apiro.ui.page.history.HistoryController;
 import io.github.itech_mm.apiro.ui.page.mocks.MocksController;
@@ -63,6 +66,9 @@ public class ApiroMain extends ITechJavaFxApplication {
         HttpHeadersLanguage.ensureRegistered();
         ScenarioLogLanguage.ensureRegistered();
         McpAuditLogLanguage.ensureRegistered();
+        XmlLanguage.ensureRegistered();
+        HtmlLanguage.ensureRegistered();
+        EditorConfigManager.get().initialize();
     }
 
     @Override

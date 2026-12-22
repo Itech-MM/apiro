@@ -362,6 +362,21 @@ public class RequestTreeView {
         }
     }
 
+    private void openCreated(TreeItem<ProjectItem> target, String itemId) {
+        String projectId = projectIdOf(target);
+        if (projectId.isEmpty()) {
+            OpenProject active = session.activeProperty().get();
+            projectId = active == null ? "" : active.id();
+        }
+        if (!projectId.isEmpty()) {
+            session.selectRequest(projectId, itemId);
+            if (navigation != null) {
+                navigation.go(Pages.WORKSPACE);
+            }
+        }
+        select(itemId);
+    }
+
     private TreeFilter.Criteria criteria() {
         return new TreeFilter.Criteria(filterQuery, filterType, filterMethod, sortMode);
     }
@@ -647,7 +662,7 @@ public class RequestTreeView {
             RequestItem created = RequestItem.of(name, HttpMethod.GET, "");
             activateOwner(target);
             session.addItem(folderFor(target), created);
-            select(created.id());
+            openCreated(target, created.id());
         });
     }
 
@@ -663,7 +678,7 @@ public class RequestTreeView {
         CurlImportDialog.open(owner()).ifPresent(created -> {
             activateOwner(target);
             session.addItem(folderFor(target), created);
-            select(created.id());
+            openCreated(target, created.id());
             status.show("Imported request '" + created.name() + "' from cURL");
         });
     }
@@ -701,7 +716,7 @@ public class RequestTreeView {
             ScenarioItem created = ScenarioItem.of(name);
             activateOwner(target);
             session.addItem(folderFor(target), created);
-            select(created.id());
+            openCreated(target, created.id());
         });
     }
 

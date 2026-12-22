@@ -2,6 +2,7 @@ package io.github.itech_mm.apiro.ui.scenario;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ import io.github.itech_mm.apiro.model.RunRecord;
 import io.github.itech_mm.apiro.model.RunStep;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.service.scenario.CsvData;
 import io.github.itech_mm.apiro.service.scenario.DatasetListener;
 import io.github.itech_mm.apiro.service.scenario.DatasetResult;
@@ -167,6 +169,10 @@ public final class ScenarioPane extends BorderPane {
     private final Map<String, List<RunRecord>> saved = new HashMap<>();
     private final HistoryPane historyPane = new HistoryPane(this::openRun);
     private final Button clearHistoryButton = new Button("Clear history");
+    private final Tab dataTab = tab("Data");
+    private final Label dataTabLabel = (Label) dataTab.getGraphic();
+    private final ScenarioDataPane dataPane;
+    private TabPane views;
     private final Tab logTab = tab("Log");
     private final Tab historyTab = tab("History");
     private TabPane logTabs;
@@ -192,6 +198,7 @@ public final class ScenarioPane extends BorderPane {
     private boolean loading;
     private boolean syncing;
     private boolean diagramShown = true;
+    private boolean dataShown;
     private boolean splitPending = true;
     private boolean logShown = true;
     private final VBox viewsContainer;
@@ -206,6 +213,7 @@ public final class ScenarioPane extends BorderPane {
     public ScenarioPane(Host host) {
         this.host = host;
         getStyleClass().add("scenario-pane");
+        dataPane = new ScenarioDataPane(this::onVariablesEdited, this::onDatasetEdited);
         inspector = new StepInspector(new StepInspector.Callbacks() {
             @Override
             public void onStepChanged(Step step) {
@@ -251,7 +259,12 @@ public final class ScenarioPane extends BorderPane {
 
             @Override
             public void add(String requestId, int index) {
-                insertAt(requestId, index);
+                insertAt(requestId, index, null, null);
+            }
+
+            @Override
+            public void addAt(String requestId, int index, double x, double y) {
+                insertAt(requestId, index, x, y);
             }
 
             @Override
@@ -307,7 +320,7 @@ public final class ScenarioPane extends BorderPane {
         undoButton.setOnAction(event -> undo());
         redoButton.setOnAction(event -> redo());
         dataButton.getStyleClass().add("scenario-data");
-        dataButton.setOnAction(event -> openDatasetDialog());
+        dataButton.setOnAction(event -> openDataTab());
         HBox bar = new HBox(8, title, summary, spacer, policyLabel, policy, undoButton, redoButton, dataButton, addStep,
                 run, stop);
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -404,7 +417,8 @@ public final class ScenarioPane extends BorderPane {
         iterationBar.setVisible(false);
         iterationBar.setManaged(false);
 
-        TabPane views = tabs(diagramTab, listTab);
+        dataTab.setContent(dataPane);
+        views = tabs(diagramTab, listTab, dataTab);
         views.setMinWidth(0);
         viewsContainer = new VBox(iterationBar, views);
         viewsContainer.setMinSize(0, 0);
@@ -413,11 +427,18 @@ public final class ScenarioPane extends BorderPane {
         horizontalHost = new StackPane(viewsContainer);
         horizontalHost.setMinSize(0, 0);
         views.getSelectionModel().selectedItemProperty().addListener((obs, oldValue, newValue) -> {
+            if (oldValue == dataTab && newValue != dataTab) {
+                dataPane.flush();
+            }
             diagramShown = newValue == diagramTab;
+            dataShown = newValue == dataTab;
             dock();
             applySplit();
             if (diagramShown) {
                 diagram.refit();
+                Platform.runLater(diagram::requestFocus);
+            } else if (dataShown && current != null) {
+                dataPane.show(current, isRunning());
             }
         });
         buildLogPanel();
@@ -512,6 +533,10 @@ public final class ScenarioPane extends BorderPane {
         if (diagramShown) {
             removeInspectorFromHorizontal();
             syncFloat(floatOpen);
+        } else if (dataShown) {
+            syncFloat(false);
+            stepFloat.detach();
+            removeInspectorFromHorizontal();
         } else {
             syncFloat(false);
             stepFloat.detach();
@@ -655,7 +680,15 @@ public final class ScenarioPane extends BorderPane {
     }
 
     private void restore(ScenarioItem snapshot) {
+        cachedDatasetConfig = null;
+        cachedDatasetColumns = List.of();
         commit(ScenarioEdit.withContent(current, snapshot), true, false);
+        if (current != null) {
+            dataPane.show(current, isRunning());
+            dataPane.updateDatasetColumns(datasetColumns(current));
+        }
+        refreshScope();
+        refreshDataButton();
     }
 
     private VariableUsage.Result usage() {
@@ -689,40 +722,93 @@ public final class ScenarioPane extends BorderPane {
         return cols;
     }
 
-    private void openDatasetDialog() {
-        if (current == null) {
+    private void openDataTab() {
+        if (views != null) {
+            views.getSelectionModel().select(dataTab);
+        }
+        if (current != null) {
+            dataPane.show(current, isRunning());
+        }
+    }
+
+    private void onVariablesEdited(List<Variable> nextVars) {
+        if (current == null || isRunning()) {
             return;
         }
+        commit(ScenarioEdit.withVariables(current, nextVars), false);
+        diagram.setUsage(usage());
+        refreshScope();
+        refreshDataButton();
+        list.refresh();
+    }
+
+    private void onDatasetEdited(DatasetConfig nextConfig) {
+        if (current == null || isRunning()) {
+            return;
+        }
+        cachedDatasetConfig = null;
+        cachedDatasetColumns = List.of();
+        commit(ScenarioEdit.withDataset(current, nextConfig), false);
+        List<String> cols = datasetColumns(current);
+        dataPane.updateDatasetColumns(cols);
+        diagram.setUsage(usage());
+        refreshScope();
+        refreshDataButton();
+        list.refresh();
+    }
+
+    private boolean isRunning() {
         RunView view = viewOf(current);
-        if (view != null && view.running) {
-            return;
-        }
-        DatasetDialog.show(getScene() == null ? null : getScene().getWindow(), current.dataset(), nextConfig -> {
-            cachedDatasetConfig = null;
-            cachedDatasetColumns = List.of();
-            commit(ScenarioEdit.withDataset(current, nextConfig), true);
-            refreshDataButton();
-        });
+        return view != null && view.running;
     }
 
     private void refreshDataButton() {
-        if (current == null || current.dataset() == null || !current.dataset().isConfigured()) {
-            dataButton.setText("Data");
+        int varCount = 0;
+        if (current != null && current.variables() != null) {
+            for (Variable variable : current.variables()) {
+                if (variable.enabled() && variable.key() != null && !variable.key().isBlank()) {
+                    varCount++;
+                }
+            }
+        }
+        DatasetConfig cfg = current == null ? null : current.dataset();
+        boolean hasDataset = cfg != null && cfg.isConfigured();
+        List<String> badges = new ArrayList<>();
+        if (varCount > 0) {
+            badges.add(varCount + (varCount == 1 ? " var" : " vars"));
+        }
+        if (hasDataset) {
+            String fileName;
+            try {
+                Path path = Path.of(cfg.filePath());
+                fileName = path.getFileName() == null ? cfg.filePath() : path.getFileName().toString();
+            } catch (InvalidPathException ignored) {
+                fileName = cfg.filePath();
+            }
+            badges.add(fileName);
+        }
+        String labelText = badges.isEmpty() ? "Data" : "Data (" + String.join(" · ", badges) + ")";
+        dataButton.setText(labelText);
+        dataTabLabel.setText(labelText);
+        if (badges.isEmpty()) {
             dataButton.getStyleClass().remove("configured");
-            dataButton.setTooltip(new Tooltip("Attach a CSV dataset to run this scenario once per row"));
+            dataButton.setTooltip(new Tooltip("Open scenario variables and CSV / TSV dataset settings"));
             return;
         }
-        DatasetConfig cfg = current.dataset();
-        String fileName = Path.of(cfg.filePath()).getFileName() == null
-                ? cfg.filePath()
-                : Path.of(cfg.filePath()).getFileName().toString();
-        dataButton.setText("Data (" + fileName + ")");
         if (!dataButton.getStyleClass().contains("configured")) {
             dataButton.getStyleClass().add("configured");
         }
-        List<String> cols = datasetColumns(current);
-        String colText = cols.isEmpty() ? "File not found or empty" : "Columns: " + String.join(", ", cols);
-        dataButton.setTooltip(new Tooltip(cfg.filePath() + "\n" + colText));
+        List<String> tipLines = new ArrayList<>();
+        if (varCount > 0) {
+            tipLines.add("Scenario variables: " + varCount + " enabled");
+        }
+        if (hasDataset) {
+            List<String> cols = datasetColumns(current);
+            String colText = cols.isEmpty() ? "File not found or empty" : "Columns: " + String.join(", ", cols);
+            tipLines.add("Dataset: " + cfg.filePath());
+            tipLines.add(colText);
+        }
+        dataButton.setTooltip(new Tooltip(String.join("\n", tipLines)));
     }
 
     public void show(ScenarioItem scenario) {
@@ -734,6 +820,7 @@ public final class ScenarioPane extends BorderPane {
         }
         String keep = same ? selectedId() : null;
         if (!same) {
+            dataPane.flush();
             selectedEdgeId = null;
             shownScenario = null;
             cachedDatasetConfig = null;
@@ -754,6 +841,8 @@ public final class ScenarioPane extends BorderPane {
         syncing = false;
         inspectSelected();
         diagram.show(scenario, selectedId(), selectedEdgeId, !same, usage());
+        dataPane.show(scenario, isRunning());
+        dataPane.updateDatasetColumns(datasetColumns(scenario));
         refreshDataButton();
         refreshIterationBar();
         refreshRunState();
@@ -958,19 +1047,24 @@ public final class ScenarioPane extends BorderPane {
             return;
         }
         selectedEdgeId = null;
-        ScenarioItem next = ScenarioEdit.withAppended(current, requestId, "");
+        ScenarioItem next = ScenarioEdit.withAppended(current, host.project(), requestId, "");
         commit(next, true);
         selectStep(next.steps().get(next.steps().size() - 1).id());
     }
 
-    private void insertAt(String requestId, int index) {
+    private void insertAt(String requestId, int index, Double x, Double y) {
         if (current == null) {
             return;
         }
         selectedEdgeId = null;
-        ScenarioItem next = ScenarioEdit.withInserted(current, requestId, "", index);
+        int targetIndex = Math.max(0, Math.min(index, current.steps().size()));
+        ScenarioItem next = ScenarioEdit.withInserted(current, host.project(), requestId, "", targetIndex);
+        String addedId = next.steps().get(targetIndex).id();
+        if (x != null && y != null) {
+            next = ScenarioEdit.withStepPosition(next, addedId, x, y);
+        }
         commit(next, true);
-        selectStep(next.steps().get(Math.max(0, Math.min(index, next.steps().size() - 1))).id());
+        selectStep(addedId);
     }
 
     private Optional<RequestItem> droppedRequest(Dragboard board) {
@@ -1902,7 +1996,8 @@ public final class ScenarioPane extends BorderPane {
         RunView view = viewOf(current);
         boolean running = view != null && view.running;
         run.setDisable(current == null || running || items.isEmpty());
-        dataButton.setDisable(current == null || running);
+        dataButton.setDisable(current == null);
+        dataPane.setReadOnly(running);
         clearHistoryButton.setDisable(current == null || running);
         stop.setDisable(!running);
         diagram.syncRun(!run.isDisable(), !stop.isDisable());

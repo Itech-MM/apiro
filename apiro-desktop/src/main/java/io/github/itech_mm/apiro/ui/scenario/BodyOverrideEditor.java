@@ -9,8 +9,10 @@ import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.FieldOverride;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.service.format.JsonPretty;
+import io.github.itech_mm.apiro.service.format.XmlPretty;
 import io.github.itech_mm.apiro.service.http.BodyOverrides;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.editor.BodyDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableCompletionProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableDiagnosticsProvider;
 import io.github.itech_mm.apiro.ui.editor.VariableField;
@@ -34,7 +36,7 @@ final class BodyOverrideEditor extends VBox {
     private static final String PATCH = "Patch fields";
     private static final String REPLACE = "Replace body";
     private static final VariableCompletionProvider COMPLETION = new VariableCompletionProvider();
-    private static final VariableDiagnosticsProvider DIAGNOSTICS = new VariableDiagnosticsProvider();
+    private static final VariableDiagnosticsProvider VARIABLE_DIAGNOSTICS = new VariableDiagnosticsProvider();
 
     private final Consumer<BodyOverride> onChange;
     private final ComboBox<String> mode = new ComboBox<>(FXCollections.observableArrayList(USE, PATCH, REPLACE));
@@ -74,7 +76,7 @@ final class BodyOverrideEditor extends VBox {
         replaceEditor.setCompletionProvider(COMPLETION);
         replaceEditor.setCompletionAutoOpen(true);
         replaceEditor.setCompletionMinChars(1);
-        replaceEditor.setDiagnosticsProvider(DIAGNOSTICS);
+        replaceEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(this::editorLanguage, VARIABLE_DIAGNOSTICS));
         VariableStyler.install(replaceEditor);
         replaceEditor.setMinHeight(170);
         replaceEditor.setPrefHeight(170);
@@ -111,13 +113,37 @@ final class BodyOverrideEditor extends VBox {
     private void copyFromRequest() {
         if (request != null) {
             String text = request.body().text();
-            replaceEditor.setText(JsonPretty.format(text).orElse(text));
+            String lang = editorLanguage();
+            String formatted = "xml".equals(lang)
+                    ? XmlPretty.format(text).orElse(text)
+                    : "json".equals(lang) ? JsonPretty.format(text).orElse(text) : text;
+            replaceEditor.setText(formatted);
         }
+    }
+
+    private String editorLanguage() {
+        if (request == null || request.body() == null || !request.body().type().isText()) {
+            return "json";
+        }
+        return switch (request.body().type()) {
+            case XML -> "xml";
+            case HTML -> "html";
+            case TEXT -> "plaintext";
+            default -> "json";
+        };
+    }
+
+    private void syncEditorLanguage() {
+        String lang = editorLanguage();
+        replaceEditor.setLanguage(lang);
+        preview.setLanguage(lang);
+        replaceEditor.setDiagnosticsProvider(new BodyDiagnosticsProvider(() -> lang, VARIABLE_DIAGNOSTICS));
     }
 
     void set(BodyOverride override, RequestItem owner) {
         loading = true;
         request = owner;
+        syncEditorLanguage();
         rows.getChildren().clear();
         list.clear();
         if (override == null) {

@@ -24,6 +24,7 @@ public final class HeadersPage {
     public HeadersPage(SettingsDraft draft, KeyValueTableView table, String text) {
         this.draft = draft;
         this.table = table;
+        table.enableHeaderAutocomplete();
         table.setItems(draft.getHeaders());
         Label hint = new Label(text);
         hint.setWrapText(true);

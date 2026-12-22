@@ -10,11 +10,13 @@ import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.RequestSettings;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.RequestPreparer;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
@@ -142,7 +144,32 @@ public final class ScenarioRunner {
                             "Missing extraction(s) skipped for branch: " + String.join(", ", missingExtractions),
                             raw.millis(), raw.exchange(), raw.extractions(), raw.assertions()).withPass(pass)
                     : raw;
-            StepResult result = route.decision() == null ? effectiveRaw : effectiveRaw.withBranch(route.decision());
+            boolean unmatchedBranch = route.decision() != null
+                    && !route.decision().taken()
+                    && !route.decision().reason().startsWith("loop limit reached");
+            int responseStatus = responseStatusOf(effectiveRaw);
+            boolean stopOnErrorResponse = unmatchedBranch
+                    && responseStatus >= 400
+                    && effectiveRaw.state() != StepResult.State.CANCELLED;
+            if (stopOnErrorResponse && effectiveRaw.state() != StepResult.State.FAILED) {
+                effectiveRaw = new StepResult(effectiveRaw.step(), StepResult.State.FAILED,
+                        "No branch condition matched response " + responseStatus + " after step "
+                                + RunLog.label(current),
+                        effectiveRaw.millis(), effectiveRaw.exchange(), effectiveRaw.extractions(),
+                        effectiveRaw.assertions()).withPass(pass);
+            }
+            boolean willStopOnFailure = effectiveRaw.state() == StepResult.State.FAILED
+                    && !route.recovered()
+                    && (stopOnErrorResponse || policyOf(scenario, current) == OnFailure.STOP);
+            StepResult.BranchDecision decision = willStopOnFailure
+                    && route.decision() != null
+                    && route.decision().taken()
+                    ? new StepResult.BranchDecision(current.id(), "", "", "", "",
+                            !missingExtractions.isEmpty() && onlyExtractionFailures(raw)
+                                    ? "missing required extraction: " + String.join(", ", missingExtractions)
+                                    : "step failed")
+                    : route.decision();
+            StepResult result = decision == null ? effectiveRaw : effectiveRaw.withBranch(decision);
             results.add(result);
             listener.onStepFinished(result);
             if (extractionHandledByBranch) {
@@ -150,17 +177,17 @@ public final class ScenarioRunner {
                         + route.decision().targetName() + " without missing extraction(s): "
                         + String.join(", ", missingExtractions));
             }
-            if (route.decision() != null) {
-                listener.onBranchTaken(route.decision());
+            if (decision != null) {
+                listener.onBranchTaken(decision);
                 if (route.recovered()) {
                     warnings.add("Note: step " + RunLog.label(current) + " failed and was handled by a branch to "
-                            + route.decision().targetName());
+                            + decision.targetName());
                 }
-                if (!route.decision().taken()) {
-                    if (route.decision().reason().startsWith("loop limit reached")) {
+                if (!decision.taken()) {
+                    if (decision.reason().startsWith("loop limit reached")) {
                         warnings.add("Note: step " + RunLog.label(current) + " stopped looping ("
-                                + route.decision().reason() + ")");
-                    } else {
+                                + decision.reason() + ")");
+                    } else if (!stopOnErrorResponse && !willStopOnFailure) {
                         warnings.add("Warning: no branch condition matched after step " + RunLog.label(current)
                                 + ", the flow ended there");
                     }
@@ -176,7 +203,7 @@ public final class ScenarioRunner {
                 if (firstFailure == null) {
                     firstFailure = result;
                 }
-                if (policyOf(scenario, current) == OnFailure.STOP) {
+                if (willStopOnFailure) {
                     stopReason = AFTER_FAILURE;
                     stopReachable = plan.reachableAfter(current.id());
                     break;
@@ -415,6 +442,10 @@ public final class ScenarioRunner {
         if (!prepared.unresolved().isEmpty()) {
             return failed(step, "Unresolved variables: " + String.join(", ", prepared.unresolved()), started);
         }
+        String bodyIssue = validateBody(prepared.body());
+        if (bodyIssue != null) {
+            return failed(step, bodyIssue, started);
+        }
         SendOutcome outcome;
         try {
             outcome = sender.send(prepared, token);
@@ -526,6 +557,13 @@ public final class ScenarioRunner {
         return Math.max(0, (System.nanoTime() - started) / 1_000_000L);
     }
 
+    private static int responseStatusOf(StepResult result) {
+        if (result == null || result.exchange() == null || result.exchange().response() == null) {
+            return 0;
+        }
+        return result.exchange().response().status();
+    }
+
     private static boolean onlyExtractionFailures(StepResult result) {
         if (result == null || result.state() != StepResult.State.FAILED || result.exchange() == null) {
             return false;
@@ -634,6 +672,22 @@ public final class ScenarioRunner {
         target.add(auth.token());
         target.add(auth.keyName());
         target.add(auth.keyValue());
+    }
+
+    private static String validateBody(RequestBody body) {
+        if (body == null || body.text().isBlank()) {
+            return null;
+        }
+        String language = switch (body.type()) {
+            case JSON -> "json";
+            case XML -> "xml";
+            default -> null;
+        };
+        if (language == null) {
+            return null;
+        }
+        List<BodyValidator.Issue> issues = BodyValidator.validate(language, body.text());
+        return issues.isEmpty() ? null : BodyValidator.formatIssue(language, body.text(), issues.get(0));
     }
 
     private static String messageOf(Throwable error) {

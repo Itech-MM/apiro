@@ -80,10 +80,11 @@ public final class AppSettingsDialog {
         RequestsPage requests = new RequestsPage(initial);
         HistoryPage history = new HistoryPage(initial);
         DiagramPage diagram = new DiagramPage(initial);
+        EditorSettingsPage editor = new EditorSettingsPage();
         PluginsPage plugins = new PluginsPage(owner, router, status);
         McpAccessPage mcpAccess = new McpAccessPage(owner, status, onMcpAccessChanged);
-        List<SettingsPage> pages = List.of(general.page(), requests.page(), history.page(), diagram.page(),
-                plugins.page(), mcpAccess.page());
+        List<SettingsPage> pages = List.of(general.page(), editor.page(), requests.page(), history.page(),
+                diagram.page(), plugins.page(), mcpAccess.page());
         SettingsShell shell = new SettingsShell("Settings", "Application preferences", "PREFERENCES", pages);
         ChangeListener<PluginScanResult> pluginListener = (obs, previous, next) -> {
             general.refreshThemes();
@@ -96,7 +97,7 @@ public final class AppSettingsDialog {
                     List.of(AppSettingsDialog.class.getResource(APP_STYLESHEET).toExternalForm(),
                             AppSettingsDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm(),
                             AppSettingsDialog.class.getResource(STYLESHEET).toExternalForm()),
-                    shell, "Save", () -> save(settings, router, status, pages, shell, general, requests, history, diagram),
+                    shell, "Save", () -> save(settings, router, status, pages, shell, general, editor, requests, history, diagram),
                     "Close").show();
         } finally {
             ThemeManager.get().pluginsProperty().removeListener(pluginListener);
@@ -104,8 +105,8 @@ public final class AppSettingsDialog {
     }
 
     private static void save(AppSettings settings, Router router, AppStatus status, List<SettingsPage> pages,
-                             SettingsShell shell, GeneralPage general, RequestsPage requests, HistoryPage history,
-                             DiagramPage diagram) {
+                             SettingsShell shell, GeneralPage general, EditorSettingsPage editor,
+                             RequestsPage requests, HistoryPage history, DiagramPage diagram) {
         for (SettingsPage page : pages) {
             if (!page.problem().get().isEmpty()) {
                 shell.select(page);
@@ -130,6 +131,7 @@ public final class AppSettingsDialog {
         settings.save(next);
         settings.setCheckUpdatesOnStartup(general.checkUpdatesOnStartup());
         settings.setLogLevel(general.logLevel());
+        editor.commit();
         closeCurrent();
         if (themeChanged && router != null) {
             router.refreshTheme();
