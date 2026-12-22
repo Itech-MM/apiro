@@ -15,6 +15,7 @@ import io.github.itech_mm.apiro.mcp.license.Rs256TokenVerifier;
 import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.model.Assertion;
 import io.github.itech_mm.apiro.model.AuthType;
+import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.MockMatch;
@@ -400,6 +401,55 @@ class ProposalToolsTest {
         Step clearedStep = ((ScenarioItem) cleared.findItem("sc-ov").orElseThrow()).findStep("step-1").orElseThrow();
         assertEquals("", clearedStep.urlOverride());
         assertTrue(clearedStep.auth() == null);
+    }
+
+    @Test
+    void validatesJsonAndXmlBodiesInSetBodyMockRuleAndReplaceOverride() {
+        RequestItem xmlReq = new RequestItem(
+                "r-xml", "XML Req", HttpMethod.POST, "https://example.test/xml",
+                List.of(), List.of(), null, RequestBody.of(BodyType.XML, "<root/>"), null);
+        ScenarioItem sc = new ScenarioItem(
+                "sc-xml", "XML Flow", List.of(),
+                List.of(new Step("st-1", "r-xml", "Call", List.of(), List.of(),
+                        List.of(), List.of(), "", 0, null, 0, 0, null, null)),
+                List.of(), null, null);
+        Project project = new Project(
+                Project.FORMAT, Project.CURRENT_VERSION, "p-xml", "XML", "",
+                null, null, List.of(), List.of(), List.of(),
+                List.of(xmlReq, sc), List.of(), List.of(), List.of(), null);
+
+        JsonObject badXmlBody = new JsonObject();
+        badXmlBody.addProperty("bodyType", "XML");
+        badXmlBody.addProperty("text", "<order><item>Book</order>");
+
+        JsonObject badXmlVar = new JsonObject();
+        badXmlVar.addProperty("bodyType", "XML");
+        badXmlVar.addProperty("text", "<user><id>${}</id></user>");
+
+        JsonObject badMock = new JsonObject();
+        badMock.addProperty("name", "Bad XML Mock");
+        badMock.addProperty("path", "/xml");
+        badMock.addProperty("responseBody", "<root><a></root>");
+
+        JsonObject badOverride = new JsonObject();
+        badOverride.addProperty("mode", "REPLACE");
+        badOverride.addProperty("text", "{\"broken\": }");
+        JsonObject stepUpdate = new JsonObject();
+        stepUpdate.addProperty("scenarioId", "sc-xml");
+        stepUpdate.addProperty("stepId", "st-1");
+        stepUpdate.add("bodyOverride", badOverride);
+
+        Validation validation = ProposalValidator.validate(project, List.of(
+                new ProposedChange("c1", ProposedChange.SET_BODY, "Bad XML", "r-xml", badXmlBody),
+                new ProposedChange("c2", ProposedChange.SET_BODY, "Bad var", "r-xml", badXmlVar),
+                new ProposedChange("c3", ProposedChange.ADD_MOCK_RULE, "Bad mock", "", badMock),
+                new ProposedChange("c4", ProposedChange.UPDATE_SCENARIO_STEP, "Bad ov", "sc-xml", stepUpdate)));
+        assertTrue(validation.valid());
+        assertEquals(4, validation.warnings().size());
+        assertTrue(validation.warnings().get(0).contains("Invalid XML body"));
+        assertTrue(validation.warnings().get(1).contains("Invalid XML body"));
+        assertTrue(validation.warnings().get(2).contains("Invalid XML body"));
+        assertTrue(validation.warnings().get(3).contains("Invalid JSON body"));
     }
 
     private static JsonObject callTool(McpServer server, String name, JsonObject args) {

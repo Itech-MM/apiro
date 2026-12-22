@@ -20,6 +20,8 @@ import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.repository.ProjectJson;
+import io.github.itech_mm.apiro.service.format.BodyValidator;
+import io.github.itech_mm.apiro.service.format.XmlPretty;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -284,13 +286,7 @@ public final class ProposalValidator {
                         }
                     }
                     String text = optText(payload, "text");
-                    if (bodyType == BodyType.JSON && text != null && !text.isBlank()) {
-                        try {
-                            JsonParser.parseString(text);
-                        } catch (JsonParseException error) {
-                            warnings.add(prefix + "body text is not valid JSON yet (" + error.getMessage() + ").");
-                        }
-                    }
+                    validateTypedBody(bodyType, text, prefix, warnings);
                 }
                 case ProposedChange.ADD_DATASET_ROWS -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -308,6 +304,7 @@ public final class ProposalValidator {
                     if (method != null) {
                         validateMethod(method, prefix, errors);
                     }
+                    validateDetectedBody(optText(payload, "responseBody"), prefix, warnings);
                 }
                 case ProposedChange.IMPORT_ITEMS -> {
                     if (!payload.has("folders") && !payload.has("requests")) {
@@ -333,6 +330,44 @@ public final class ProposalValidator {
         }
 
         return errors.isEmpty() ? Validation.ok(warnings) : Validation.invalid(errors, warnings);
+    }
+
+    private static void validateTypedBody(BodyType bodyType, String text, String prefix, List<String> warnings) {
+        if (text == null || text.isBlank() || bodyType == null) {
+            return;
+        }
+        String language = switch (bodyType) {
+            case JSON -> "json";
+            case XML -> "xml";
+            default -> null;
+        };
+        if (language == null) {
+            return;
+        }
+        List<BodyValidator.Issue> issues = BodyValidator.validate(language, text);
+        if (!issues.isEmpty()) {
+            warnings.add(prefix + BodyValidator.formatIssue(language, text, issues.get(0)));
+        }
+    }
+
+    private static void validateDetectedBody(String text, String prefix, List<String> warnings) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        String trimmed = text.stripLeading();
+        String language = null;
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            language = "json";
+        } else if (XmlPretty.looksLikeXml(trimmed)) {
+            language = "xml";
+        }
+        if (language == null) {
+            return;
+        }
+        List<BodyValidator.Issue> issues = BodyValidator.validate(language, text);
+        if (!issues.isEmpty()) {
+            warnings.add(prefix + BodyValidator.formatIssue(language, text, issues.get(0)));
+        }
     }
 
     private static void validateMethod(String method, String prefix, List<String> errors) {
@@ -416,6 +451,8 @@ public final class ProposalValidator {
             String text = optText(override, "text");
             if (mode == BodyOverride.Mode.REPLACE && text == null) {
                 errors.add(prefix + "bodyOverride mode 'REPLACE' requires non-empty 'text'.");
+            } else if (mode == BodyOverride.Mode.REPLACE && text != null) {
+                validateDetectedBody(text, prefix + "bodyOverride ", warnings);
             } else if ((mode == BodyOverride.Mode.PATCH || (mode == null && text == null)) && fieldCount == 0) {
                 warnings.add(prefix + "bodyOverride mode 'PATCH' has no fields and will not change the body.");
             }

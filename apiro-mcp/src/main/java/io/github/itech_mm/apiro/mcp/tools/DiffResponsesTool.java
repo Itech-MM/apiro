@@ -13,6 +13,7 @@ import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.RequestHistoryPayloadStore;
 import io.github.itech_mm.apiro.service.assist.Redactor;
+import io.github.itech_mm.apiro.service.format.XmlPretty;
 import io.github.itech_mm.apiro.service.insight.JsonDiff;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -88,7 +89,9 @@ public final class DiffResponsesTool implements McpTool {
         }
 
         Redactor redactor = opened.redactor();
-        JsonDiff.Result bodyDiff = JsonDiff.diff(left.responseBodySnippet(), right.responseBodySnippet(), redactor);
+        String leftBody = formatIfXml(left.responseBodySnippet());
+        String rightBody = formatIfXml(right.responseBodySnippet());
+        JsonDiff.Result bodyDiff = JsonDiff.diff(leftBody, rightBody, redactor);
         JsonArray headerDiffs = diffHeaders(left.responseHeaders(), right.responseHeaders(), redactor);
         JsonArray diffs = new JsonArray();
         for (JsonDiff.Entry entry : bodyDiff.differences()) {
@@ -151,5 +154,12 @@ public final class DiffResponsesTool implements McpTool {
             }
         }
         return out;
+    }
+
+    private static String formatIfXml(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return raw;
+        }
+        return XmlPretty.looksLikeXml(raw) ? XmlPretty.format(raw).orElse(raw) : raw;
     }
 }

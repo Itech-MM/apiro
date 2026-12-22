@@ -10,12 +10,14 @@ import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.ToolContext;
 import io.github.itech_mm.apiro.mcp.ToolResult;
 import io.github.itech_mm.apiro.model.BodyOverride;
+import io.github.itech_mm.apiro.model.RequestBody;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.service.assist.Redactor;
+import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.service.http.ExchangeResult;
 import io.github.itech_mm.apiro.service.http.RequestPreparer;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
@@ -117,6 +119,8 @@ public final class SendRequestTool implements McpTool {
                     "Supply values in 'vars' (non-secret only), choose another environment, or set allowUnresolved=true."));
         }
 
+        validateBody(prepared.body());
+
         String envBaseHost = ExecuteSupport.envBaseHost(project, env.id());
         ExecuteSupport.checkRequestPolicy(
                 context, name(), opened.name(), env, prepared.method(), prepared.url(), envBaseHost);
@@ -202,5 +206,25 @@ public final class SendRequestTool implements McpTool {
                 + " -> " + response.status() + " (" + response.totalMillis() + " ms"
                 + (env.mock() || exchange.mocked() ? ", mocked" : "") + ")";
         return ToolResult.ok(summary, root);
+    }
+
+    private static void validateBody(RequestBody body) {
+        if (body == null || body.text().isBlank()) {
+            return;
+        }
+        String language = switch (body.type()) {
+            case JSON -> "json";
+            case XML -> "xml";
+            default -> null;
+        };
+        if (language == null) {
+            return;
+        }
+        List<BodyValidator.Issue> issues = BodyValidator.validate(language, body.text());
+        if (!issues.isEmpty()) {
+            throw new McpException(McpError.validation(
+                    BodyValidator.formatIssue(language, body.text(), issues.get(0)),
+                    "Fix the request body syntax before sending."));
+        }
     }
 }
