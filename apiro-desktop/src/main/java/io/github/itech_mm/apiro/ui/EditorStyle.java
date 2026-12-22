@@ -47,13 +47,6 @@ public final class EditorStyle {
         listen(editor, stockLightId, false);
     }
 
-    public static void reapply(CodeEditor editor, boolean inset) {
-        if (editor == null) {
-            return;
-        }
-        select(editor, ThemeManager.get().active(), null, inset);
-    }
-
     private static void listen(CodeEditor editor, String stockLightId, boolean inset) {
         SafePaste.install(editor);
         ChangeListener<ThemeDefinition> listener = (observable, previous, theme) ->
