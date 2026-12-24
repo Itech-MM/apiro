@@ -7,12 +7,15 @@ import io.github.itech_mm.apiro.mcp.Level;
 import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.ToolContext;
 import io.github.itech_mm.apiro.mcp.ToolResult;
+import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.assist.Evidence;
 import io.github.itech_mm.apiro.service.assist.ProposalApplier;
+import io.github.itech_mm.apiro.service.assist.ProposalBackupStore;
 import io.github.itech_mm.apiro.service.assist.ProposalSet;
 import io.github.itech_mm.apiro.service.assist.ProposalValidator;
 import io.github.itech_mm.apiro.service.assist.ProposedChange;
@@ -21,6 +24,10 @@ import io.github.itech_mm.apiro.service.assist.Verification;
 import io.github.itech_mm.apiro.service.scenario.ScenarioResult;
 import io.github.itech_mm.apiro.service.scenario.ScenarioRunner;
 import io.github.itech_mm.apiro.service.scenario.StepSender;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -39,7 +46,7 @@ public final class ProposeChangesTool implements McpTool {
 
     @Override
     public String description() {
-        return "Validate, optionally verify in-memory against a mock/allowed environment, and save a ProposalSet (including conditional scenario edges/branches via CreateScenario, AddEdge, and UpdateEdge) for human review.";
+        return "Validate, optionally verify in-memory against a mock/allowed environment, and submit a ProposalSet (including conditional scenario edges/branches via CreateScenario, AddEdge, and UpdateEdge). Projects with writeMode='auto-apply' apply valid changes immediately with a one-click undo backup unless previewOnly is true; otherwise changes are saved for human review.";
     }
 
     @Override
@@ -75,6 +82,7 @@ public final class ProposeChangesTool implements McpTool {
                         + "Use AddEdge or UpdateEdge (targetId or payload.scenarioId; UpdateEdge matches by edgeId or from+to) to add or edit branches on existing scenarios."));
         props.add("evidence", Schemas.array("Optional array of {kind, reference} evidence objects."));
         props.add("verifyEnvironment", Schemas.string("Optional environment name or id to run new scenarios against in-memory."));
+        props.add("previewOnly", Schemas.bool("When true, always save as PENDING for manual review even if this project has writeMode='auto-apply'."));
         return Schemas.object(props, List.of("project", "title", "changes"));
     }
 
@@ -84,6 +92,8 @@ public final class ProposeChangesTool implements McpTool {
         props.add("schemaVersion", Schemas.integer("Schema version."));
         props.add("id", Schemas.string("Saved proposal set id."));
         props.add("status", Schemas.string("Proposal status."));
+        props.add("applied", Schemas.bool("True when changes were auto-applied directly to the project."));
+        props.add("backupId", Schemas.string("Backup identifier for one-click undo when auto-applied."));
         props.add("validation", Schemas.openObject(new JsonObject()));
         props.add("verification", Schemas.openObject(new JsonObject()));
         return Schemas.openObject(props);
@@ -105,6 +115,11 @@ public final class ProposeChangesTool implements McpTool {
             verification = tryVerify(context, opened, project, changes, verifyEnv);
         }
 
+        boolean previewOnly = args.has("previewOnly")
+                && args.get("previewOnly").isJsonPrimitive()
+                && args.get("previewOnly").getAsJsonPrimitive().isBoolean()
+                && args.get("previewOnly").getAsBoolean();
+        String baseHash = ProposalValidator.projectHash(project);
         ProposalSet set = new ProposalSet(
                 null,
                 opened.name(),
@@ -115,18 +130,60 @@ public final class ProposeChangesTool implements McpTool {
                 validation,
                 verification,
                 ProposalSet.Status.PENDING,
-                ProposalValidator.projectHash(project),
+                baseHash,
                 null,
                 "",
                 List.of());
+
+        boolean applied = false;
+        String autoApplyNote = "";
+        if (!previewOnly && validation.valid() && !changes.isEmpty() && isAutoApplyEnabled(context, opened.name())) {
+            try {
+                ProjectStore.Opened latest = ProjectStore.open(opened.file());
+                if (ProposalValidator.isStale(set, latest.project())) {
+                    set = set.withStatus(ProposalSet.Status.STALE);
+                    autoApplyNote = " Project changed on disk before auto-apply; saved as STALE.";
+                } else {
+                    Path home = context.workspace().registry().home();
+                    ProposalBackupStore.at(home).save(opened.name(), set.id(), latest.project(), latest.state());
+                    Project updated = ProposalApplier.applyAll(latest.project(), changes);
+                    ProjectStore.save(updated, latest.state(), opened.file());
+                    List<String> allIds = changes.stream().map(ProposedChange::id).toList();
+                    set = set.withStatus(ProposalSet.Status.AUTO_APPLIED, allIds, Instant.now().toString());
+                    applied = true;
+                }
+            } catch (IOException | RuntimeException error) {
+                autoApplyNote = " Auto-apply skipped (" + error.getMessage() + "); saved as PENDING for review.";
+            }
+        }
+
         ProposalSupport.store(context).save(set);
 
         JsonObject root = ProposalSupport.toDetailJson(set);
         root.addProperty("schemaVersion", 1);
-        String summary = validation.valid()
-                ? "Saved proposal '" + set.id() + "' with " + changes.size() + " valid change(s)."
-                : "Saved invalid proposal '" + set.id() + "' with " + validation.errors().size() + " error(s).";
+        root.addProperty("applied", applied);
+        if (applied) {
+            root.addProperty("backupId", set.id());
+        }
+        String summary;
+        if (applied) {
+            summary = "Auto-applied " + changes.size() + " change(s) to '" + opened.name()
+                    + "' (proposal '" + set.id() + "', backup available for one-click undo).";
+        } else if (validation.valid()) {
+            summary = "Saved proposal '" + set.id() + "' with " + changes.size() + " valid change(s)." + autoApplyNote;
+        } else {
+            summary = "Saved invalid proposal '" + set.id() + "' with " + validation.errors().size() + " error(s).";
+        }
         return ToolResult.ok(summary, root);
+    }
+
+    private static boolean isAutoApplyEnabled(ToolContext context, String projectName) {
+        Path home = context.workspace() == null ? null : context.workspace().registry().home();
+        Path policyFile = McpPolicyFile.pathFor(home);
+        if (policyFile != null && Files.isRegularFile(policyFile)) {
+            return McpPolicyFile.isAutoApply(home, projectName);
+        }
+        return context.policyContext() != null && context.policyContext().isAutoApply(projectName);
     }
 
     private Verification tryVerify(

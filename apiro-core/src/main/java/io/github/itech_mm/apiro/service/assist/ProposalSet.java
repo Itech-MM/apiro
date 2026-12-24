@@ -27,7 +27,9 @@ public record ProposalSet(
         ACCEPTED,
         PARTIAL,
         REJECTED,
-        STALE
+        STALE,
+        AUTO_APPLIED,
+        UNDONE
     }
 
     public ProposalSet {

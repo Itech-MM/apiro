@@ -148,7 +148,8 @@ public final class McpServer {
                         basePolicy.outputBytes(),
                         basePolicy.environmentAllowUnsafe(),
                         basePolicy.suppressBodiesProjects(),
-                        true)
+                        true,
+                        basePolicy.autoApplyProjects())
                 : basePolicy;
         return new McpServer(config, workspace, new DefaultPolicyEngine(), entitlements,
                 entitlements.tokenSourceName(), execution, policyContext);

@@ -3,10 +3,12 @@ package io.github.itech_mm.apiro.ui.page.mcp;
 import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_framework.java_fx.ui.dialog.AbstractFxDialog;
 import io.github.itech_framework.java_fx.utils.FxThread;
+import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.assist.FileProposalStore;
 import io.github.itech_mm.apiro.service.assist.ProposalApplier;
+import io.github.itech_mm.apiro.service.assist.ProposalBackupStore;
 import io.github.itech_mm.apiro.service.assist.ProposalSet;
 import io.github.itech_mm.apiro.service.assist.ProposalValidator;
 import io.github.itech_mm.apiro.service.assist.ProposedChange;
@@ -73,6 +75,8 @@ public final class ProposalReviewDialog extends AbstractFxDialog {
     private final CodeEditor diffEditor = new CodeEditor();
     private final ToggleButton wrapToggle = new ToggleButton();
     private final Label statusLabel = new Label();
+    private final CheckBox trustProjectCheck = new CheckBox("Trust this project (auto-apply future valid edits)");
+    private final Button undoButton = new Button("Undo AI change");
     private final Button acceptButton = new Button("Accept selected");
     private final Button rejectButton = new Button("Reject");
 
@@ -227,21 +231,40 @@ public final class ProposalReviewDialog extends AbstractFxDialog {
         laterButton.setMinWidth(Region.USE_PREF_SIZE);
         laterButton.setOnAction(event -> close());
 
+        boolean isAutoApplied = proposal.status() == ProposalSet.Status.AUTO_APPLIED;
+        boolean hasBackup = isAutoApplied && backupStore().exists(proposal.project(), proposal.id());
+        undoButton.getStyleClass().addAll("plugin-action-button", "plugin-danger-button");
+        undoButton.setMinWidth(Region.USE_PREF_SIZE);
+        undoButton.setDisable(!hasBackup || !hasTargetFile);
+        undoButton.setOnAction(event -> undoProposal());
+        show(undoButton, isAutoApplied);
+
+        trustProjectCheck.getStyleClass().add("settings-page-hint");
+        trustProjectCheck.setWrapText(true);
+        trustProjectCheck.setDisable(!canDecide || !hasTargetFile);
+        show(trustProjectCheck, canDecide && hasTargetFile);
+
         rejectButton.getStyleClass().addAll("plugin-action-button", "plugin-danger-button");
         rejectButton.setMinWidth(Region.USE_PREF_SIZE);
         rejectButton.setDisable(!canDecide);
         rejectButton.setOnAction(event -> rejectProposal());
+        show(rejectButton, !isAutoApplied);
 
         acceptButton.getStyleClass().add("mcp-primary-button");
         acceptButton.setMinWidth(Region.USE_PREF_SIZE);
         acceptButton.setDisable(!canDecide || !proposal.validation().valid()
                 || proposal.changes().isEmpty() || !hasTargetFile);
         acceptButton.setOnAction(event -> acceptProposal());
+        show(acceptButton, !isAutoApplied);
 
-        HBox buttons = new HBox(8, statusLabel, laterButton, rejectButton, acceptButton);
+        if (isAutoApplied && !hasBackup) {
+            statusLabel.setText("Undo backup not found for this proposal.");
+        }
+
+        HBox buttons = new HBox(8, statusLabel, laterButton, undoButton, rejectButton, acceptButton);
         buttons.setAlignment(Pos.CENTER_RIGHT);
 
-        VBox container = new VBox(shell, buttons);
+        VBox container = new VBox(6, shell, trustProjectCheck, buttons);
         container.getStyleClass().add("alert-container");
 
         rootPane.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
@@ -399,15 +422,63 @@ public final class ProposalReviewDialog extends AbstractFxDialog {
                     : ProposalSet.Status.PARTIAL;
             proposalStore.save(proposal.withStatus(
                     nextStatus, List.copyOf(acceptedIds), Instant.now().toString()));
+            String trustMessage = "";
+            if (trustProjectCheck.isSelected() && !proposal.project().isBlank()) {
+                try {
+                    McpPolicyFile.setProjectWriteMode(
+                            workspaceHome(), proposal.project(), McpPolicyFile.WRITE_MODE_AUTO_APPLY);
+                    trustMessage = " Trusted '" + proposal.project() + "' for auto-apply.";
+                } catch (IOException | RuntimeException trustError) {
+                    trustMessage = " (Could not save trust policy: " + trustError.getMessage() + ")";
+                }
+            }
             if (status != null) {
                 status.show("Applied " + acceptedIds.size() + " proposed change(s) to "
-                        + proposal.project() + ".");
+                        + proposal.project() + "." + trustMessage);
             }
             notifyChanged();
             close();
         } catch (IOException | RuntimeException error) {
             statusLabel.setText("Failed to apply proposal: " + error.getMessage());
         }
+    }
+
+    private void undoProposal() {
+        if (proposal.status() != ProposalSet.Status.AUTO_APPLIED || projectFile == null || !Files.isRegularFile(projectFile)) {
+            return;
+        }
+        try {
+            ProjectStore.Opened opened = ProjectStore.open(projectFile);
+            Optional<Project> snapshot = backupStore().load(proposal.project(), proposal.id(), opened.state());
+            if (snapshot.isEmpty()) {
+                statusLabel.setText("Undo backup not found.");
+                undoButton.setDisable(true);
+                return;
+            }
+            Project restored = snapshot.get();
+            ProjectStore.save(restored, opened.state(), projectFile);
+            if (openTarget != null && session != null && session.projects().contains(openTarget)) {
+                openTarget.updateProject(current -> restored);
+            }
+            proposalStore.save(proposal.withStatus(
+                    ProposalSet.Status.UNDONE, List.of(), Instant.now().toString()));
+            if (status != null) {
+                status.show("Undid AI change '" + proposal.title() + "' on " + proposal.project() + ".");
+            }
+            notifyChanged();
+            close();
+        } catch (IOException | RuntimeException error) {
+            statusLabel.setText("Failed to undo change: " + error.getMessage());
+        }
+    }
+
+    private Path workspaceHome() {
+        Path root = proposalStore == null ? null : proposalStore.rootDir();
+        return root != null && root.getParent() != null ? root.getParent() : ProjectRegistry.standard().home();
+    }
+
+    private ProposalBackupStore backupStore() {
+        return ProposalBackupStore.at(workspaceHome());
     }
 
     private void rejectProposal() {
@@ -446,7 +517,7 @@ public final class ProposalReviewDialog extends AbstractFxDialog {
         return checked;
     }
 
-    private static TargetProject resolveTarget(ProjectSession session, String proposalProject) {
+    static TargetProject resolveTarget(ProjectSession session, String proposalProject) {
         if (proposalProject == null || proposalProject.isBlank()) {
             return new TargetProject(null, null);
         }
@@ -561,9 +632,9 @@ public final class ProposalReviewDialog extends AbstractFxDialog {
         pill.getStyleClass().removeAll("mock-log-status-ok", "mock-log-status-miss", "mock-log-status-err");
         pill.setText(status.name());
         switch (status) {
-            case ACCEPTED -> pill.getStyleClass().add("mock-log-status-ok");
+            case ACCEPTED, AUTO_APPLIED -> pill.getStyleClass().add("mock-log-status-ok");
             case REJECTED -> pill.getStyleClass().add("mock-log-status-err");
-            case PARTIAL, STALE -> pill.getStyleClass().add("mock-log-status-miss");
+            case PARTIAL, STALE, UNDONE -> pill.getStyleClass().add("mock-log-status-miss");
             case PENDING -> {
             }
         }
@@ -595,6 +666,6 @@ public final class ProposalReviewDialog extends AbstractFxDialog {
         node.setManaged(visible);
     }
 
-    private record TargetProject(OpenProject openProject, Path file) {
+    record TargetProject(OpenProject openProject, Path file) {
     }
 }

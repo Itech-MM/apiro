@@ -12,7 +12,8 @@ public record PolicyContext(
         int outputBytes,
         Map<String, Boolean> environmentAllowUnsafe,
         Set<String> suppressBodiesProjects,
-        boolean globalSuppressBodies) {
+        boolean globalSuppressBodies,
+        Set<String> autoApplyProjects) {
 
     public PolicyContext {
         exposedProjects = exposedProjects == null ? Set.of() : Set.copyOf(exposedProjects);
@@ -21,6 +22,20 @@ public record PolicyContext(
         outputBytes = outputBytes <= 0 ? 65536 : outputBytes;
         environmentAllowUnsafe = environmentAllowUnsafe == null ? Map.of() : Map.copyOf(environmentAllowUnsafe);
         suppressBodiesProjects = suppressBodiesProjects == null ? Set.of() : Set.copyOf(suppressBodiesProjects);
+        autoApplyProjects = autoApplyProjects == null ? Set.of() : Set.copyOf(autoApplyProjects);
+    }
+
+    public PolicyContext(
+            Set<String> exposedProjects,
+            boolean allowUnsafe,
+            Set<String> allowedHosts,
+            Map<String, EnvironmentAccess> environmentAccess,
+            int outputBytes,
+            Map<String, Boolean> environmentAllowUnsafe,
+            Set<String> suppressBodiesProjects,
+            boolean globalSuppressBodies) {
+        this(exposedProjects, allowUnsafe, allowedHosts, environmentAccess, outputBytes,
+                environmentAllowUnsafe, suppressBodiesProjects, globalSuppressBodies, Set.of());
     }
 
     public PolicyContext(
@@ -32,7 +47,7 @@ public record PolicyContext(
             Map<String, Boolean> environmentAllowUnsafe,
             Set<String> suppressBodiesProjects) {
         this(exposedProjects, allowUnsafe, allowedHosts, environmentAccess, outputBytes,
-                environmentAllowUnsafe, suppressBodiesProjects, false);
+                environmentAllowUnsafe, suppressBodiesProjects, false, Set.of());
     }
 
     public PolicyContext(
@@ -41,7 +56,8 @@ public record PolicyContext(
             Set<String> allowedHosts,
             Map<String, EnvironmentAccess> environmentAccess,
             int outputBytes) {
-        this(exposedProjects, allowUnsafe, allowedHosts, environmentAccess, outputBytes, Map.of(), Set.of(), false);
+        this(exposedProjects, allowUnsafe, allowedHosts, environmentAccess, outputBytes,
+                Map.of(), Set.of(), false, Set.of());
     }
 
     public boolean isProjectExposed(String project) {
@@ -87,6 +103,13 @@ public record PolicyContext(
             }
         }
         return allowUnsafe;
+    }
+
+    public boolean isAutoApply(String project) {
+        if (project == null || project.isBlank()) {
+            return false;
+        }
+        return autoApplyProjects.contains(project.trim().toLowerCase(Locale.ROOT));
     }
 
     public boolean suppressBodiesFor(String project) {

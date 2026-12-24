@@ -3,9 +3,12 @@ package io.github.itech_mm.apiro.ui.page.mcp;
 import io.github.itech_framework.java_fx.utils.notification.AppNotification;
 import io.github.itech_framework.java_fx.utils.notification.NotificationCenter;
 import io.github.itech_framework.java_fx.utils.notification.SystemNotificationService;
+import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.assist.FileProposalStore;
 import io.github.itech_mm.apiro.service.assist.ProposalSet;
+import io.github.itech_mm.apiro.service.assist.ProposalValidator;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
+import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.settings.McpLicenseAccess;
@@ -45,6 +48,7 @@ public final class McpProposalNotifier {
 
     private static final Logger LOG = LogManager.getLogger(McpProposalNotifier.class);
     private static final String NOTIFICATION_PREFIX = "mcp-proposal:";
+    private static final String AUTO_APPLIED_PREFIX = "mcp-auto-applied:";
 
     private final Path home;
     private final FileProposalStore proposalStore;
@@ -232,6 +236,65 @@ public final class McpProposalNotifier {
             Platform.runLater(this::notifyProposalsChanged);
             publishProposalNotification(set);
         }
+        for (ProposalSet set : proposalStore.list(null, ProposalSet.Status.AUTO_APPLIED)) {
+            if (!seenIds.add(set.id())) {
+                continue;
+            }
+            Platform.runLater(() -> handleAutoApplied(set));
+        }
+    }
+
+    private void handleAutoApplied(ProposalSet set) {
+        if (stopped || set == null) {
+            return;
+        }
+        reloadOpenProjectIfChanged(set.project());
+        notifyProposalsChanged();
+        int count = set.changes().size();
+        String baseTitle = set.title().isBlank() ? "MCP changes" : set.title();
+        String summary = "AI applied " + count + (count == 1 ? " change" : " changes")
+                + " to " + (set.project().isBlank() ? "project" : set.project()) + " (" + baseTitle + ").";
+        if (status != null) {
+            status.show(summary + " Open MCP → Proposals to undo.");
+        }
+        AppNotification notification = new AppNotification(
+                AUTO_APPLIED_PREFIX + set.id(),
+                set.project().isBlank() ? "AI Applied Changes" : "AI Applied Changes · " + set.project(),
+                baseTitle + " (" + count + (count == 1 ? " change" : " changes") + ") — click to review or undo",
+                SystemNotificationService.Type.INFO,
+                () -> Platform.runLater(() -> openAutoAppliedReview(set)));
+        NotificationCenter.getInstance().publish(notification);
+    }
+
+    private void reloadOpenProjectIfChanged(String projectName) {
+        if (session == null || projectName == null || projectName.isBlank()) {
+            return;
+        }
+        try {
+            ProposalReviewDialog.TargetProject resolved = ProposalReviewDialog.resolveTarget(session, projectName);
+            OpenProject open = resolved.openProject();
+            Path file = resolved.file();
+            if (open == null || file == null || !Files.isRegularFile(file)) {
+                return;
+            }
+            ProjectStore.Opened latest = ProjectStore.open(file);
+            if (!ProposalValidator.projectHash(open.project()).equals(ProposalValidator.projectHash(latest.project()))) {
+                open.updateProject(current -> latest.project());
+            }
+        } catch (IOException | RuntimeException error) {
+            LOG.debug("Could not reload auto-applied project '{}': {}", projectName, error.getMessage());
+        }
+    }
+
+    private void openAutoAppliedReview(ProposalSet set) {
+        if (stopped || set == null || !McpLicenseAccess.isUnlocked()) {
+            return;
+        }
+        Optional<ProposalSet> found = proposalStore.find(set.project(), set.id());
+        if (found.isEmpty()) {
+            return;
+        }
+        showDialog(found.get());
     }
 
     private void publishProposalNotification(ProposalSet set) {

@@ -18,6 +18,7 @@ import io.github.itech_mm.apiro.repository.AtomicFiles;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.assist.FileProposalStore;
 import io.github.itech_mm.apiro.service.assist.ProposalApplier;
+import io.github.itech_mm.apiro.service.assist.ProposalBackupStore;
 import io.github.itech_mm.apiro.service.assist.ProposalSet;
 import io.github.itech_mm.apiro.service.assist.ProposalValidator;
 import io.github.itech_mm.apiro.service.assist.ProposedChange;
@@ -180,6 +181,7 @@ public class McpController implements Routable {
     private final ProjectRegistry registry = ProjectRegistry.standard();
     private final Path home = registry.home();
     private final FileProposalStore proposalStore = FileProposalStore.at(home);
+    private final ProposalBackupStore backupStore = ProposalBackupStore.at(home);
     private final Subscriptions subscriptions = new Subscriptions();
     private final Subscriptions targetSubscriptions = new Subscriptions();
 
@@ -213,6 +215,7 @@ public class McpController implements Routable {
     private final ToggleButton proposalWrapToggle = new ToggleButton();
     private final Button acceptProposalButton = new Button("Accept selected");
     private final Button rejectProposalButton = new Button("Reject");
+    private final Button undoProposalButton = new Button("Undo AI change");
     private final Label proposalStatusLabel = new Label();
     private final Map<String, CheckBox> proposalCheckboxes = new LinkedHashMap<>();
     private ProposalSet selectedProposal;
@@ -582,11 +585,15 @@ public class McpController implements Routable {
         rejectProposalButton.getStyleClass().addAll("plugin-action-button", "plugin-danger-button");
         rejectProposalButton.setOnAction(event -> rejectSelectedProposal());
 
+        undoProposalButton.getStyleClass().addAll("plugin-action-button", "plugin-danger-button");
+        undoProposalButton.setOnAction(event -> undoSelectedProposal());
+        show(undoProposalButton, false);
+
         proposalStatusLabel.setWrapText(true);
         proposalStatusLabel.getStyleClass().add("settings-page-hint");
         HBox.setHgrow(proposalStatusLabel, Priority.ALWAYS);
 
-        HBox actions = new HBox(8, acceptProposalButton, rejectProposalButton, proposalStatusLabel);
+        HBox actions = new HBox(8, acceptProposalButton, rejectProposalButton, undoProposalButton, proposalStatusLabel);
         actions.setAlignment(Pos.CENTER_LEFT);
 
         proposalDetailContainer.getChildren().setAll(metaCard, diffToolbar, proposalDiffEditor, actions);
@@ -1160,8 +1167,10 @@ public class McpController implements Routable {
                 case ALL -> true;
                 case PENDING -> set.status() == ProposalSet.Status.PENDING;
                 case ACCEPTED -> set.status() == ProposalSet.Status.ACCEPTED
-                        || set.status() == ProposalSet.Status.PARTIAL;
-                case REJECTED -> set.status() == ProposalSet.Status.REJECTED;
+                        || set.status() == ProposalSet.Status.PARTIAL
+                        || set.status() == ProposalSet.Status.AUTO_APPLIED;
+                case REJECTED -> set.status() == ProposalSet.Status.REJECTED
+                        || set.status() == ProposalSet.Status.UNDONE;
                 case STALE -> set.status() == ProposalSet.Status.STALE;
             };
             if (match) {
@@ -1285,11 +1294,23 @@ public class McpController implements Routable {
             proposalChecksBox.getChildren().add(box);
         }
 
+        boolean isAutoApplied = set.status() == ProposalSet.Status.AUTO_APPLIED;
+        boolean hasBackup = isAutoApplied && backupStore.exists(set.project(), set.id());
         acceptProposalButton.setDisable(!canDecide || !set.validation().valid() || set.changes().isEmpty());
         rejectProposalButton.setDisable(!canDecide);
-        proposalStatusLabel.setText(set.status() == ProposalSet.Status.STALE
-                ? "Project changed since this proposal was created. Re-propose from MCP."
-                : "");
+        show(acceptProposalButton, !isAutoApplied);
+        show(rejectProposalButton, !isAutoApplied);
+        show(undoProposalButton, isAutoApplied);
+        undoProposalButton.setDisable(!hasBackup || target == null);
+        String statusHint = switch (set.status()) {
+            case STALE -> "Project changed since this proposal was created. Re-propose from MCP.";
+            case AUTO_APPLIED -> hasBackup
+                    ? "Auto-applied with undo backup available."
+                    : "Auto-applied (undo backup not found).";
+            case UNDONE -> "Undone back to the snapshot saved before this AI edit.";
+            default -> "";
+        };
+        proposalStatusLabel.setText(statusHint);
 
         show(proposalEmptyDetail, false);
         show(proposalDetailContainer, true);
@@ -1402,6 +1423,35 @@ public class McpController implements Routable {
             status.show("Rejected proposal '" + rejected.title() + "'.");
         }
         refreshProposals();
+    }
+
+    private void undoSelectedProposal() {
+        if (selectedProposal == null || selectedProposal.status() != ProposalSet.Status.AUTO_APPLIED || target == null) {
+            return;
+        }
+        Path projectFile = target.file();
+        try {
+            ProjectStore.Opened opened = ProjectStore.open(projectFile);
+            java.util.Optional<Project> snapshot = backupStore.load(
+                    selectedProposal.project(), selectedProposal.id(), opened.state());
+            if (snapshot.isEmpty()) {
+                proposalStatusLabel.setText("Undo backup not found for this proposal.");
+                undoProposalButton.setDisable(true);
+                return;
+            }
+            Project restored = snapshot.get();
+            ProjectStore.save(restored, opened.state(), projectFile);
+            target.updateProject(current -> restored);
+            proposalStore.save(selectedProposal.withStatus(
+                    ProposalSet.Status.UNDONE, List.of(), Instant.now().toString()));
+            if (status != null) {
+                status.show("Undid AI change '" + selectedProposal.title() + "' on "
+                        + selectedProposal.project() + ".");
+            }
+            refreshProposals();
+        } catch (IOException | RuntimeException error) {
+            proposalStatusLabel.setText("Failed to undo AI change: " + error.getMessage());
+        }
     }
 
     private void refreshAudit() {
@@ -1642,9 +1692,9 @@ public class McpController implements Routable {
         pill.getStyleClass().removeAll("mock-log-status-ok", "mock-log-status-miss", "mock-log-status-err");
         pill.setText(status.name());
         switch (status) {
-            case ACCEPTED -> pill.getStyleClass().add("mock-log-status-ok");
+            case ACCEPTED, AUTO_APPLIED -> pill.getStyleClass().add("mock-log-status-ok");
             case REJECTED -> pill.getStyleClass().add("mock-log-status-err");
-            case PARTIAL, STALE -> pill.getStyleClass().add("mock-log-status-miss");
+            case PARTIAL, STALE, UNDONE -> pill.getStyleClass().add("mock-log-status-miss");
             case PENDING -> {
             }
         }

@@ -8,6 +8,7 @@ import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
+import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.repository.AtomicFiles;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import io.github.itech_mm.apiro.ui.AppStatus;
@@ -209,6 +210,8 @@ final class McpAccessPage {
     private final Spinner<Integer> rateLimitSpinner = intSpinner(1, 10_000, DEFAULT_RATE_LIMIT, 10);
     private final CheckBox suppressBodiesCheck = new CheckBox("Suppress response bodies globally");
 
+    private final VBox projectWriteModeRows = new VBox(6);
+    private final Map<String, ComboBox<String>> projectWriteModeBoxes = new LinkedHashMap<>();
     private JsonObject preservedProjects = new JsonObject();
     private final Map<String, JsonElement> extraRootFields = new LinkedHashMap<>();
 
@@ -790,7 +793,80 @@ final class McpAccessPage {
         VBox limitsCard = new VBox(10, headerRow, presetBox, grid);
         limitsCard.getStyleClass().add("mock-section");
 
-        formPane.getChildren().setAll(limitsCard);
+        Label writeModeTitle = new Label("Project write mode");
+        writeModeTitle.getStyleClass().add("plugin-card-title");
+        Label writeModeHint = new Label(
+                "review (default) asks before applying AI edits. auto-apply writes valid edits immediately with a one-click undo backup.");
+        writeModeHint.setWrapText(true);
+        writeModeHint.getStyleClass().add("settings-page-hint");
+        VBox writeModeCard = new VBox(8, writeModeTitle, writeModeHint, projectWriteModeRows);
+        writeModeCard.getStyleClass().add("mock-section");
+
+        rebuildProjectWriteModeRows();
+        formPane.getChildren().setAll(limitsCard, writeModeCard);
+    }
+
+    private void rebuildProjectWriteModeRows() {
+        projectWriteModeBoxes.clear();
+        projectWriteModeRows.getChildren().clear();
+
+        TreeSet<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        names.addAll(loadRegisteredProjectNames());
+        for (Map.Entry<String, JsonElement> entry : preservedProjects.entrySet()) {
+            if (entry.getKey() != null && !entry.getKey().isBlank()) {
+                names.add(entry.getKey().trim());
+            }
+        }
+        if (names.isEmpty()) {
+            Label empty = new Label("No registered projects yet. Add a project or approve a proposal to configure trust.");
+            empty.setWrapText(true);
+            empty.getStyleClass().add("settings-page-hint");
+            projectWriteModeRows.getChildren().add(empty);
+            return;
+        }
+        for (String name : names) {
+            String currentMode = readProjectWriteMode(name);
+            Label label = new Label(name);
+            label.setMinWidth(170);
+            ComboBox<String> modeBox = new ComboBox<>(FXCollections.observableArrayList(
+                    McpPolicyFile.WRITE_MODE_REVIEW,
+                    McpPolicyFile.WRITE_MODE_AUTO_APPLY));
+            modeBox.setValue(currentMode);
+            modeBox.setPrefWidth(150);
+            modeBox.valueProperty().addListener((obs, oldVal, newVal) -> {
+                if (newVal != null) {
+                    setPolicyStatus("Unsaved changes.");
+                }
+            });
+            projectWriteModeBoxes.put(name, modeBox);
+            HBox row = new HBox(12, label, modeBox);
+            row.setAlignment(Pos.CENTER_LEFT);
+            projectWriteModeRows.getChildren().add(row);
+        }
+    }
+
+    private String readProjectWriteMode(String projectName) {
+        JsonObject projectObj = findProjectPolicyObject(projectName);
+        if (projectObj != null && projectObj.has("writeMode") && !projectObj.get("writeMode").isJsonNull()) {
+            if (projectObj.get("writeMode").isJsonPrimitive()
+                    && projectObj.get("writeMode").getAsJsonPrimitive().isString()) {
+                return McpPolicyFile.normalizeWriteMode(projectObj.get("writeMode").getAsString());
+            }
+        }
+        return McpPolicyFile.WRITE_MODE_REVIEW;
+    }
+
+    private JsonObject findProjectPolicyObject(String projectName) {
+        if (projectName == null || projectName.isBlank()) {
+            return null;
+        }
+        for (Map.Entry<String, JsonElement> entry : preservedProjects.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().trim().equalsIgnoreCase(projectName.trim())
+                    && entry.getValue().isJsonObject()) {
+                return entry.getValue().getAsJsonObject();
+            }
+        }
+        return null;
     }
 
     private void setupPresetChip(ToggleButton button, UsagePreset preset) {
@@ -1133,6 +1209,7 @@ final class McpAccessPage {
         } finally {
             applyingPreset = false;
         }
+        rebuildProjectWriteModeRows();
         updateEstimateLabels(activePreset);
     }
 
@@ -1141,7 +1218,30 @@ final class McpAccessPage {
         for (Map.Entry<String, JsonElement> extra : extraRootFields.entrySet()) {
             root.add(extra.getKey(), extra.getValue().deepCopy());
         }
-        root.add("projects", preservedProjects.deepCopy());
+        JsonObject projectsOut = preservedProjects.deepCopy();
+        for (Map.Entry<String, ComboBox<String>> entry : projectWriteModeBoxes.entrySet()) {
+            String name = entry.getKey();
+            String mode = entry.getValue().getValue();
+            if (mode == null || mode.isBlank()) {
+                mode = McpPolicyFile.WRITE_MODE_REVIEW;
+            }
+            String existingKey = null;
+            for (String key : projectsOut.keySet()) {
+                if (key.equalsIgnoreCase(name)) {
+                    existingKey = key;
+                    break;
+                }
+            }
+            if (existingKey != null && projectsOut.get(existingKey).isJsonObject()) {
+                projectsOut.getAsJsonObject(existingKey).addProperty("writeMode", mode);
+            } else if (McpPolicyFile.WRITE_MODE_AUTO_APPLY.equals(mode)) {
+                JsonObject created = new JsonObject();
+                created.addProperty("writeMode", mode);
+                projectsOut.add(name, created);
+            }
+        }
+        preservedProjects = projectsOut.deepCopy();
+        root.add("projects", projectsOut);
 
         int timeout = readSpinnerInt(timeoutSpinner, 1, 3600, "Request timeout");
         int concurrency = readSpinnerInt(concurrencySpinner, 1, 32, "Max concurrent runs");

@@ -13,6 +13,8 @@ import io.github.itech_mm.apiro.mcp.license.ClockGuard;
 import io.github.itech_mm.apiro.mcp.license.DefaultEntitlementService;
 import io.github.itech_mm.apiro.mcp.license.Rs256TokenVerifier;
 import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
+import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
+import io.github.itech_mm.apiro.service.assist.ProposalBackupStore;
 import io.github.itech_mm.apiro.model.Assertion;
 import io.github.itech_mm.apiro.model.AuthType;
 import io.github.itech_mm.apiro.model.BodyType;
@@ -450,6 +452,83 @@ class ProposalToolsTest {
         assertTrue(validation.warnings().get(1).contains("Invalid XML body"));
         assertTrue(validation.warnings().get(2).contains("Invalid XML body"));
         assertTrue(validation.warnings().get(3).contains("Invalid JSON body"));
+    }
+
+    @Test
+    void proposeChangesAutoApplyCreatesBackupSupportsPreviewOnlyAndSkipsInvalid() throws Exception {
+        Fixture f = createFixture(Profile.BUILD, true);
+        String originalHash = ProposalValidator.projectHash(f.project());
+
+        // 1. Default review mode stays PENDING and does not modify project
+        JsonObject validArgs = new JsonObject();
+        validArgs.addProperty("project", "shop");
+        validArgs.addProperty("title", "Add health note");
+        JsonArray validChanges = new JsonArray();
+        JsonObject mockChange = new JsonObject();
+        mockChange.addProperty("id", "c1");
+        mockChange.addProperty("type", ProposedChange.ADD_MOCK_RULE);
+        mockChange.addProperty("summary", "Add ping mock");
+        JsonObject mockPayload = new JsonObject();
+        mockPayload.addProperty("name", "Ping mock");
+        mockPayload.addProperty("method", "GET");
+        mockPayload.addProperty("path", "/ping");
+        mockPayload.addProperty("status", 200);
+        mockPayload.addProperty("responseBody", "{\"ok\":true}");
+        mockChange.add("payload", mockPayload);
+        validChanges.add(mockChange);
+        validArgs.add("changes", validChanges);
+
+        JsonObject reviewRes = callTool(f.server(), "apiro_propose_changes", validArgs);
+        JsonObject reviewData = reviewRes.getAsJsonObject("structuredContent");
+        assertEquals("PENDING", reviewData.get("status").getAsString());
+        assertFalse(reviewData.get("applied").getAsBoolean());
+        assertEquals(originalHash, ProposalValidator.projectHash(ProjectStore.open(f.projectFile()).project()));
+
+        // 2. Enable auto-apply in mcp-policy.json (takes effect immediately without server restart)
+        McpPolicyFile.setProjectWriteMode(f.home(), "shop", McpPolicyFile.WRITE_MODE_AUTO_APPLY);
+        assertTrue(McpPolicyFile.isAutoApply(f.home(), "shop"));
+
+        // 3. previewOnly: true stays PENDING even when auto-apply is enabled
+        JsonObject previewArgs = validArgs.deepCopy();
+        previewArgs.addProperty("previewOnly", true);
+        JsonObject previewRes = callTool(f.server(), "apiro_propose_changes", previewArgs);
+        JsonObject previewData = previewRes.getAsJsonObject("structuredContent");
+        assertEquals("PENDING", previewData.get("status").getAsString());
+        assertFalse(previewData.get("applied").getAsBoolean());
+
+        // 4. Invalid proposal stays PENDING even when auto-apply is enabled
+        JsonObject invalidArgs = new JsonObject();
+        invalidArgs.addProperty("project", "shop");
+        invalidArgs.addProperty("title", "Broken ref");
+        JsonArray badChanges = new JsonArray();
+        JsonObject badChange = new JsonObject();
+        badChange.addProperty("id", "bad1");
+        badChange.addProperty("type", ProposedChange.SET_BODY);
+        badChange.addProperty("targetId", "does-not-exist");
+        badChange.add("payload", new JsonObject());
+        badChanges.add(badChange);
+        invalidArgs.add("changes", badChanges);
+        JsonObject invalidRes = callTool(f.server(), "apiro_propose_changes", invalidArgs);
+        JsonObject invalidData = invalidRes.getAsJsonObject("structuredContent");
+        assertEquals("PENDING", invalidData.get("status").getAsString());
+        assertFalse(invalidData.get("applied").getAsBoolean());
+
+        // 5. Valid proposal auto-applies, creates backup, and backup restores exact original project
+        JsonObject autoRes = callTool(f.server(), "apiro_propose_changes", validArgs);
+        JsonObject autoData = autoRes.getAsJsonObject("structuredContent");
+        assertEquals("AUTO_APPLIED", autoData.get("status").getAsString());
+        assertTrue(autoData.get("applied").getAsBoolean());
+        String backupId = autoData.get("backupId").getAsString();
+        assertEquals(autoData.get("id").getAsString(), backupId);
+
+        Project modified = ProjectStore.open(f.projectFile()).project();
+        assertFalse(originalHash.equals(ProposalValidator.projectHash(modified)));
+        assertTrue(ProposalBackupStore.at(f.home()).exists("shop", backupId));
+
+        ProjectStore.Opened current = ProjectStore.open(f.projectFile());
+        Optional<Project> restored = ProposalBackupStore.at(f.home()).load("shop", backupId, current.state());
+        assertTrue(restored.isPresent());
+        assertEquals(originalHash, ProposalValidator.projectHash(restored.get()));
     }
 
     private static JsonObject callTool(McpServer server, String name, JsonObject args) {

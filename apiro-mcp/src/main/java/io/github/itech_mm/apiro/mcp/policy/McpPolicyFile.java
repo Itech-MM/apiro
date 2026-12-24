@@ -22,6 +22,8 @@ import java.util.Set;
 public record McpPolicyFile(Map<String, ProjectPolicy> projects, Limits limits) {
 
     public static final String FILE_NAME = "mcp-policy.json";
+    public static final String WRITE_MODE_REVIEW = "review";
+    public static final String WRITE_MODE_AUTO_APPLY = "auto-apply";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     public record EnvironmentPolicy(String access, Boolean allowUnsafe) {
@@ -42,10 +44,40 @@ public record McpPolicyFile(Map<String, ProjectPolicy> projects, Limits limits) 
     public record ProjectPolicy(
             Map<String, EnvironmentPolicy> environments,
             List<String> allowHosts,
-            Boolean suppressBodies) {
+            Boolean suppressBodies,
+            String writeMode) {
         public ProjectPolicy {
             environments = environments == null ? Map.of() : Map.copyOf(new LinkedHashMap<>(environments));
             allowHosts = allowHosts == null ? List.of() : List.copyOf(allowHosts);
+            writeMode = writeMode == null || writeMode.isBlank() ? null : writeMode.trim().toLowerCase(Locale.ROOT);
+        }
+
+        public ProjectPolicy(
+                Map<String, EnvironmentPolicy> environments,
+                List<String> allowHosts,
+                Boolean suppressBodies) {
+            this(environments, allowHosts, suppressBodies, null);
+        }
+
+        public String parsedWriteMode() {
+            if (writeMode == null || writeMode.isBlank()) {
+                return WRITE_MODE_REVIEW;
+            }
+            return switch (writeMode.trim().toLowerCase(Locale.ROOT)) {
+                case WRITE_MODE_REVIEW -> WRITE_MODE_REVIEW;
+                case WRITE_MODE_AUTO_APPLY -> WRITE_MODE_AUTO_APPLY;
+                default -> throw new IllegalArgumentException(
+                        "Invalid writeMode '" + writeMode + "' in mcp-policy.json. Use review or auto-apply.");
+            };
+        }
+
+        public boolean autoApply() {
+            return WRITE_MODE_AUTO_APPLY.equals(parsedWriteMode());
+        }
+
+        public ProjectPolicy withWriteMode(String nextWriteMode) {
+            String normalized = normalizeWriteMode(nextWriteMode);
+            return new ProjectPolicy(environments, allowHosts, suppressBodies, normalized);
         }
     }
 
@@ -178,7 +210,11 @@ public record McpPolicyFile(Map<String, ProjectPolicy> projects, Limits limits) 
             }
             for (Map.Entry<String, ProjectPolicy> projEntry : parsed.projects().entrySet()) {
                 ProjectPolicy pp = projEntry.getValue();
-                if (pp == null || pp.environments() == null) {
+                if (pp == null) {
+                    continue;
+                }
+                pp.parsedWriteMode();
+                if (pp.environments() == null) {
                     continue;
                 }
                 for (Map.Entry<String, EnvironmentPolicy> envEntry : pp.environments().entrySet()) {
@@ -201,11 +237,83 @@ public record McpPolicyFile(Map<String, ProjectPolicy> projects, Limits limits) 
         AtomicFiles.write(file, GSON.toJson(this));
     }
 
+    public static String normalizeWriteMode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return WRITE_MODE_REVIEW;
+        }
+        return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+            case WRITE_MODE_REVIEW -> WRITE_MODE_REVIEW;
+            case WRITE_MODE_AUTO_APPLY -> WRITE_MODE_AUTO_APPLY;
+            default -> throw new IllegalArgumentException(
+                    "Invalid writeMode '" + raw + "'. Use review or auto-apply.");
+        };
+    }
+
+    public String writeModeFor(String project) {
+        if (project == null || project.isBlank()) {
+            return WRITE_MODE_REVIEW;
+        }
+        String wanted = project.trim();
+        for (Map.Entry<String, ProjectPolicy> entry : projects.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().trim().equalsIgnoreCase(wanted)
+                    && entry.getValue() != null) {
+                return entry.getValue().parsedWriteMode();
+            }
+        }
+        return WRITE_MODE_REVIEW;
+    }
+
+    public McpPolicyFile withProjectWriteMode(String project, String writeMode) {
+        if (project == null || project.isBlank()) {
+            return this;
+        }
+        String normalizedMode = normalizeWriteMode(writeMode);
+        String wanted = project.trim();
+        Map<String, ProjectPolicy> nextProjects = new LinkedHashMap<>();
+        boolean updated = false;
+        for (Map.Entry<String, ProjectPolicy> entry : projects.entrySet()) {
+            String key = entry.getKey();
+            ProjectPolicy value = entry.getValue();
+            if (key != null && key.trim().equalsIgnoreCase(wanted)) {
+                ProjectPolicy base = value == null ? new ProjectPolicy(Map.of(), List.of(), null, null) : value;
+                nextProjects.put(key, base.withWriteMode(normalizedMode));
+                updated = true;
+            } else {
+                nextProjects.put(key, value);
+            }
+        }
+        if (!updated) {
+            nextProjects.put(wanted, new ProjectPolicy(Map.of(), List.of(), null, normalizedMode));
+        }
+        return new McpPolicyFile(nextProjects, limits);
+    }
+
+    public static boolean isAutoApply(Path workspaceHome, String project) {
+        LoadResult loaded = load(workspaceHome);
+        if (!loaded.ok()) {
+            return false;
+        }
+        return WRITE_MODE_AUTO_APPLY.equals(loaded.policy().writeModeFor(project));
+    }
+
+    public static void setProjectWriteMode(Path workspaceHome, String project, String writeMode) throws IOException {
+        if (project == null || project.isBlank()) {
+            throw new IllegalArgumentException("Project name is required.");
+        }
+        LoadResult loaded = load(workspaceHome);
+        if (!loaded.ok()) {
+            throw new IOException("Cannot update mcp-policy.json: " + loaded.error());
+        }
+        McpPolicyFile updated = loaded.policy().withProjectWriteMode(project, writeMode);
+        updated.save(workspaceHome);
+    }
+
     public PolicyContext toPolicyContext(Set<String> exposedProjects, boolean cliAllowUnsafe,
                                          Set<String> cliAllowedHosts, int cliOutputBytes) {
         Map<String, EnvironmentAccess> envAccess = new LinkedHashMap<>();
         Map<String, Boolean> envAllowUnsafe = new LinkedHashMap<>();
         Set<String> suppressBodies = new LinkedHashSet<>();
+        Set<String> autoApplyProjects = new LinkedHashSet<>();
         Set<String> hosts = new LinkedHashSet<>(cliAllowedHosts == null ? Set.of() : cliAllowedHosts);
 
         for (Map.Entry<String, ProjectPolicy> projEntry : projects.entrySet()) {
@@ -216,6 +324,9 @@ public record McpPolicyFile(Map<String, ProjectPolicy> projects, Limits limits) 
             }
             if (Boolean.TRUE.equals(pp.suppressBodies())) {
                 suppressBodies.add(projKey);
+            }
+            if (pp.autoApply()) {
+                autoApplyProjects.add(projKey);
             }
             for (String host : pp.allowHosts()) {
                 if (host != null && !host.isBlank()) {
@@ -247,6 +358,7 @@ public record McpPolicyFile(Map<String, ProjectPolicy> projects, Limits limits) 
                 effectiveBytes,
                 envAllowUnsafe,
                 suppressBodies,
-                limits.effectiveSuppressBodies());
+                limits.effectiveSuppressBodies(),
+                autoApplyProjects);
     }
 }
