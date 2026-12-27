@@ -16,9 +16,16 @@ import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.service.assist.ProposalBackupStore;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.AuthType;
+import io.github.itech_mm.apiro.model.BodyOverride;
+import io.github.itech_mm.apiro.model.Folder;
+import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.DatasetConfig;
+import io.github.itech_mm.apiro.model.Edge;
+import io.github.itech_mm.apiro.model.EdgeCondition;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.MockMatch;
@@ -151,7 +158,7 @@ class ProposalToolsTest {
 
     @Test
     void gatesAuthorToolsByProfileAndMcpWriteFeature() throws Exception {
-        assertEquals(18, createFixture(Profile.EXPLORE, true).server().registry().list().size());
+        assertEquals(19, createFixture(Profile.EXPLORE, true).server().registry().list().size());
         assertEquals(25, createFixture(Profile.TEST, true).server().registry().list().size());
         assertEquals(25, createFixture(Profile.BUILD, false).server().registry().list().size());
         assertEquals(32, createFixture(Profile.BUILD, true).server().registry().list().size());
@@ -407,6 +414,51 @@ class ProposalToolsTest {
     }
 
     @Test
+    void newScenarioStepsSnapshotOriginalRequestDefaultsWhenOmitted() {
+        RequestItem original = new RequestItem(
+                "r-snap",
+                "Create Item",
+                HttpMethod.POST,
+                "${baseUrl}/items",
+                List.of(KeyValue.of("page", "1"), new KeyValue("debug", "true", false)),
+                List.of(KeyValue.of("X-Req", "yes")),
+                AuthConfig.inherit(),
+                RequestBody.of(BodyType.JSON, "{\"name\":\"alpha\"}"),
+                null);
+        Folder folder = new Folder(
+                "f-snap",
+                "API",
+                AuthConfig.bearer("${token}"),
+                List.of(KeyValue.of("X-Folder", "inherited")),
+                null,
+                null,
+                List.of(original),
+                null,
+                null);
+        ScenarioItem scenario = new ScenarioItem(
+                "sc-snap", "Snap", List.of(), List.of(), List.of(), OnFailure.STOP, null);
+        Project project = new Project(
+                Project.FORMAT, Project.CURRENT_VERSION, "p-snap", "Snap", "",
+                null, null, List.of(), List.of(), List.of(),
+                List.of(folder, scenario));
+
+        JsonObject minimalStep = new JsonObject();
+        minimalStep.addProperty("id", "step-snap");
+        minimalStep.addProperty("requestId", "r-snap");
+        minimalStep.addProperty("name", "Snapshot step");
+
+        Project applied = ProposalApplier.applyAll(project, List.of(
+                new ProposedChange("c-snap", ProposedChange.ADD_SCENARIO_STEP, "Add", "sc-snap", minimalStep)));
+        Step saved = ((ScenarioItem) applied.findItem("sc-snap").orElseThrow()).findStep("step-snap").orElseThrow();
+        assertEquals("${baseUrl}/items", saved.urlOverride());
+        assertEquals(2, saved.query().size());
+        assertEquals(2, saved.headers().size());
+        assertEquals(BodyOverride.Mode.REPLACE, saved.bodyOverride().mode());
+        assertEquals("{\"name\":\"alpha\"}", saved.bodyOverride().text());
+        assertTrue(saved.auth() == null);
+    }
+
+    @Test
     void validatesJsonAndXmlBodiesInSetBodyMockRuleAndReplaceOverride() {
         RequestItem xmlReq = new RequestItem(
                 "r-xml", "XML Req", HttpMethod.POST, "https://example.test/xml",
@@ -612,6 +664,142 @@ class ProposalToolsTest {
         Validation rejected = ProposalValidator.validate(current,
                 List.of(new ProposedChange("cs1", ProposedChange.CREATE_SCENARIO, "Bad", "", badCreate)));
         assertFalse(rejected.valid());
+    }
+
+    @Test
+    void warnsOnUndefinedVariablesAndMissingExtractorsAndSupportsScenarioDeletes() {
+        RequestItem login = new RequestItem(
+                "r-login", "Login", HttpMethod.POST, "https://api.example.com/login",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.none(), null);
+        RequestItem me = new RequestItem(
+                "r-me", "Me", HttpMethod.GET, "https://api.example.com/me",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.none(), null);
+        Step s1 = new Step("st-1", "r-login", "Login", null, null, null, 0, null, 0, 0);
+        Step s2 = new Step("st-2", "r-me", "Me", null, null, null, 0, null, 0, 0);
+        Edge e1 = new Edge("e-1", "st-1", "st-2", EdgeCondition.ALWAYS, "next");
+        ScenarioItem sc = new ScenarioItem(
+                "sc-del", "Flow", List.of(), List.of(s1, s2), List.of(e1), OnFailure.CONTINUE, null);
+        Project project = Project.create("shop").withItems(List.of(login, me, sc));
+
+        JsonObject addStepPayload = new JsonObject();
+        addStepPayload.addProperty("scenarioId", "sc-del");
+        addStepPayload.addProperty("requestId", "r-me");
+        JsonArray headers = new JsonArray();
+        JsonObject authHeader = new JsonObject();
+        authHeader.addProperty("key", "Authorization");
+        authHeader.addProperty("value", "Bearer ${current_token}");
+        headers.add(authHeader);
+        addStepPayload.add("headers", headers);
+
+        JsonObject addEdgePayload = new JsonObject();
+        addEdgePayload.addProperty("scenarioId", "sc-del");
+        addEdgePayload.addProperty("from", "st-1");
+        addEdgePayload.addProperty("to", "st-2");
+        JsonObject cond = new JsonObject();
+        cond.addProperty("mode", "ALL");
+        JsonArray rules = new JsonArray();
+        JsonObject rule = new JsonObject();
+        rule.addProperty("source", "VARIABLE");
+        rule.addProperty("expression", "current_token");
+        rule.addProperty("operator", "NOT_EMPTY");
+        rules.add(rule);
+        cond.add("rules", rules);
+        addEdgePayload.add("condition", cond);
+
+        Validation warned = ProposalValidator.validate(project, List.of(
+                new ProposedChange("w1", ProposedChange.ADD_SCENARIO_STEP, "Add step", "sc-del", addStepPayload),
+                new ProposedChange("w2", ProposedChange.ADD_EDGE, "Add branch", "sc-del", addEdgePayload)));
+        assertTrue(warned.valid());
+        assertTrue(warned.warnings().stream().anyMatch(w -> w.contains("current_token")));
+        assertTrue(warned.warnings().stream().anyMatch(w -> w.contains("no extractors/captures")));
+
+        JsonObject delEdgePayload = new JsonObject();
+        delEdgePayload.addProperty("scenarioId", "sc-del");
+        delEdgePayload.addProperty("edgeId", "e-1");
+        ProposedChange delEdge = new ProposedChange("d1", ProposedChange.DELETE_EDGE, "Delete edge", "sc-del", delEdgePayload);
+        assertTrue(ProposalValidator.validate(project, List.of(delEdge)).valid());
+        Project afterEdge = ProposalApplier.applyAll(project, List.of(delEdge));
+        assertTrue(((ScenarioItem) afterEdge.findItem("sc-del").orElseThrow()).edges().isEmpty());
+
+        JsonObject delStepPayload = new JsonObject();
+        delStepPayload.addProperty("scenarioId", "sc-del");
+        delStepPayload.addProperty("stepId", "st-2");
+        ProposedChange delStep = new ProposedChange("d2", ProposedChange.DELETE_SCENARIO_STEP, "Delete step", "sc-del", delStepPayload);
+        assertTrue(ProposalValidator.validate(project, List.of(delStep)).valid());
+        Project afterStep = ProposalApplier.applyAll(project, List.of(delStep));
+        ScenarioItem pruned = (ScenarioItem) afterStep.findItem("sc-del").orElseThrow();
+        assertEquals(1, pruned.steps().size());
+        assertTrue(pruned.edges().isEmpty());
+
+        ProposedChange delScenario = new ProposedChange("d3", ProposedChange.DELETE_SCENARIO, "Delete scenario", "sc-del", new JsonObject());
+        assertTrue(ProposalValidator.validate(project, List.of(delScenario)).valid());
+        Project afterScenario = ProposalApplier.applyAll(project, List.of(delScenario));
+        assertTrue(afterScenario.findItem("sc-del").isEmpty());
+    }
+
+    @Test
+    void validatesAndAppliesEndStepAndRejectsOutgoingEdgeFromEnd() {
+        RequestItem r1 = new RequestItem(
+                "r-end-1", "Login", HttpMethod.POST, "http://api.test/login",
+                List.of(), List.of(), AuthConfig.inherit(), null, null);
+        Project project = new Project(
+                Project.FORMAT, Project.CURRENT_VERSION, "p-end", "EndTest", "",
+                null, null, List.of(), List.of(), List.of(),
+                List.of(r1));
+
+        JsonObject createPayload = new JsonObject();
+        createPayload.addProperty("id", "sc-end");
+        createPayload.addProperty("name", "End Flow");
+        JsonArray steps = new JsonArray();
+        JsonObject loginStep = new JsonObject();
+        loginStep.addProperty("id", "st-login");
+        loginStep.addProperty("requestId", "r-end-1");
+        loginStep.addProperty("name", "Login");
+        steps.add(loginStep);
+        JsonObject endStep = new JsonObject();
+        endStep.addProperty("id", "st-end");
+        endStep.addProperty("kind", "END");
+        endStep.addProperty("name", "Stop failed");
+        endStep.addProperty("endOutcome", "FAIL");
+        endStep.addProperty("endMessage", "Login failed");
+        steps.add(endStep);
+        createPayload.add("steps", steps);
+
+        JsonArray edges = new JsonArray();
+        JsonObject toEnd = new JsonObject();
+        toEnd.addProperty("from", "st-login");
+        toEnd.addProperty("to", "st-end");
+        JsonObject cond = new JsonObject();
+        cond.addProperty("mode", "ALL");
+        JsonArray rules = new JsonArray();
+        JsonObject rule = new JsonObject();
+        rule.addProperty("source", "STEP_OUTCOME");
+        rule.addProperty("operator", "EQUALS");
+        rule.addProperty("expected", "FAILED");
+        rules.add(rule);
+        cond.add("rules", rules);
+        toEnd.add("condition", cond);
+        edges.add(toEnd);
+        createPayload.add("edges", edges);
+
+        ProposedChange create = new ProposedChange("c-end-1", ProposedChange.CREATE_SCENARIO, "Create flow", "", createPayload);
+        Validation valid = ProposalValidator.validate(project, List.of(create));
+        assertTrue(valid.valid(), valid.errors().toString());
+        Project applied = ProposalApplier.applyAll(project, List.of(create));
+        ScenarioItem saved = (ScenarioItem) applied.findItem("sc-end").orElseThrow();
+        Step savedEnd = saved.steps().get(1);
+        assertTrue(savedEnd.isEnd());
+        assertEquals(Step.EndOutcome.FAIL, savedEnd.endOutcome());
+        assertEquals("Login failed", savedEnd.endMessage());
+
+        JsonObject badEdge = new JsonObject();
+        badEdge.addProperty("scenarioId", "sc-end");
+        badEdge.addProperty("from", "st-end");
+        badEdge.addProperty("to", "st-login");
+        Validation invalid = ProposalValidator.validate(applied, List.of(
+                new ProposedChange("c-end-2", ProposedChange.ADD_EDGE, "Bad edge", "sc-end", badEdge)));
+        assertFalse(invalid.valid());
+        assertTrue(invalid.errors().stream().anyMatch(e -> e.contains("outgoing")));
     }
 
     private static JsonObject callTool(McpServer server, String name, JsonObject args) {

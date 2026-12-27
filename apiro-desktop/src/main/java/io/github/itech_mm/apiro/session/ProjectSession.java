@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import io.github.itech_framework.core.annotations.components.levels.Service;
@@ -55,6 +56,7 @@ public class ProjectSession {
     private final ChangeListener<Number> activeStructure = (obs, old, now) -> structure.set(structure.get() + 1);
     private final ChangeListener<Number> activeSaves = (obs, old, now) -> saves.set(saves.get() + 1);
     private final ChangeListener<Number> projectStructure = (obs, old, now) -> bumpTree();
+    private final Supplier<ProjectRegistry> registrySupplier;
 
     private Runnable flush = () -> {
     };
@@ -62,6 +64,18 @@ public class ProjectSession {
     private Path preferredActive;
     private boolean quietActivation;
     private boolean restored;
+
+    public ProjectSession() {
+        this(ProjectRegistry::standard);
+    }
+
+    ProjectSession(ProjectRegistry registry) {
+        this(() -> registry);
+    }
+
+    private ProjectSession(Supplier<ProjectRegistry> registrySupplier) {
+        this.registrySupplier = registrySupplier;
+    }
 
     @Use
     private RecentProjects recents;
@@ -516,7 +530,7 @@ public class ProjectSession {
         }
         String name = open.project() == null ? "" : open.project().name();
         try {
-            ProjectRegistry.standard().registerIfMissing(name, open.file());
+            registrySupplier.get().registerIfMissing(name, open.file());
         } catch (IOException | RuntimeException error) {
             LOG.warn("Could not sync project '{}' to CLI registry: {}", open.file(), error.getMessage());
         }
@@ -527,7 +541,7 @@ public class ProjectSession {
             return;
         }
         try {
-            ProjectRegistry.standard().removeIfFileMatches(projectFile);
+            registrySupplier.get().removeIfFileMatches(projectFile);
         } catch (IOException | RuntimeException error) {
             LOG.warn("Could not remove deleted project '{}' from CLI registry: {}", projectFile, error.getMessage());
         }

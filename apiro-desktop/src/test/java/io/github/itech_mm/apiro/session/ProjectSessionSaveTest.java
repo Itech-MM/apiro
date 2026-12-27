@@ -11,6 +11,7 @@ import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
+import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -33,7 +34,7 @@ class ProjectSessionSaveTest {
     @Test
     void saveProjectWritesFileWithoutFlushingOpenTabEdits(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("demo.apiro.json");
-        ProjectSession session = new ProjectSession();
+        ProjectSession session = new ProjectSession(new ProjectRegistry(dir.resolve("cli-home")));
         session.create(file, sampleProject());
 
         AtomicBoolean flushed = new AtomicBoolean(false);
@@ -49,7 +50,7 @@ class ProjectSessionSaveTest {
     @Test
     void folderChangesAutoSaveWithoutFlushingOrLosingOpenRequestDrafts(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("demo.apiro.json");
-        ProjectSession session = new ProjectSession();
+        ProjectSession session = new ProjectSession(new ProjectRegistry(dir.resolve("cli-home")));
         session.create(file, sampleProject());
 
         OpenProject open = session.activeProperty().get();
@@ -77,7 +78,7 @@ class ProjectSessionSaveTest {
     @Test
     void duplicateDoesNotFlushUnrelatedDirtyTabs(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("demo.apiro.json");
-        ProjectSession session = new ProjectSession();
+        ProjectSession session = new ProjectSession(new ProjectRegistry(dir.resolve("cli-home")));
         session.create(file, sampleProject());
 
         AtomicBoolean flushed = new AtomicBoolean(false);

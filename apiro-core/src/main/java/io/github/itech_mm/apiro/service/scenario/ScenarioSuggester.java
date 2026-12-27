@@ -150,13 +150,13 @@ public final class ScenarioSuggester {
         List<SuggestedScenario> suggestions = new ArrayList<>();
         Set<String> seenIds = new HashSet<>();
 
-        suggestAuthFlow(scoped, schemas).ifPresent(item -> {
+        suggestAuthFlow(importedProject, scoped, schemas).ifPresent(item -> {
             if (seenIds.add(item.id())) {
                 suggestions.add(item);
             }
         });
 
-        for (SuggestedScenario lifecycle : suggestLifecycles(scoped, schemas)) {
+        for (SuggestedScenario lifecycle : suggestLifecycles(importedProject, scoped, schemas)) {
             if (seenIds.add(lifecycle.id())) {
                 suggestions.add(lifecycle);
             }
@@ -165,7 +165,8 @@ public final class ScenarioSuggester {
         return List.copyOf(suggestions);
     }
 
-    private static Optional<SuggestedScenario> suggestAuthFlow(List<Candidate> candidates,
+    private static Optional<SuggestedScenario> suggestAuthFlow(Project project,
+                                                               List<Candidate> candidates,
                                                                Map<String, Schema> schemas) {
         Candidate authCandidate = null;
         ResponseField tokenField = null;
@@ -203,20 +204,26 @@ public final class ScenarioSuggester {
         int authStatus = preferredStatus(authCandidate.responses(), 200);
         int restrictedStatus = preferredStatus(restricted.responses(), 200);
 
+        Step base1 = ScenarioEdit.snapshotStep(project, authCandidate.request().id(),
+                authCandidate.request().name());
         Step step1 = new Step(UUID.randomUUID().toString(), authCandidate.request().id(),
                 authCandidate.request().name(),
                 List.of(new Extractor(tokenVar, Extractor.Source.JSON_PATH, tokenField.jsonPath())),
                 List.of(new Assertion(Assertion.Source.STATUS, "", Assertion.Operator.EQUALS,
                         String.valueOf(authStatus))),
-                null, null, "", 0, OnFailure.STOP, 0, 0, null, null);
+                base1.headers(), base1.query(), base1.urlOverride(), 0, OnFailure.STOP, 0, 0,
+                base1.bodyOverride(), base1.auth());
 
         AuthConfig stepAuth = authForExtractedToken(restricted, tokenVar);
+        Step base2 = ScenarioEdit.snapshotStep(project, restricted.request().id(),
+                restricted.request().name());
         Step step2 = new Step(UUID.randomUUID().toString(), restricted.request().id(),
                 restricted.request().name(),
                 List.of(),
                 List.of(new Assertion(Assertion.Source.STATUS, "", Assertion.Operator.EQUALS,
                         String.valueOf(restrictedStatus))),
-                null, null, "", 0, OnFailure.STOP, 0, 0, null, stepAuth);
+                base2.headers(), base2.query(), base2.urlOverride(), 0, OnFailure.STOP, 0, 0,
+                base2.bodyOverride(), stepAuth != null ? stepAuth : base2.auth());
 
         String id = "auth-" + slug(endpointIdentifier(authCandidate)) + "-" + slug(endpointIdentifier(restricted));
         String scenarioName = "Auth -> " + restricted.request().name();
@@ -227,7 +234,8 @@ public final class ScenarioSuggester {
         return Optional.of(new SuggestedScenario(id, scenarioName, rationale, Confidence.HIGH, scenario));
     }
 
-    private static List<SuggestedScenario> suggestLifecycles(List<Candidate> candidates,
+    private static List<SuggestedScenario> suggestLifecycles(Project project,
+                                                             List<Candidate> candidates,
                                                              Map<String, Schema> schemas) {
         Map<String, List<Candidate>> byResource = new LinkedHashMap<>();
         for (Candidate candidate : candidates) {
@@ -278,7 +286,7 @@ public final class ScenarioSuggester {
                     }
                     wiredDescriptions.add(binding.output().jsonPath() + " -> " + binding.input().name());
                 }
-                consumerSteps.add(buildConsumerStep(consumer, bindings));
+                consumerSteps.add(buildConsumerStep(project, consumer, bindings));
             }
 
             boolean hasParameterizedConsumer = consumers.stream()
@@ -293,12 +301,15 @@ public final class ScenarioSuggester {
             }
 
             Confidence confidence = anyWired ? Confidence.HIGH : Confidence.MEDIUM;
+            Step producerBase = ScenarioEdit.snapshotStep(project, producer.request().id(),
+                    producer.request().name());
             Step producerStep = new Step(UUID.randomUUID().toString(), producer.request().id(),
                     producer.request().name(),
                     producerExtractors,
                     List.of(new Assertion(Assertion.Source.STATUS, "", Assertion.Operator.EQUALS,
                             String.valueOf(preferredStatus(producer.responses(), 201)))),
-                    null, null, "", 0, OnFailure.STOP, 0, 0, null, null);
+                    producerBase.headers(), producerBase.query(), producerBase.urlOverride(), 0, OnFailure.STOP, 0, 0,
+                    producerBase.bodyOverride(), producerBase.auth());
 
             List<Step> allSteps = new ArrayList<>();
             allSteps.add(producerStep);
@@ -324,8 +335,9 @@ public final class ScenarioSuggester {
         return result;
     }
 
-    private static Step buildConsumerStep(Candidate consumer, List<Binding> bindings) {
-        String urlOverride = "";
+    private static Step buildConsumerStep(Project project, Candidate consumer, List<Binding> bindings) {
+        Step base = ScenarioEdit.snapshotStep(project, consumer.request().id(), consumer.request().name());
+        String urlOverride = base.urlOverride();
         List<KeyValue> queryOverrides = new ArrayList<>();
         List<FieldOverride> bodyFields = new ArrayList<>();
 
@@ -342,13 +354,25 @@ public final class ScenarioSuggester {
             }
         }
 
-        BodyOverride bodyOverride = bodyFields.isEmpty() ? null : BodyOverride.patch(bodyFields);
+        List<KeyValue> mergedQuery = mergeKeyValues(base.query(), queryOverrides);
+        BodyOverride bodyOverride = bodyFields.isEmpty() ? base.bodyOverride() : BodyOverride.patch(bodyFields);
         int expectedStatus = preferredStatus(consumer.responses(), defaultConsumerStatus(consumer.endpoint()));
         return new Step(UUID.randomUUID().toString(), consumer.request().id(), consumer.request().name(),
                 List.of(),
                 List.of(new Assertion(Assertion.Source.STATUS, "", Assertion.Operator.EQUALS,
                         String.valueOf(expectedStatus))),
-                null, queryOverrides, urlOverride, 0, OnFailure.STOP, 0, 0, bodyOverride, null);
+                base.headers(), mergedQuery, urlOverride, 0, OnFailure.STOP, 0, 0, bodyOverride, base.auth());
+    }
+
+    private static List<KeyValue> mergeKeyValues(List<KeyValue> base, List<KeyValue> overrides) {
+        Map<String, KeyValue> merged = new LinkedHashMap<>();
+        for (KeyValue entry : base) {
+            merged.put(entry.key().toLowerCase(Locale.ROOT), entry);
+        }
+        for (KeyValue entry : overrides) {
+            merged.put(entry.key().toLowerCase(Locale.ROOT), entry);
+        }
+        return List.copyOf(merged.values());
     }
 
     private static Candidate selectProducer(List<Candidate> group) {

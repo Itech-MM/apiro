@@ -80,6 +80,15 @@ public final class ShowScenarioTool implements McpTool {
             JsonObject obj = new JsonObject();
             obj.addProperty("id", step.id());
             obj.addProperty("name", step.name());
+            obj.addProperty("kind", step.kind().name());
+            if (step.isEnd()) {
+                obj.addProperty("endOutcome", step.endOutcome().name());
+                if (!step.endMessage().isEmpty()) {
+                    obj.addProperty("endMessage", redactor.redactText(step.endMessage()));
+                }
+                steps.add(obj);
+                continue;
+            }
             obj.addProperty("requestId", step.requestId());
             if (!step.urlOverride().isEmpty()) {
                 obj.addProperty("urlOverride", redactor.redactText(step.urlOverride()));

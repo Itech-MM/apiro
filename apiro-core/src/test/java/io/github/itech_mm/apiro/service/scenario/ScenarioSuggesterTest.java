@@ -95,6 +95,8 @@ class ScenarioSuggesterTest {
         assertEquals(Confidence.HIGH, authFlow.confidence());
         assertEquals(2, authFlow.scenario().steps().size());
         assertEquals("$.access_token", authFlow.scenario().steps().get(0).extractors().get(0).expression());
+        assertFalse(authFlow.scenario().steps().get(0).urlOverride().isBlank());
+        assertFalse(authFlow.scenario().steps().get(1).urlOverride().isBlank());
 
         SuggestedScenario lifecycle = all.stream()
                 .filter(s -> s.id().startsWith("lifecycle-"))

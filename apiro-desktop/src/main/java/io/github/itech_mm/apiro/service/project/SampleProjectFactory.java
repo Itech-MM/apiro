@@ -15,6 +15,7 @@ import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
+import io.github.itech_mm.apiro.service.scenario.ScenarioEdit;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -42,10 +43,16 @@ public final class SampleProjectFactory {
 
         Folder postsFolder = Folder.of("Demo API", List.of(listPosts, getPost, createPost));
 
+        Project seed = new Project(Project.FORMAT, Project.CURRENT_VERSION, null, SAMPLE_NAME, null, null, null,
+                null, null, null, List.of(postsFolder));
+        Step base1 = ScenarioEdit.snapshotStep(seed, listPosts.id(), "1. Fetch Posts");
         Step step1 = new Step(UUID.randomUUID().toString(), listPosts.id(), "1. Fetch Posts",
-                List.of(), List.of(), List.of(), List.of(), "", 0, OnFailure.STOP, 80, 80, null, null);
+                List.of(), List.of(), base1.headers(), base1.query(), base1.urlOverride(), 0, OnFailure.STOP, 80, 80,
+                base1.bodyOverride(), base1.auth());
+        Step base2 = ScenarioEdit.snapshotStep(seed, createPost.id(), "2. Create Post");
         Step step2 = new Step(UUID.randomUUID().toString(), createPost.id(), "2. Create Post",
-                List.of(), List.of(), List.of(), List.of(), "", 0, OnFailure.STOP, 360, 80, null, null);
+                List.of(), List.of(), base2.headers(), base2.query(), base2.urlOverride(), 0, OnFailure.STOP, 360, 80,
+                base2.bodyOverride(), base2.auth());
         ScenarioItem smokeScenario = new ScenarioItem(
                 UUID.randomUUID().toString(),
                 "Quick Smoke Flow",

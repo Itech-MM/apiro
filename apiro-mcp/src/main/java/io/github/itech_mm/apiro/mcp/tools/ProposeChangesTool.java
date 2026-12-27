@@ -46,7 +46,7 @@ public final class ProposeChangesTool implements McpTool {
 
     @Override
     public String description() {
-        return "Validate, optionally verify in-memory against a mock/allowed environment, and submit a ProposalSet (including conditional scenario edges/branches via CreateScenario, AddEdge, and UpdateEdge). Projects with writeMode='auto-apply' apply valid changes immediately with a one-click undo backup unless previewOnly is true; otherwise changes are saved for human review.";
+        return "Validate, optionally verify in-memory against a mock/allowed environment, and submit a ProposalSet (including conditional scenario edges/branches via CreateScenario, AddEdge, and UpdateEdge, and scenario cleanup via DeleteScenario, DeleteScenarioStep, and DeleteEdge). Projects with writeMode='auto-apply' apply valid changes immediately with a one-click undo backup unless previewOnly is true; otherwise changes are saved for human review.";
     }
 
     @Override
@@ -67,6 +67,7 @@ public final class ProposeChangesTool implements McpTool {
         props.add("rationale", Schemas.string("Why these changes are proposed."));
         props.add("changes", Schemas.array(
                 "Array of {id?, type, summary?, targetId?, payload} change objects. "
+                        + "New scenario steps (CreateScenario and AddScenarioStep) automatically snapshot urlOverride, query, headers, and bodyOverride from the original request when omitted, while auth inherits from the original request (null/INHERIT) unless explicitly overridden. "
                         + "Inspect each target request's URL and query parameters before proposing a scenario: "
                         + "use step.urlOverride (e.g. '/users/${userId}') when substituting path variables or full URL templates, "
                         + "and step.query for query parameter overrides (e.g. [{key: 'id', value: '${id}', enabled?: true}]). "
@@ -78,12 +79,13 @@ public final class ProposeChangesTool implements McpTool {
                         + "bodyOverride ({mode: PATCH|REPLACE, text?, fields?: [{path, type: STRING|NUMBER|BOOLEAN|NULL|JSON|REMOVE, value?, enabled?}]}), "
                         + "and edges[] with {id?, from, to, label?, maxIterations?, delayMillis?, "
                         + "condition: {mode: ALWAYS|ALL|ANY|ELSE, rules: [{source: STATUS|JSON_PATH|HEADER|RESPONSE_TIME|BODY|VARIABLE|STEP_OUTCOME, expression?, operator, expected?}]}}. "
-                        + "Set onFailure='CONTINUE' on any branching step (or on the scenario) that has assertions without a STEP_OUTCOME branch, otherwise branches will not run if an assertion fails. "
+                        + "Set onFailure='CONTINUE' on any branching step (or on the scenario) that has assertions without a STEP_OUTCOME branch, or add a STEP_OUTCOME FAILED edge to a terminal End step ({id, kind: 'END', name?, endOutcome?: 'FAIL'|'PASS', endMessage?}, no requestId, no outgoing edges). "
                         + "steps[] accepts extractors[] (or captures[]) with {name|variable, source?, expression}; variables[] accepts {key|name, value, enabled?}; declare all ${var} placeholders used in steps or edge conditions. "
-                        + "UpdateScenarioStep also accepts urlOverride ('' clears), headers, query, auth (null clears), bodyOverride (null clears), delayMillis, and onFailure. "
+                        + "UpdateScenarioStep also accepts urlOverride ('' clears), headers, query, auth (null clears), bodyOverride (null clears), delayMillis, onFailure, kind (REQUEST|END), endOutcome (FAIL|PASS), and endMessage. "
                         + "Use SetVariable with targetId or payload.scenarioId (plus key or name, and value) to add or update scenario-scoped variables (non-secret only), "
                         + "or with payload.environment for environment variables (omit both for project scope). "
-                        + "Use AddEdge or UpdateEdge (targetId or payload.scenarioId; UpdateEdge matches by edgeId or from+to) to add or edit branches on existing scenarios."));
+                        + "Use AddEdge or UpdateEdge (targetId or payload.scenarioId; UpdateEdge matches by edgeId or from+to) to add or edit branches on existing scenarios. "
+                        + "Use DeleteScenario (targetId or payload.scenarioId), DeleteScenarioStep (scenarioId + stepId), or DeleteEdge (scenarioId + edgeId or from+to) to remove scenarios, steps, or edges (undo backup is always saved)."));
         props.add("evidence", Schemas.array("Optional array of {kind, reference} evidence objects."));
         props.add("verifyEnvironment", Schemas.string("Optional environment name or id to run new scenarios against in-memory."));
         props.add("previewOnly", Schemas.bool("When true, always save as PENDING for manual review even if this project has writeMode='auto-apply'."));

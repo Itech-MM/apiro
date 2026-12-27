@@ -157,6 +157,7 @@ public final class ScenarioPane extends BorderPane {
     private final Label summary = new Label();
     private final ComboBox<String> policy = new ComboBox<>(FXCollections.observableArrayList(STOP, CONTINUE));
     private final MenuButton addStep = new MenuButton("Add step");
+    private final Button addEnd = new Button("+ End");
     private final Button dataButton = new Button("Data");
     private final HBox iterationBar = new HBox(8);
     private final Label iterationStatus = new Label();
@@ -301,6 +302,11 @@ public final class ScenarioPane extends BorderPane {
             public void selectEdge(String edgeId) {
                 ScenarioPane.this.selectEdge(edgeId);
             }
+
+            @Override
+            public void addEndOnFailureBranch(String fromStepId) {
+                ScenarioPane.this.addEndOnFailureBranch(fromStepId);
+            }
         });
         diagram.bindGridSettings(host.appSettings());
 
@@ -309,6 +315,9 @@ public final class ScenarioPane extends BorderPane {
         policy.setTooltip(new Tooltip("What happens after a step fails"));
         policy.getStyleClass().add("bar-combo");
         addStep.getStyleClass().add("scenario-add");
+        addEnd.getStyleClass().add("scenario-add");
+        addEnd.setTooltip(new Tooltip("Add a terminal End (ground) step"));
+        addEnd.setOnAction(event -> addEndStep());
         Label policyLabel = new Label("On failure");
         policyLabel.getStyleClass().add("muted");
         run.getStyleClass().add("scenario-run");
@@ -322,7 +331,7 @@ public final class ScenarioPane extends BorderPane {
         dataButton.getStyleClass().add("scenario-data");
         dataButton.setOnAction(event -> openDataTab());
         HBox bar = new HBox(8, title, summary, spacer, policyLabel, policy, undoButton, redoButton, dataButton, addStep,
-                run, stop);
+                addEnd, run, stop);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(10, 12, 10, 12));
         bar.getStyleClass().add("scenario-bar");
@@ -893,7 +902,11 @@ public final class ScenarioPane extends BorderPane {
     }
 
     private boolean canBranch(String fromStepId, String toStepId) {
-        return current != null && fromStepId != null && toStepId != null;
+        if (current == null || fromStepId == null || toStepId == null) {
+            return false;
+        }
+        Step source = stepById(fromStepId);
+        return source != null && !source.isEnd();
     }
 
     private boolean isLoopTarget(String fromStepId, String toStepId) {
@@ -1052,6 +1065,29 @@ public final class ScenarioPane extends BorderPane {
         selectStep(next.steps().get(next.steps().size() - 1).id());
     }
 
+    private void addEndStep() {
+        if (current == null) {
+            return;
+        }
+        selectedEdgeId = null;
+        ScenarioItem next = ScenarioEdit.withEndStep(current, "End (Fail)", Step.EndOutcome.FAIL, "", 0, 0);
+        commit(next, true);
+        selectStep(next.steps().get(next.steps().size() - 1).id());
+    }
+
+    private void addEndOnFailureBranch(String fromStepId) {
+        if (current == null || fromStepId == null) {
+            return;
+        }
+        ScenarioItem next = ScenarioEdit.withEndOnFailureBranch(current, fromStepId);
+        if (next == current) {
+            return;
+        }
+        selectedEdgeId = null;
+        commit(next, true);
+        selectStep(next.steps().get(next.steps().size() - 1).id());
+    }
+
     private void insertAt(String requestId, int index, Double x, Double y) {
         if (current == null) {
             return;
@@ -1199,6 +1235,9 @@ public final class ScenarioPane extends BorderPane {
     }
 
     private String requestLabel(Step step) {
+        if (step.isEnd()) {
+            return RunLog.label(step);
+        }
         return request(step.requestId()).map(RequestItem::name).orElse("missing request");
     }
 

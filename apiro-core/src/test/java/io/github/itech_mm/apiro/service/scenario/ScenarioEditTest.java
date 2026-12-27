@@ -172,7 +172,7 @@ class ScenarioEditTest {
         assertEquals(2, added.headers().size());
         assertEquals(BodyOverride.Mode.REPLACE, added.bodyOverride().mode());
         assertEquals("{\"name\":\"alpha\"}", added.bodyOverride().text());
-        assertEquals(AuthConfig.bearer("${token}"), added.auth());
+        assertEquals(null, added.auth());
     }
 
     @Test
@@ -189,7 +189,7 @@ class ScenarioEditTest {
 
         assertEquals("http://api.test/form", fromForm.urlOverride());
         assertEquals(null, fromForm.bodyOverride());
-        assertEquals(AuthConfig.none(), fromForm.auth());
+        assertEquals(null, fromForm.auth());
         assertEquals("", missing.urlOverride());
         assertEquals(null, missing.bodyOverride());
         assertEquals(null, missing.auth());

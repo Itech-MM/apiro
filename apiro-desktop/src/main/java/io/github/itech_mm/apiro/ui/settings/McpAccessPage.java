@@ -194,9 +194,16 @@ final class McpAccessPage {
             FXCollections.observableArrayList(BUDGET_POLICY_DEFAULT, "low", "normal", "high"));
     private final ComboBox<String> clientBox = new ComboBox<>(
             FXCollections.observableArrayList("claude-desktop", "claude-code", "cursor", "vscode", "generic"));
-    private final CheckBox autoApproveCheck = new CheckBox("Auto-approve all tools (ask once)");
+    private final ToggleGroup setupModeGroup = new ToggleGroup();
+    private final ToggleButton safeModeButton = new ToggleButton("Safe (Read-only)");
+    private final ToggleButton testModeButton = new ToggleButton("Test (Mocks & GET)");
+    private final ToggleButton buildModeButton = new ToggleButton("Build (Suggest edits)");
+    private final Label modeHintLabel = new Label();
+    private boolean syncingMode;
+    private final CheckBox autoApproveCheck = new CheckBox("Auto-approve all tools without prompting");
     private final Label clientHintLabel = new Label();
     private final CodeEditor snippetEditor = new CodeEditor();
+    private final ToggleButton advancedToggle = new ToggleButton("Show advanced settings");
 
     private final ToggleGroup policyModeGroup = new ToggleGroup();
     private final ToggleButton formTab = new ToggleButton("Form");
@@ -267,9 +274,10 @@ final class McpAccessPage {
         VBox.setVgrow(root, Priority.ALWAYS);
         this.page = new SettingsPage("MCP access", root);
 
-        profileBox.setValue("test");
+        profileBox.setValue("explore");
         budgetBox.setValue(BUDGET_POLICY_DEFAULT);
         clientBox.setValue("claude-desktop");
+        syncModeSelection("explore");
         refreshSnippet(comboText(projectBox));
         loadPolicy();
         refreshAccessView();
@@ -696,21 +704,61 @@ final class McpAccessPage {
     }
 
     private VBox clientConfigSection() {
-        Label heading = sectionTitle("Client configuration");
+        Label heading = sectionTitle("Quick setup");
+        Label subtitle = new Label("Pick your project, AI client, and safety mode, then copy the snippet.");
+        subtitle.setWrapText(true);
+        subtitle.getStyleClass().add("settings-page-hint");
+
+        safeModeButton.setToggleGroup(setupModeGroup);
+        testModeButton.setToggleGroup(setupModeGroup);
+        buildModeButton.setToggleGroup(setupModeGroup);
+        safeModeButton.getStyleClass().add("plugin-tab");
+        testModeButton.getStyleClass().add("plugin-tab");
+        buildModeButton.getStyleClass().add("plugin-tab");
+
+        HBox modeTabs = new HBox(4, safeModeButton, testModeButton, buildModeButton);
+        modeTabs.getStyleClass().add("plugin-tabs");
+
+        modeHintLabel.setWrapText(true);
+        modeHintLabel.getStyleClass().add("settings-page-hint");
+
+        setupModeGroup.selectedToggleProperty().addListener((obs, prev, next) -> {
+            if (syncingMode) {
+                return;
+            }
+            if (next == null) {
+                syncingMode = true;
+                (prev == null ? safeModeButton : prev).setSelected(true);
+                syncingMode = false;
+                return;
+            }
+            String profile = profileForMode(next);
+            syncingMode = true;
+            profileBox.setValue(profile);
+            modeHintLabel.setText(hintForProfile(profile));
+            syncingMode = false;
+            refreshSnippet();
+        });
+
         projectBox.getEditor().textProperty().addListener((obs, old, next) ->
                 refreshSnippet(next == null ? "" : next.trim()));
         projectBox.valueProperty().addListener((obs, old, next) ->
                 refreshSnippet(next == null ? comboText(projectBox) : next.trim()));
-        profileBox.valueProperty().addListener((obs, old, next) -> refreshSnippet());
+        profileBox.valueProperty().addListener((obs, old, next) -> {
+            if (!syncingMode) {
+                syncModeSelection(next);
+            }
+            refreshSnippet();
+        });
         budgetBox.valueProperty().addListener((obs, old, next) -> refreshSnippet());
         clientBox.valueProperty().addListener((obs, old, next) -> refreshSnippet());
-        autoApproveCheck.setSelected(true);
+        autoApproveCheck.setSelected(false);
         autoApproveCheck.selectedProperty().addListener((obs, old, next) -> refreshSnippet());
         clientHintLabel.setWrapText(true);
         clientHintLabel.getStyleClass().add("settings-page-hint");
 
         Button copy = new Button("Copy");
-        copy.getStyleClass().add("settings-browse-button");
+        copy.getStyleClass().add("mcp-primary-button");
         copy.setOnAction(event -> {
             ClipboardContent clip = new ClipboardContent();
             clip.putString(snippetEditor.getText());
@@ -720,15 +768,12 @@ final class McpAccessPage {
             }
         });
 
-        HBox projectRow = new HBox(8, new Label("Project"), projectBox, copy);
-        projectRow.setAlignment(Pos.CENTER_LEFT);
+        HBox targetRow = new HBox(8,
+                new Label("Project"), projectBox,
+                new Label("Client"), clientBox,
+                copy);
+        targetRow.setAlignment(Pos.CENTER_LEFT);
         HBox.setHgrow(projectBox, Priority.ALWAYS);
-
-        HBox optionsRow = new HBox(8,
-                new Label("Profile"), profileBox,
-                new Label("Budget"), budgetBox,
-                new Label("Client"), clientBox);
-        optionsRow.setAlignment(Pos.CENTER_LEFT);
 
         EditorStyle.applyInset(snippetEditor);
         snippetEditor.getStyleClass().add("override-editor");
@@ -738,7 +783,42 @@ final class McpAccessPage {
         snippetEditor.setMinHeight(120);
         snippetEditor.setPrefHeight(165);
 
-        return new VBox(6, heading, projectRow, optionsRow, autoApproveCheck, clientHintLabel, snippetEditor);
+        return new VBox(8, heading, subtitle, modeTabs, modeHintLabel, targetRow, snippetEditor, clientHintLabel);
+    }
+
+    private String profileForMode(Object toggle) {
+        if (toggle == testModeButton) {
+            return "test";
+        }
+        if (toggle == buildModeButton) {
+            return "build";
+        }
+        return "explore";
+    }
+
+    private void syncModeSelection(String profile) {
+        String normalized = profile == null ? "explore" : profile.trim().toLowerCase(Locale.ROOT);
+        syncingMode = true;
+        if ("explore".equals(normalized)) {
+            safeModeButton.setSelected(true);
+        } else if ("test".equals(normalized)) {
+            testModeButton.setSelected(true);
+        } else if ("build".equals(normalized)) {
+            buildModeButton.setSelected(true);
+        } else {
+            setupModeGroup.selectToggle(null);
+        }
+        modeHintLabel.setText(hintForProfile(normalized));
+        syncingMode = false;
+    }
+
+    private static String hintForProfile(String profile) {
+        return switch (profile == null ? "explore" : profile.trim().toLowerCase(Locale.ROOT)) {
+            case "test" -> "Start local mocks and run read-only GET requests on local/dev environments. Live writes stay blocked.";
+            case "build" -> "Adds AI change proposals with preview, approval, and undo backup. Live writes still require opt-in.";
+            case "full" -> "Enables every tool profile level. Use only when you need unrestricted access.";
+            default -> "Inspect project, dry-run requests, diff history, and compare stored runs. No live API calls.";
+        };
     }
 
     private VBox policySection() {
@@ -822,7 +902,26 @@ final class McpAccessPage {
         HBox bar = new HBox(8, save, reload, policyStatus);
         bar.setAlignment(Pos.CENTER_LEFT);
 
-        return new VBox(8, heading, hint, modeBar, formPane, jsonPane, bar);
+        HBox snippetOverridesRow = new HBox(8,
+                new Label("Profile"), profileBox,
+                new Label("Budget"), budgetBox);
+        snippetOverridesRow.setAlignment(Pos.CENTER_LEFT);
+        VBox snippetOverridesCard = new VBox(8, snippetOverridesRow, autoApproveCheck);
+        snippetOverridesCard.getStyleClass().add("mock-section");
+
+        VBox advancedBody = new VBox(8, heading, hint, snippetOverridesCard, modeBar, formPane, jsonPane, bar);
+        advancedBody.setVisible(false);
+        advancedBody.setManaged(false);
+
+        advancedToggle.getStyleClass().add("link-button");
+        advancedToggle.selectedProperty().addListener((obs, old, expanded) -> {
+            boolean show = Boolean.TRUE.equals(expanded);
+            advancedBody.setVisible(show);
+            advancedBody.setManaged(show);
+            advancedToggle.setText(show ? "Hide advanced settings" : "Show advanced settings");
+        });
+
+        return new VBox(8, advancedToggle, advancedBody);
     }
 
     private void buildFormPane() {
@@ -1131,7 +1230,7 @@ final class McpAccessPage {
 
     private void refreshSnippet(String rawProject) {
         String project = rawProject == null ? "" : rawProject.trim();
-        String profile = profileBox.getValue() == null ? "test" : profileBox.getValue();
+        String profile = profileBox.getValue() == null ? "explore" : profileBox.getValue();
         String budget = budgetBox.getValue();
         String client = clientBox.getValue() == null ? "generic" : clientBox.getValue();
         List<String> args = new ArrayList<>();

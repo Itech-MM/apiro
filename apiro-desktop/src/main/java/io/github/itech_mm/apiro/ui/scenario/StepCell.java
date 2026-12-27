@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.ui.scenario;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.service.scenario.RunLog;
 import io.github.itech_mm.apiro.service.scenario.StepResult;
 import java.util.List;
 import java.util.Optional;
@@ -142,10 +143,14 @@ final class StepCell extends ListCell<Step> {
         if (current == null) {
             return;
         }
+        if (current.isEnd()) {
+            branchMenu.setDisable(true);
+            return;
+        }
         List<Step> all = support.steps();
         for (int i = 0; i < all.size(); i++) {
             Step target = all.get(i);
-            String title = target.name().isBlank() ? target.requestId() : target.name();
+            String title = RunLog.label(target);
             boolean self = target.id().equals(current.id());
             boolean loop = self || support.isLoopTarget(current.id(), target.id());
             boolean allowed = support.canBranch(current.id(), target.id());
@@ -166,12 +171,17 @@ final class StepCell extends ListCell<Step> {
             setContextMenu(null);
             return;
         }
-        Optional<RequestItem> request = support.request(step.requestId());
+        Optional<RequestItem> request = step.isEnd() ? Optional.empty() : support.request(step.requestId());
         number.setText((getIndex() + 1) + ".");
-        badge.getStyleClass().removeIf(style -> style.startsWith("method-"));
+        badge.getStyleClass().removeIf(style -> style.startsWith("method-") || style.startsWith("end-badge"));
         badge.getStyleClass().add("method-badge");
         name.getStyleClass().remove("step-missing");
-        if (request.isPresent()) {
+        if (step.isEnd()) {
+            boolean pass = step.endOutcome() == Step.EndOutcome.PASS;
+            badge.setText(pass ? "END PASS" : "END FAIL");
+            badge.getStyleClass().add(pass ? "end-badge-pass" : "end-badge-fail");
+            name.setText(RunLog.label(step));
+        } else if (request.isPresent()) {
             badge.setText(request.get().method().name());
             badge.getStyleClass().add("method-" + request.get().method().name().toLowerCase());
             name.setText(step.name().isBlank() ? request.get().name() : step.name());

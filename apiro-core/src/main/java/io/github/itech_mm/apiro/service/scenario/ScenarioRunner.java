@@ -125,6 +125,21 @@ public final class ScenarioRunner {
             int pass = stepPasses.merge(current.id(), 1, Integer::sum);
             executed.add(current.id());
             listener.onStepStarted(current);
+            if (current.isEnd()) {
+                String endMessage = current.endMessage().isBlank() ? RunLog.label(current) : current.endMessage();
+                StepResult.State endState = current.endOutcome() == Step.EndOutcome.PASS
+                        ? StepResult.State.PASSED
+                        : StepResult.State.FAILED;
+                StepResult endResult = StepResult.of(current, endState, endMessage).withPass(pass);
+                results.add(endResult);
+                listener.onStepFinished(endResult);
+                if (endState == StepResult.State.FAILED && firstFailure == null) {
+                    firstFailure = endResult;
+                }
+                stopReason = endState == StepResult.State.FAILED ? AFTER_FAILURE : "ended by " + RunLog.label(current);
+                stopReachable = plan.reachableAfter(current.id());
+                break;
+            }
             if (current.auth() != null) {
                 inherited = current.auth();
             }

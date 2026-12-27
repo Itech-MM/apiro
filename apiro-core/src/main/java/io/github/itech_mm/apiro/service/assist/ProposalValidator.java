@@ -81,6 +81,10 @@ public final class ProposalValidator {
         Set<String> pendingRequestIds = new HashSet<>();
         Set<String> pendingScenarioIds = new HashSet<>();
         Map<String, Set<String>> pendingScenarioStepIds = new HashMap<>();
+        Map<String, Set<String>> pendingScenarioEndStepIds = new HashMap<>();
+        Set<String> pendingVars = new LinkedHashSet<>();
+        Map<String, Set<String>> pendingScenarioVars = new HashMap<>();
+        Map<String, Set<String>> pendingScenarioStepsWithExtractors = new HashMap<>();
 
         for (int i = 0; i < changes.size(); i++) {
             ProposedChange change = changes.get(i);
@@ -89,13 +93,13 @@ public final class ProposalValidator {
                 errors.add(prefix + "missing change type.");
                 continue;
             }
-            if (change.type().toLowerCase(Locale.ROOT).contains("delete")
-                    || change.type().toLowerCase(Locale.ROOT).contains("remove")) {
-                errors.add(prefix + "delete operations are not permitted in proposals. Ask a human to delete in Apiro.");
-                continue;
-            }
             if (!ProposedChange.ALLOWED_TYPES.contains(change.type())) {
-                errors.add(prefix + "unsupported proposal change type.");
+                if (change.type().toLowerCase(Locale.ROOT).contains("delete")
+                        || change.type().toLowerCase(Locale.ROOT).contains("remove")) {
+                    errors.add(prefix + "delete operations are not permitted in proposals. Ask a human to delete in Apiro.");
+                } else {
+                    errors.add(prefix + "unsupported proposal change type.");
+                }
                 continue;
             }
 
@@ -151,6 +155,12 @@ public final class ProposalValidator {
                     }
                     if (isTrue(payload, "secret")) {
                         errors.add(prefix + "secret variables cannot be set by MCP proposals. Ask the human to run 'apiro var set --secret' or edit in the desktop app.");
+                    } else if (!varName.isBlank()) {
+                        if (!scenarioId.isBlank()) {
+                            pendingScenarioVars.computeIfAbsent(scenarioId, key -> new LinkedHashSet<>()).add(varName);
+                        } else {
+                            pendingVars.add(varName);
+                        }
                     }
                 }
                 case ProposedChange.CREATE_SCENARIO -> {
@@ -158,12 +168,15 @@ public final class ProposalValidator {
                     validateOnFailure(optText(payload, "onFailure"), prefix, errors);
                     rejectSecretVariables(payload, "variables", prefix, errors);
                     validateScenarioVariables(payload, prefix, errors);
-                    validateScenarioFlow(project, payload, prefix, warnings);
                     String id = optText(payload, "id");
                     if (id != null) {
                         pendingScenarioIds.add(id);
                     }
+                    Set<String> scenarioPendingVars = id == null ? Set.of() : pendingScenarioVars.computeIfAbsent(id, key -> new LinkedHashSet<>());
+                    Set<String> scenarioExtractorSteps = id == null ? new HashSet<>() : pendingScenarioStepsWithExtractors.computeIfAbsent(id, key -> new HashSet<>());
+                    validateScenarioFlow(project, payload, pendingVars, scenarioPendingVars, scenarioExtractorSteps, prefix, warnings);
                     Set<String> declaredStepIds = new HashSet<>();
+                    Set<String> declaredEndStepIds = new HashSet<>();
                     if (payload.has("steps") && payload.get("steps").isJsonArray()) {
                         JsonArray steps = payload.getAsJsonArray("steps");
                         if (steps.isEmpty()) {
@@ -179,15 +192,24 @@ public final class ProposalValidator {
                             if (stepId != null) {
                                 declaredStepIds.add(stepId);
                             }
-                            String stepReq = optText(step, "requestId");
-                            if (stepReq == null || (!hasRequest(project, stepReq) && !pendingRequestIds.contains(stepReq))) {
-                                errors.add(prefix + "step references unknown requestId '" + (stepReq == null ? "" : stepReq) + "'.");
+                            boolean isEnd = isEndStep(step);
+                            validateStepKind(step, prefix, errors);
+                            if (isEnd) {
+                                if (stepId != null) {
+                                    declaredEndStepIds.add(stepId);
+                                }
+                            } else {
+                                String stepReq = optText(step, "requestId");
+                                if (stepReq == null || (!hasRequest(project, stepReq) && !pendingRequestIds.contains(stepReq))) {
+                                    errors.add(prefix + "step references unknown requestId '" + (stepReq == null ? "" : stepReq) + "'.");
+                                }
                             }
                             validateStepOptions(step, prefix, errors, warnings);
                         }
                     }
                     if (id != null) {
                         pendingScenarioStepIds.computeIfAbsent(id, key -> new HashSet<>()).addAll(declaredStepIds);
+                        pendingScenarioEndStepIds.computeIfAbsent(id, key -> new HashSet<>()).addAll(declaredEndStepIds);
                     }
                     if (payload.has("edges") && payload.get("edges").isJsonArray()) {
                         JsonArray edges = payload.getAsJsonArray("edges");
@@ -196,7 +218,7 @@ public final class ProposalValidator {
                                 errors.add(prefix + "each edge must be an object.");
                                 continue;
                             }
-                            validateEdge(elem.getAsJsonObject(), declaredStepIds, true, prefix, errors, warnings);
+                            validateEdge(elem.getAsJsonObject(), declaredStepIds, declaredEndStepIds, true, prefix, errors, warnings);
                         }
                     }
                 }
@@ -205,15 +227,32 @@ public final class ProposalValidator {
                     if (scenarioId.isBlank() || (!hasScenario(project, scenarioId) && !pendingScenarioIds.contains(scenarioId))) {
                         errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
                     }
-                    String reqId = optText(payload, "requestId");
-                    if (reqId == null || (!hasRequest(project, reqId) && !pendingRequestIds.contains(reqId))) {
-                        errors.add(prefix + "unknown requestId '" + (reqId == null ? "" : reqId) + "'.");
+                    boolean isEnd = isEndStep(payload);
+                    validateStepKind(payload, prefix, errors);
+                    if (!isEnd) {
+                        String reqId = optText(payload, "requestId");
+                        if (reqId == null || (!hasRequest(project, reqId) && !pendingRequestIds.contains(reqId))) {
+                            errors.add(prefix + "unknown requestId '" + (reqId == null ? "" : reqId) + "'.");
+                        }
                     }
                     String stepId = optText(payload, "id");
                     if (stepId != null && !scenarioId.isBlank()) {
                         pendingScenarioStepIds.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(stepId);
+                        if (isEnd) {
+                            pendingScenarioEndStepIds.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(stepId);
+                        }
                     }
                     validateStepOptions(payload, prefix, errors, warnings);
+                    Set<String> addedVars = new LinkedHashSet<>();
+                    collectExtractorNames(payload, "extractors", addedVars);
+                    collectExtractorNames(payload, "captures", addedVars);
+                    if (!scenarioId.isBlank() && !addedVars.isEmpty()) {
+                        pendingScenarioVars.computeIfAbsent(scenarioId, key -> new LinkedHashSet<>()).addAll(addedVars);
+                        if (stepId != null) {
+                            pendingScenarioStepsWithExtractors.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(stepId);
+                        }
+                    }
+                    validateStepVariables(project, scenarioId, payload, pendingVars, pendingScenarioVars, prefix, warnings);
                 }
                 case ProposedChange.UPDATE_SCENARIO_STEP -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -221,7 +260,19 @@ public final class ProposalValidator {
                         errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
                     }
                     requireText(payload, "stepId", prefix, errors);
+                    validateStepKind(payload, prefix, errors);
                     validateStepOptions(payload, prefix, errors, warnings);
+                    String updatedStepId = optText(payload, "stepId");
+                    Set<String> addedVars = new LinkedHashSet<>();
+                    collectExtractorNames(payload, "extractors", addedVars);
+                    collectExtractorNames(payload, "captures", addedVars);
+                    if (!scenarioId.isBlank() && !addedVars.isEmpty()) {
+                        pendingScenarioVars.computeIfAbsent(scenarioId, key -> new LinkedHashSet<>()).addAll(addedVars);
+                        if (updatedStepId != null) {
+                            pendingScenarioStepsWithExtractors.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(updatedStepId);
+                        }
+                    }
+                    validateStepVariables(project, scenarioId, payload, pendingVars, pendingScenarioVars, prefix, warnings);
                 }
                 case ProposedChange.ADD_EDGE -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -229,7 +280,9 @@ public final class ProposalValidator {
                         errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
                     }
                     Set<String> knownSteps = knownStepIds(project, scenarioId, pendingScenarioStepIds);
-                    validateEdge(payload, knownSteps, true, prefix, errors, warnings);
+                    Set<String> endSteps = knownEndStepIds(project, scenarioId, pendingScenarioEndStepIds);
+                    validateEdge(payload, knownSteps, endSteps, true, prefix, errors, warnings);
+                    validateEdgeFlowWarnings(project, scenarioId, payload, pendingVars, pendingScenarioVars, pendingScenarioStepsWithExtractors, prefix, warnings);
                 }
                 case ProposedChange.UPDATE_EDGE -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -243,7 +296,41 @@ public final class ProposalValidator {
                         errors.add(prefix + "specify 'edgeId' or both 'from' and 'to' to identify the edge.");
                     }
                     Set<String> knownSteps = knownStepIds(project, scenarioId, pendingScenarioStepIds);
-                    validateEdge(payload, knownSteps, false, prefix, errors, warnings);
+                    Set<String> endSteps = knownEndStepIds(project, scenarioId, pendingScenarioEndStepIds);
+                    validateEdge(payload, knownSteps, endSteps, false, prefix, errors, warnings);
+                    validateEdgeFlowWarnings(project, scenarioId, payload, pendingVars, pendingScenarioVars, pendingScenarioStepsWithExtractors, prefix, warnings);
+                }
+                case ProposedChange.DELETE_SCENARIO -> {
+                    String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
+                    if (scenarioId.isBlank() || (!hasScenario(project, scenarioId) && !pendingScenarioIds.contains(scenarioId))) {
+                        errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
+                    }
+                }
+                case ProposedChange.DELETE_SCENARIO_STEP -> {
+                    String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
+                    if (scenarioId.isBlank() || (!hasScenario(project, scenarioId) && !pendingScenarioIds.contains(scenarioId))) {
+                        errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
+                    }
+                    requireText(payload, "stepId", prefix, errors);
+                    String stepId = optText(payload, "stepId");
+                    if (stepId != null && !scenarioId.isBlank()) {
+                        Set<String> knownSteps = knownStepIds(project, scenarioId, pendingScenarioStepIds);
+                        if (!knownSteps.isEmpty() && !knownSteps.contains(stepId)) {
+                            errors.add(prefix + "unknown stepId '" + stepId + "'.");
+                        }
+                    }
+                }
+                case ProposedChange.DELETE_EDGE -> {
+                    String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
+                    if (scenarioId.isBlank() || (!hasScenario(project, scenarioId) && !pendingScenarioIds.contains(scenarioId))) {
+                        errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
+                    }
+                    String edgeId = optText(payload, "edgeId");
+                    String from = optText(payload, "from");
+                    String to = optText(payload, "to");
+                    if (edgeId == null && (from == null || to == null)) {
+                        errors.add(prefix + "specify 'edgeId' or both 'from' and 'to' to identify the edge.");
+                    }
                 }
                 case ProposedChange.ADD_ASSERTION -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -271,6 +358,19 @@ public final class ProposalValidator {
                 case ProposedChange.ADD_CAPTURE -> {
                     requireText(payload, "name", prefix, errors);
                     requireText(payload, "expression", prefix, errors);
+                    String capName = normalizeVarName(optText(payload, "name"));
+                    String capScenario = optText(payload, "scenarioId");
+                    if (!capName.isBlank()) {
+                        if (capScenario != null) {
+                            pendingScenarioVars.computeIfAbsent(capScenario, key -> new LinkedHashSet<>()).add(capName);
+                            String capStep = optText(payload, "stepId");
+                            if (capStep != null) {
+                                pendingScenarioStepsWithExtractors.computeIfAbsent(capScenario, key -> new HashSet<>()).add(capStep);
+                            }
+                        } else {
+                            pendingVars.add(capName);
+                        }
+                    }
                     String source = optText(payload, "source");
                     if (source != null) {
                         try {
@@ -551,9 +651,57 @@ public final class ProposalValidator {
         }
     }
 
+    private static boolean isEndStep(JsonObject step) {
+        String raw = optText(step, "kind");
+        return raw != null && "END".equalsIgnoreCase(raw.trim());
+    }
+
+    private static void validateStepKind(JsonObject step, String prefix, List<String> errors) {
+        String kindRaw = optText(step, "kind");
+        if (kindRaw != null) {
+            try {
+                Step.Kind.valueOf(kindRaw.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+                errors.add(prefix + "invalid step kind '" + kindRaw + "'. Use REQUEST or END.");
+            }
+        }
+        String outcomeRaw = optText(step, "endOutcome");
+        if (outcomeRaw != null) {
+            try {
+                Step.EndOutcome.valueOf(outcomeRaw.trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+                errors.add(prefix + "invalid endOutcome '" + outcomeRaw + "'. Use FAIL or PASS.");
+            }
+        }
+    }
+
+    private static Set<String> knownEndStepIds(
+            Project project, String scenarioId, Map<String, Set<String>> pendingScenarioEndStepIds) {
+        Set<String> ids = new HashSet<>();
+        if (scenarioId == null || scenarioId.isBlank()) {
+            return ids;
+        }
+        project.findItem(scenarioId)
+                .filter(ScenarioItem.class::isInstance)
+                .map(ScenarioItem.class::cast)
+                .ifPresent(scenario -> {
+                    for (Step step : scenario.steps()) {
+                        if (step.isEnd()) {
+                            ids.add(step.id());
+                        }
+                    }
+                });
+        Set<String> pending = pendingScenarioEndStepIds.get(scenarioId);
+        if (pending != null) {
+            ids.addAll(pending);
+        }
+        return ids;
+    }
+
     private static void validateEdge(
             JsonObject edge,
             Set<String> knownStepIds,
+            Set<String> endStepIds,
             boolean requireEndpoints,
             String prefix,
             List<String> errors,
@@ -570,6 +718,9 @@ public final class ProposalValidator {
         }
         if (from != null && !knownStepIds.contains(from)) {
             errors.add(prefix + "edge 'from' references unknown stepId '" + from + "' (ensure steps have matching explicit 'id' values).");
+        }
+        if (from != null && endStepIds.contains(from)) {
+            errors.add(prefix + "end step '" + from + "' cannot have outgoing edges.");
         }
         if (to != null && !knownStepIds.contains(to)) {
             errors.add(prefix + "edge 'to' references unknown stepId '" + to + "' (ensure steps have matching explicit 'id' values).");
@@ -740,9 +891,18 @@ public final class ProposalValidator {
     }
 
     private static void validateScenarioFlow(
-            Project project, JsonObject payload, String prefix, List<String> warnings) {
+            Project project,
+            JsonObject payload,
+            Set<String> pendingVars,
+            Set<String> scenarioPendingVars,
+            Set<String> stepsWithExtractors,
+            String prefix,
+            List<String> warnings) {
         Set<String> knownVars = new LinkedHashSet<>();
         collectProjectVariables(project, knownVars);
+        collectRequestCaptures(project, knownVars);
+        knownVars.addAll(pendingVars);
+        knownVars.addAll(scenarioPendingVars);
         if (payload.has("variables") && payload.get("variables").isJsonArray()) {
             for (JsonElement elem : payload.getAsJsonArray("variables")) {
                 if (elem != null && elem.isJsonObject()) {
@@ -750,16 +910,20 @@ public final class ProposalValidator {
                     String k = normalizeVarName(firstNonBlank(optText(v, "key"), optText(v, "name")));
                     if (!k.isBlank()) {
                         knownVars.add(k);
+                        if (scenarioPendingVars instanceof LinkedHashSet<String> mutable) {
+                            mutable.add(k);
+                        }
                     }
                 }
             }
         }
 
         String scenarioOnFailure = firstNonBlank(optText(payload, "onFailure"), "STOP").toUpperCase(Locale.ROOT);
-        java.util.Map<String, String> stepLabels = new java.util.LinkedHashMap<>();
-        java.util.Map<String, String> stepOnFailure = new java.util.LinkedHashMap<>();
+        Map<String, String> stepLabels = new java.util.LinkedHashMap<>();
+        Map<String, String> stepOnFailure = new java.util.LinkedHashMap<>();
         Set<String> stepsWithAssertions = new HashSet<>();
         Set<String> stepsWithConditionalEdges = new HashSet<>();
+        Set<String> stepsWithNonOutcomeEdges = new HashSet<>();
         Set<String> stepsWithOutcomeEdges = new HashSet<>();
         Set<String> unresolved = new LinkedHashSet<>();
 
@@ -774,41 +938,31 @@ public final class ProposalValidator {
                 String stepId = firstNonBlank(optText(step, "id"), "step-" + idx);
                 String label = firstNonBlank(optText(step, "name"), stepId);
                 stepLabels.put(stepId, label);
+                if (isEndStep(step)) {
+                    stepsWithExtractors.add(stepId);
+                    continue;
+                }
                 stepOnFailure.put(stepId, firstNonBlank(optText(step, "onFailure"), scenarioOnFailure).toUpperCase(Locale.ROOT));
                 if (step.has("assertions") && step.get("assertions").isJsonArray()
                         && !step.getAsJsonArray("assertions").isEmpty()) {
                     stepsWithAssertions.add(stepId);
                 }
-                collectExtractorNames(step, "extractors", knownVars);
-                collectExtractorNames(step, "captures", knownVars);
+                Set<String> stepExtracted = new LinkedHashSet<>();
+                collectExtractorNames(step, "extractors", stepExtracted);
+                collectExtractorNames(step, "captures", stepExtracted);
+                if (!stepExtracted.isEmpty()) {
+                    stepsWithExtractors.add(stepId);
+                    knownVars.addAll(stepExtracted);
+                    if (scenarioPendingVars instanceof LinkedHashSet<String> mutable) {
+                        mutable.addAll(stepExtracted);
+                    }
+                }
             }
             for (JsonElement elem : payload.getAsJsonArray("steps")) {
                 if (elem == null || !elem.isJsonObject()) {
                     continue;
                 }
-                JsonObject step = elem.getAsJsonObject();
-                scanPlaceholders(optText(step, "urlOverride"), knownVars, unresolved);
-                scanKeyValuePlaceholders(step, "query", knownVars, unresolved);
-                scanKeyValuePlaceholders(step, "headers", knownVars, unresolved);
-                if (step.has("bodyOverride") && step.get("bodyOverride").isJsonObject()) {
-                    JsonObject bo = step.getAsJsonObject("bodyOverride");
-                    scanPlaceholders(optText(bo, "text"), knownVars, unresolved);
-                    if (bo.has("fields") && bo.get("fields").isJsonArray()) {
-                        for (JsonElement fe : bo.getAsJsonArray("fields")) {
-                            if (fe != null && fe.isJsonObject()) {
-                                scanPlaceholders(optText(fe.getAsJsonObject(), "value"), knownVars, unresolved);
-                            }
-                        }
-                    }
-                }
-                if (step.has("auth") && step.get("auth").isJsonObject()) {
-                    JsonObject a = step.getAsJsonObject("auth");
-                    scanPlaceholders(optText(a, "username"), knownVars, unresolved);
-                    scanPlaceholders(optText(a, "password"), knownVars, unresolved);
-                    scanPlaceholders(optText(a, "token"), knownVars, unresolved);
-                    scanPlaceholders(optText(a, "keyName"), knownVars, unresolved);
-                    scanPlaceholders(optText(a, "keyValue"), knownVars, unresolved);
-                }
+                scanStepPlaceholders(elem.getAsJsonObject(), knownVars, unresolved);
             }
         }
 
@@ -819,10 +973,12 @@ public final class ProposalValidator {
                 }
                 JsonObject edge = elem.getAsJsonObject();
                 String from = optText(edge, "from");
-                if (from == null || !edge.has("condition") || !edge.get("condition").isJsonObject()) {
+                JsonObject cond = edge.has("condition") && edge.get("condition").isJsonObject()
+                        ? edge.getAsJsonObject("condition")
+                        : edge;
+                if (from == null) {
                     continue;
                 }
-                JsonObject cond = edge.getAsJsonObject("condition");
                 String mode = firstNonBlank(optText(cond, "mode"), "ALWAYS").toUpperCase(Locale.ROOT);
                 if (!"ALWAYS".equals(mode) && !"ELSE".equals(mode)) {
                     stepsWithConditionalEdges.add(from);
@@ -837,10 +993,13 @@ public final class ProposalValidator {
                         String expr = optText(rule, "expression");
                         if ("STEP_OUTCOME".equals(src)) {
                             stepsWithOutcomeEdges.add(from);
-                        } else if ("VARIABLE".equals(src) && expr != null) {
-                            String varName = normalizeVarName(expr);
-                            if (!varName.isBlank() && !DynamicVariables.isKnown(varName) && !knownVars.contains(varName)) {
-                                unresolved.add(varName);
+                        } else {
+                            stepsWithNonOutcomeEdges.add(from);
+                            if ("VARIABLE".equals(src) && expr != null) {
+                                String varName = normalizeVarName(expr);
+                                if (!varName.isBlank() && !DynamicVariables.isKnown(varName) && !knownVars.contains(varName)) {
+                                    unresolved.add(varName);
+                                }
                             }
                         }
                         scanPlaceholders(expr, knownVars, unresolved);
@@ -858,12 +1017,191 @@ public final class ProposalValidator {
                         + "' stops the scenario when an assertion fails, so its branches will not run for that response. "
                         + "Set onFailure to 'CONTINUE' or add a STEP_OUTCOME branch.");
             }
+            if (stepsWithNonOutcomeEdges.contains(stepId) && !stepsWithExtractors.contains(stepId)) {
+                warnings.add(prefix + "branching step '" + stepLabels.getOrDefault(stepId, stepId)
+                        + "' has conditional outgoing edge(s) but defines no extractors/captures. "
+                        + "Add extractors if the branch or following steps need values from its response.");
+            }
         }
 
         if (!unresolved.isEmpty()) {
             warnings.add(prefix + "references undeclared or unextracted variable(s): "
                     + String.join(", ", unresolved)
                     + ". Declare them in variables[], SetVariable, or an earlier step's extractors[].");
+        }
+    }
+
+    private static void validateStepVariables(
+            Project project,
+            String scenarioId,
+            JsonObject step,
+            Set<String> pendingVars,
+            Map<String, Set<String>> pendingScenarioVars,
+            String prefix,
+            List<String> warnings) {
+        Set<String> knownVars = collectScenarioKnownVars(project, scenarioId, pendingVars, pendingScenarioVars);
+        collectExtractorNames(step, "extractors", knownVars);
+        collectExtractorNames(step, "captures", knownVars);
+        Set<String> unresolved = new LinkedHashSet<>();
+        scanStepPlaceholders(step, knownVars, unresolved);
+        if (!unresolved.isEmpty()) {
+            warnings.add(prefix + "references undeclared or unextracted variable(s): "
+                    + String.join(", ", unresolved)
+                    + ". Declare them in variables[], SetVariable, or an earlier step's extractors[].");
+        }
+    }
+
+    private static void validateEdgeFlowWarnings(
+            Project project,
+            String scenarioId,
+            JsonObject edge,
+            Set<String> pendingVars,
+            Map<String, Set<String>> pendingScenarioVars,
+            Map<String, Set<String>> pendingScenarioStepsWithExtractors,
+            String prefix,
+            List<String> warnings) {
+        Set<String> knownVars = collectScenarioKnownVars(project, scenarioId, pendingVars, pendingScenarioVars);
+        Set<String> unresolved = new LinkedHashSet<>();
+        JsonObject cond = edge.has("condition") && edge.get("condition").isJsonObject()
+                ? edge.getAsJsonObject("condition")
+                : edge;
+        String mode = firstNonBlank(optText(cond, "mode"), "ALWAYS").toUpperCase(Locale.ROOT);
+        boolean conditional = !"ALWAYS".equals(mode) && !"ELSE".equals(mode);
+        boolean hasNonOutcomeRule = false;
+        if (cond.has("rules") && cond.get("rules").isJsonArray()) {
+            for (JsonElement re : cond.getAsJsonArray("rules")) {
+                if (re == null || !re.isJsonObject()) {
+                    continue;
+                }
+                JsonObject rule = re.getAsJsonObject();
+                String src = firstNonBlank(optText(rule, "source"), "").toUpperCase(Locale.ROOT);
+                String expr = optText(rule, "expression");
+                if (!"STEP_OUTCOME".equals(src)) {
+                    hasNonOutcomeRule = true;
+                }
+                if ("VARIABLE".equals(src) && expr != null) {
+                    String varName = normalizeVarName(expr);
+                    if (!varName.isBlank() && !DynamicVariables.isKnown(varName) && !knownVars.contains(varName)) {
+                        unresolved.add(varName);
+                    }
+                }
+                scanPlaceholders(expr, knownVars, unresolved);
+                scanPlaceholders(optText(rule, "expected"), knownVars, unresolved);
+            }
+        }
+        String from = optText(edge, "from");
+        if (conditional && hasNonOutcomeRule && from != null) {
+            boolean hasExtractors = pendingScenarioStepsWithExtractors
+                    .getOrDefault(scenarioId, Set.of())
+                    .contains(from);
+            String label = from;
+            if (project != null && scenarioId != null && !scenarioId.isBlank()) {
+                var found = project.findItem(scenarioId).filter(ScenarioItem.class::isInstance).map(ScenarioItem.class::cast);
+                if (found.isPresent()) {
+                    for (Step step : found.get().steps()) {
+                        if (step.id().equals(from)) {
+                            label = firstNonBlank(step.name(), step.id());
+                            if (step.isEnd() || !step.extractors().isEmpty()) {
+                                hasExtractors = true;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!hasExtractors) {
+                warnings.add(prefix + "branching step '" + label
+                        + "' has conditional outgoing edge(s) but defines no extractors/captures. "
+                        + "Add extractors if the branch or following steps need values from its response.");
+            }
+        }
+        if (!unresolved.isEmpty()) {
+            warnings.add(prefix + "references undeclared or unextracted variable(s): "
+                    + String.join(", ", unresolved)
+                    + ". Declare them in variables[], SetVariable, or an earlier step's extractors[].");
+        }
+    }
+
+    private static Set<String> collectScenarioKnownVars(
+            Project project,
+            String scenarioId,
+            Set<String> pendingVars,
+            Map<String, Set<String>> pendingScenarioVars) {
+        Set<String> knownVars = new LinkedHashSet<>();
+        collectProjectVariables(project, knownVars);
+        collectRequestCaptures(project, knownVars);
+        knownVars.addAll(pendingVars);
+        if (scenarioId != null && !scenarioId.isBlank()) {
+            knownVars.addAll(pendingScenarioVars.getOrDefault(scenarioId, Set.of()));
+            if (project != null) {
+                project.findItem(scenarioId)
+                        .filter(ScenarioItem.class::isInstance)
+                        .map(ScenarioItem.class::cast)
+                        .ifPresent(scenario -> {
+                            for (io.github.itech_mm.apiro.model.Variable v : scenario.variables()) {
+                                if (v.enabled() && !v.key().isBlank()) {
+                                    knownVars.add(v.key());
+                                }
+                            }
+                            for (Step step : scenario.steps()) {
+                                for (Extractor ex : step.extractors()) {
+                                    if (!ex.variable().isBlank()) {
+                                        knownVars.add(ex.variable());
+                                    }
+                                }
+                            }
+                        });
+            }
+        }
+        return knownVars;
+    }
+
+    private static void collectRequestCaptures(Project project, Set<String> out) {
+        if (project == null) {
+            return;
+        }
+        collectItemCaptures(project.items(), out);
+    }
+
+    private static void collectItemCaptures(List<io.github.itech_mm.apiro.model.ProjectItem> items, Set<String> out) {
+        if (items == null) {
+            return;
+        }
+        for (io.github.itech_mm.apiro.model.ProjectItem item : items) {
+            if (item instanceof RequestItem req) {
+                for (io.github.itech_mm.apiro.model.Capture capture : req.captures()) {
+                    if (capture.enabled() && !capture.name().isBlank()) {
+                        out.add(capture.name());
+                    }
+                }
+            } else if (item instanceof io.github.itech_mm.apiro.model.Folder folder) {
+                collectItemCaptures(folder.items(), out);
+            }
+        }
+    }
+
+    private static void scanStepPlaceholders(JsonObject step, Set<String> knownVars, Set<String> unresolved) {
+        scanPlaceholders(optText(step, "urlOverride"), knownVars, unresolved);
+        scanKeyValuePlaceholders(step, "query", knownVars, unresolved);
+        scanKeyValuePlaceholders(step, "headers", knownVars, unresolved);
+        if (step.has("bodyOverride") && step.get("bodyOverride").isJsonObject()) {
+            JsonObject bo = step.getAsJsonObject("bodyOverride");
+            scanPlaceholders(optText(bo, "text"), knownVars, unresolved);
+            if (bo.has("fields") && bo.get("fields").isJsonArray()) {
+                for (JsonElement fe : bo.getAsJsonArray("fields")) {
+                    if (fe != null && fe.isJsonObject()) {
+                        scanPlaceholders(optText(fe.getAsJsonObject(), "value"), knownVars, unresolved);
+                    }
+                }
+            }
+        }
+        if (step.has("auth") && step.get("auth").isJsonObject()) {
+            JsonObject a = step.getAsJsonObject("auth");
+            scanPlaceholders(optText(a, "username"), knownVars, unresolved);
+            scanPlaceholders(optText(a, "password"), knownVars, unresolved);
+            scanPlaceholders(optText(a, "token"), knownVars, unresolved);
+            scanPlaceholders(optText(a, "keyName"), knownVars, unresolved);
+            scanPlaceholders(optText(a, "keyValue"), knownVars, unresolved);
         }
     }
 

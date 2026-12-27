@@ -22,7 +22,7 @@ public enum Profile {
 
     public static Profile parse(String value) {
         if (value == null || value.isBlank()) {
-            return TEST;
+            return EXPLORE;
         }
         return switch (value.trim().toLowerCase(Locale.ROOT)) {
             case "explore" -> EXPLORE;

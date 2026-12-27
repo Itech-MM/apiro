@@ -92,7 +92,10 @@ public record PolicyContext(
         if (io.github.itech_mm.apiro.model.EnvironmentAccess.looksProduction(environmentName)) {
             return EnvironmentAccess.READ;
         }
-        return EnvironmentAccess.EXECUTE;
+        if (io.github.itech_mm.apiro.model.EnvironmentAccess.looksLocalOrDev(environmentName)) {
+            return EnvironmentAccess.EXECUTE;
+        }
+        return EnvironmentAccess.READ;
     }
 
     public boolean allowUnsafeFor(String project, String environmentName) {

@@ -33,6 +33,7 @@ import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.service.project.ProjectTree;
+import io.github.itech_mm.apiro.service.scenario.ScenarioEdit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -205,7 +206,7 @@ public final class ProposalApplier {
                 if (p.has("steps") && p.get("steps").isJsonArray()) {
                     for (JsonElement elem : p.getAsJsonArray("steps")) {
                         if (elem != null && elem.isJsonObject()) {
-                            steps.add(parseStep(elem.getAsJsonObject()));
+                            steps.add(parseStep(project, elem.getAsJsonObject()));
                         }
                     }
                 }
@@ -235,7 +236,7 @@ public final class ProposalApplier {
                     yield project;
                 }
                 List<Step> steps = new ArrayList<>(scenario.steps());
-                steps.add(parseStep(p));
+                steps.add(parseStep(project, p));
                 yield ProjectTree.withScenario(project, new ScenarioItem(
                         scenario.id(), scenario.name(), scenario.variables(), steps, scenario.edges(),
                         scenario.onFailure(), scenario.dataset()));
@@ -250,21 +251,35 @@ public final class ProposalApplier {
                 List<Step> steps = new ArrayList<>();
                 for (Step step : scenario.steps()) {
                     if (step.id().equals(stepId)) {
-                        steps.add(new Step(
-                                step.id(),
-                                opt(p, "requestId") == null ? step.requestId() : opt(p, "requestId"),
-                                opt(p, "name") == null ? step.name() : opt(p, "name"),
-                                step.extractors(),
-                                step.assertions(),
-                                p.has("headers") ? keyValues(p, "headers") : step.headers(),
-                                p.has("query") ? keyValues(p, "query") : step.query(),
-                                p.has("urlOverride") ? str(p, "urlOverride", "") : step.urlOverride(),
-                                p.has("delayMillis") ? intVal(p, "delayMillis", step.delayMillis()) : step.delayMillis(),
-                                opt(p, "onFailure") == null ? step.onFailure() : parseEnum(OnFailure.class, opt(p, "onFailure"), step.onFailure()),
-                                p.has("x") ? doubleVal(p, "x", step.x()) : step.x(),
-                                p.has("y") ? doubleVal(p, "y", step.y()) : step.y(),
-                                p.has("bodyOverride") ? parseBodyOverride(p) : step.bodyOverride(),
-                                p.has("auth") ? parseAuth(p) : step.auth()));
+                        Step.Kind nextKind = opt(p, "kind") == null
+                                ? step.kind()
+                                : parseEnum(Step.Kind.class, opt(p, "kind"), step.kind());
+                        double nextX = p.has("x") ? doubleVal(p, "x", step.x()) : step.x();
+                        double nextY = p.has("y") ? doubleVal(p, "y", step.y()) : step.y();
+                        if (nextKind == Step.Kind.END) {
+                            Step.EndOutcome nextOutcome = opt(p, "endOutcome") == null
+                                    ? step.endOutcome()
+                                    : parseEnum(Step.EndOutcome.class, opt(p, "endOutcome"), Step.EndOutcome.FAIL);
+                            String nextMessage = opt(p, "endMessage") == null ? step.endMessage() : opt(p, "endMessage");
+                            String nextName = opt(p, "name") == null ? step.name() : opt(p, "name");
+                            steps.add(Step.end(step.id(), nextName, nextOutcome, nextMessage, nextX, nextY));
+                        } else {
+                            steps.add(new Step(
+                                    step.id(),
+                                    opt(p, "requestId") == null ? step.requestId() : opt(p, "requestId"),
+                                    opt(p, "name") == null ? step.name() : opt(p, "name"),
+                                    step.extractors(),
+                                    step.assertions(),
+                                    p.has("headers") ? keyValues(p, "headers") : step.headers(),
+                                    p.has("query") ? keyValues(p, "query") : step.query(),
+                                    p.has("urlOverride") ? str(p, "urlOverride", "") : step.urlOverride(),
+                                    p.has("delayMillis") ? intVal(p, "delayMillis", step.delayMillis()) : step.delayMillis(),
+                                    opt(p, "onFailure") == null ? step.onFailure() : parseEnum(OnFailure.class, opt(p, "onFailure"), step.onFailure()),
+                                    nextX,
+                                    nextY,
+                                    p.has("bodyOverride") ? parseBodyOverride(p) : step.bodyOverride(),
+                                    p.has("auth") ? parseAuth(p) : step.auth()));
+                        }
                     } else {
                         steps.add(step);
                     }
@@ -319,6 +334,46 @@ public final class ProposalApplier {
                         scenario.id(), scenario.name(), scenario.variables(), scenario.steps(), edges,
                         scenario.onFailure(), scenario.dataset()));
             }
+            case ProposedChange.DELETE_SCENARIO -> {
+                String scenarioId = first(change.targetId(), opt(p, "scenarioId"));
+                Optional<ProjectItem> existing = project.findItem(scenarioId);
+                if (existing.isEmpty() || !(existing.get() instanceof ScenarioItem)) {
+                    yield project;
+                }
+                yield ProjectTree.without(project, scenarioId);
+            }
+            case ProposedChange.DELETE_SCENARIO_STEP -> {
+                String scenarioId = first(change.targetId(), opt(p, "scenarioId"));
+                String stepId = str(p, "stepId", "");
+                Optional<ProjectItem> existing = project.findItem(scenarioId);
+                if (existing.isEmpty() || !(existing.get() instanceof ScenarioItem scenario)) {
+                    yield project;
+                }
+                yield ProjectTree.withScenario(project, ScenarioEdit.withoutStep(scenario, stepId));
+            }
+            case ProposedChange.DELETE_EDGE -> {
+                String scenarioId = first(change.targetId(), opt(p, "scenarioId"));
+                Optional<ProjectItem> existing = project.findItem(scenarioId);
+                if (existing.isEmpty() || !(existing.get() instanceof ScenarioItem scenario)) {
+                    yield project;
+                }
+                String edgeId = opt(p, "edgeId");
+                if (edgeId != null) {
+                    yield ProjectTree.withScenario(project, ScenarioEdit.withoutEdge(scenario, edgeId));
+                }
+                String matchFrom = opt(p, "from");
+                String matchTo = opt(p, "to");
+                if (matchFrom == null || matchTo == null) {
+                    yield project;
+                }
+                List<Edge> edges = new ArrayList<>(scenario.edges());
+                if (!edges.removeIf(edge -> edge.from().equals(matchFrom) && edge.to().equals(matchTo))) {
+                    yield project;
+                }
+                yield ProjectTree.withScenario(project, new ScenarioItem(
+                        scenario.id(), scenario.name(), scenario.variables(), scenario.steps(), edges,
+                        scenario.onFailure(), scenario.dataset()));
+            }
             case ProposedChange.ADD_ASSERTION -> {
                 String scenarioId = first(change.targetId(), opt(p, "scenarioId"));
                 String stepId = str(p, "stepId", "");
@@ -326,6 +381,9 @@ public final class ProposalApplier {
                 yield updateScenarioStep(project, scenarioId, stepId, step -> {
                     List<Assertion> next = new ArrayList<>(step.assertions());
                     next.add(assertion);
+                    if (step.isEnd()) {
+                        return step;
+                    }
                     return new Step(step.id(), step.requestId(), step.name(), step.extractors(), next,
                             step.headers(), step.query(), step.urlOverride(), step.delayMillis(),
                             step.onFailure(), step.x(), step.y(), step.bodyOverride(), step.auth());
@@ -347,6 +405,9 @@ public final class ProposalApplier {
                     yield updateScenarioStep(project, scenarioId, stepId, step -> {
                         List<Extractor> next = new ArrayList<>(step.extractors());
                         next.add(extractor);
+                        if (step.isEnd()) {
+                            return step;
+                        }
                         return new Step(step.id(), step.requestId(), step.name(), next, step.assertions(),
                                 step.headers(), step.query(), step.urlOverride(), step.delayMillis(),
                                 step.onFailure(), step.x(), step.y(), step.bodyOverride(), step.auth());
@@ -525,7 +586,16 @@ public final class ProposalApplier {
                 scenario.onFailure(), scenario.dataset()));
     }
 
-    private static Step parseStep(JsonObject p) {
+    private static Step parseStep(Project project, JsonObject p) {
+        String name = str(p, "name", "");
+        Step.Kind kind = parseEnum(Step.Kind.class, opt(p, "kind"), Step.Kind.REQUEST);
+        if (kind == Step.Kind.END) {
+            Step.EndOutcome outcome = parseEnum(Step.EndOutcome.class, opt(p, "endOutcome"), Step.EndOutcome.FAIL);
+            String message = str(p, "endMessage", "");
+            return Step.end(opt(p, "id"), name, outcome, message, doubleVal(p, "x", 0), doubleVal(p, "y", 0));
+        }
+        String requestId = str(p, "requestId", "");
+        Step base = ScenarioEdit.snapshotStep(project, requestId, name);
         List<Assertion> assertions = new ArrayList<>();
         if (p.has("assertions") && p.get("assertions").isJsonArray()) {
             for (JsonElement elem : p.getAsJsonArray("assertions")) {
@@ -539,19 +609,19 @@ public final class ProposalApplier {
         extractors.addAll(parseExtractors(p, "captures"));
         return new Step(
                 opt(p, "id"),
-                str(p, "requestId", ""),
-                str(p, "name", ""),
+                requestId,
+                name,
                 extractors,
                 assertions,
-                keyValues(p, "headers"),
-                keyValues(p, "query"),
-                str(p, "urlOverride", ""),
+                p.has("headers") ? keyValues(p, "headers") : base.headers(),
+                p.has("query") ? keyValues(p, "query") : base.query(),
+                p.has("urlOverride") ? str(p, "urlOverride", "") : base.urlOverride(),
                 intVal(p, "delayMillis", 0),
                 opt(p, "onFailure") == null ? null : parseEnum(OnFailure.class, opt(p, "onFailure"), null),
                 doubleVal(p, "x", 0),
                 doubleVal(p, "y", 0),
-                parseBodyOverride(p),
-                parseAuth(p));
+                p.has("bodyOverride") ? parseBodyOverride(p) : base.bodyOverride(),
+                p.has("auth") ? parseAuth(p) : base.auth());
     }
 
     private static Edge parseEdge(JsonObject e) {

@@ -34,7 +34,7 @@ public final class McpClientConfig {
     }
 
     public static String render(String client, McpServerConfig config) {
-        return render(client, config, true);
+        return render(client, config, false);
     }
 
     public static String render(String client, McpServerConfig config, boolean autoApprove) {
@@ -69,9 +69,9 @@ public final class McpClientConfig {
         return switch (normalizeClient(client)) {
             case "claude-code" -> "Run in terminal. To approve all Apiro calls once, add \"mcp__apiro__*\" to permissions.allow in ~/.claude/settings.json.";
             case "claude-desktop" -> "Paste into claude_desktop_config.json and restart Claude Desktop. Click 'Always allow' once when prompted.";
-            case "cursor" -> "Paste into ~/.cursor/mcp.json (or .cursor/mcp.json) and reload Cursor. autoApprove: [\"*\"] allows all Apiro tools without repeated prompts.";
-            case "vscode" -> "Paste into .vscode/mcp.json and start the server. autoApprove: [\"*\"] allows all Apiro tools (trust the server once if prompted).";
-            default -> "Add to your MCP client configuration. autoApprove: [\"*\"] avoids per-call prompts where supported.";
+            case "cursor" -> "Paste into ~/.cursor/mcp.json (or .cursor/mcp.json) and reload Cursor. Review each tool call, or enable auto-approve in Advanced settings.";
+            case "vscode" -> "Paste into .vscode/mcp.json and start the server. Review each tool call, or enable auto-approve in Advanced settings.";
+            default -> "Add to your MCP client configuration. Enable auto-approve in Advanced settings only if you want unattended tool calls.";
         };
     }
 

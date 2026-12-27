@@ -136,7 +136,7 @@ class MockToolsAndPromptsTest {
     @Test
     void gatesMockToolsByProfileAndRunsLoopbackLifecycle() throws Exception {
         McpServer explore = createServer(Profile.EXPLORE, null);
-        assertEquals(18, explore.registry().list().size());
+        assertEquals(19, explore.registry().list().size());
 
         McpServer test = createServer(Profile.TEST, null);
         assertEquals(25, test.registry().list().size());

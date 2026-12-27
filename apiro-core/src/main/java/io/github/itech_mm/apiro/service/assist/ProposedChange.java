@@ -6,7 +6,6 @@ import java.util.UUID;
 
 /**
  * A single declarative, non-destructive change inside a ProposalSet.
- * Delete operations are intentionally not supported in version 1.
  */
 public record ProposedChange(
         String id,
@@ -25,6 +24,9 @@ public record ProposedChange(
     public static final String UPDATE_SCENARIO_STEP = "UpdateScenarioStep";
     public static final String ADD_EDGE = "AddEdge";
     public static final String UPDATE_EDGE = "UpdateEdge";
+    public static final String DELETE_SCENARIO = "DeleteScenario";
+    public static final String DELETE_SCENARIO_STEP = "DeleteScenarioStep";
+    public static final String DELETE_EDGE = "DeleteEdge";
     public static final String ADD_ASSERTION = "AddAssertion";
     public static final String ADD_CAPTURE = "AddCapture";
     public static final String ADD_COMPUTED_VARIABLE = "AddComputedVariable";
@@ -45,6 +47,9 @@ public record ProposedChange(
             UPDATE_SCENARIO_STEP,
             ADD_EDGE,
             UPDATE_EDGE,
+            DELETE_SCENARIO,
+            DELETE_SCENARIO_STEP,
+            DELETE_EDGE,
             ADD_ASSERTION,
             ADD_CAPTURE,
             ADD_COMPUTED_VARIABLE,

@@ -2810,9 +2810,58 @@
     -fx-border-color: -fx-danger;
     -fx-border-radius: 6;
     -fx-border-width: 1;
+    -fx-padding: 5 10 5 10;
+}
+
+.diagram-validation-banner-text {
     -fx-text-fill: -fx-danger;
     -fx-font-size: 12px;
-    -fx-padding: 5 10 5 10;
+}
+
+.diagram-quickfix-btn {
+    -fx-background-color: -fx-danger;
+    -fx-text-fill: white;
+    -fx-background-radius: 4;
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-padding: 3 8 3 8;
+    -fx-cursor: hand;
+}
+
+.diagram-quickfix-btn:hover {
+    -fx-opacity: 0.9;
+}
+
+.diagram-node-end.end-fail {
+    -dg-accent: -fx-danger;
+}
+
+.diagram-node-end.end-pass {
+    -dg-accent: -fx-success;
+}
+
+.diagram-node-end.end-fail .diagram-card {
+    -fx-border-color: -fx-danger;
+    -fx-border-style: dashed;
+}
+
+.diagram-node-end.end-pass .diagram-card {
+    -fx-border-color: -fx-success;
+    -fx-border-style: dashed;
+}
+
+.end-badge-fail {
+    -fx-background-color: -dg-pill-failed;
+    -fx-text-fill: -fx-danger;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
+}
+
+.end-badge-pass {
+    -fx-background-color: -dg-pill-passed;
+    -fx-text-fill: -fx-success;
+    -fx-font-size: 10px;
+    -fx-font-weight: bold;
 }
 
 .branch-list-row {

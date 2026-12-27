@@ -15,6 +15,7 @@ import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.service.scenario.RunLog;
 import io.github.itech_mm.apiro.service.scenario.ScenarioGraph;
 import io.github.itech_mm.apiro.service.scenario.StepResult;
 import io.github.itech_mm.apiro.service.scenario.StepSummary;
@@ -91,6 +92,9 @@ final class DiagramView extends StackPane {
 
         void log(boolean shown);
 
+        default void addEndOnFailureBranch(String fromStepId) {
+        }
+
         void focusInspector();
 
         void selectEdge(String edgeId);
@@ -135,6 +139,9 @@ final class DiagramView extends StackPane {
     private double wireStartSceneY;
     private final Label empty = new Label("Add steps to see them here");
     private final Label validationBanner = new Label();
+    private final Button fixFailureBranchButton = new Button("Add End (Fail) branch");
+    private final HBox validationBar = new HBox(10);
+    private String pendingFailureFixStepId;
     private final Label zoomLabel = new Label("100%");
     private final HBox zoomTools;
     private final Button runButton = tool("▶ Run");
@@ -255,12 +262,24 @@ final class DiagramView extends StackPane {
         empty.getStyleClass().add("muted");
         empty.setMouseTransparent(true);
 
-        validationBanner.getStyleClass().add("diagram-validation-banner");
-        validationBanner.setVisible(false);
-        validationBanner.setManaged(false);
-        validationBanner.setMouseTransparent(true);
-        StackPane.setAlignment(validationBanner, Pos.BOTTOM_CENTER);
-        StackPane.setMargin(validationBanner, new Insets(12));
+        validationBanner.getStyleClass().add("diagram-validation-banner-text");
+        validationBanner.setWrapText(true);
+        fixFailureBranchButton.getStyleClass().add("diagram-quickfix-btn");
+        fixFailureBranchButton.setVisible(false);
+        fixFailureBranchButton.setManaged(false);
+        fixFailureBranchButton.setOnAction(event -> {
+            if (pendingFailureFixStepId != null) {
+                actions.addEndOnFailureBranch(pendingFailureFixStepId);
+            }
+        });
+        validationBar.getStyleClass().add("diagram-validation-banner");
+        validationBar.setAlignment(Pos.CENTER_LEFT);
+        validationBar.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        validationBar.getChildren().addAll(validationBanner, fixFailureBranchButton);
+        validationBar.setVisible(false);
+        validationBar.setManaged(false);
+        StackPane.setAlignment(validationBar, Pos.BOTTOM_CENTER);
+        StackPane.setMargin(validationBar, new Insets(12));
 
         Button zoomOut = tool("−");
         Button zoomIn = tool("+");
@@ -312,7 +331,7 @@ final class DiagramView extends StackPane {
         StackPane.setAlignment(runTools, Pos.TOP_LEFT);
         StackPane.setMargin(runTools, new Insets(10));
 
-        getChildren().addAll(viewport, empty, validationBanner, tools, runTools);
+        getChildren().addAll(viewport, empty, validationBar, tools, runTools);
 
         setOnKeyPressed(event -> {
             if (event.isShortcutDown() && event.getCode() == KeyCode.Z && !event.isShiftDown()) {
@@ -436,9 +455,12 @@ final class DiagramView extends StackPane {
             collectCycleEdges(nextScenario, cycleEdgeIds);
             String problem = cycleEdgeIds.isEmpty() ? plan.problem()
                     : plan.problem() + " — right-click a red edge to remove it";
+            pendingFailureFixStepId = null;
             validationBanner.setText(problem);
-            validationBanner.setVisible(true);
-            validationBanner.setManaged(true);
+            fixFailureBranchButton.setVisible(false);
+            fixFailureBranchButton.setManaged(false);
+            validationBar.setVisible(true);
+            validationBar.setManaged(true);
         } else {
             if (plan != null && nextScenario != null) {
                 for (Edge edge : nextScenario.edges()) {
@@ -448,9 +470,14 @@ final class DiagramView extends StackPane {
                 }
             }
             List<String> warnings = nextScenario == null ? List.of() : ScenarioGraph.warnings(nextScenario);
+            List<String> fixable = nextScenario == null ? List.of() : ScenarioGraph.assertionFailureWarningStepIds(nextScenario);
+            pendingFailureFixStepId = fixable.isEmpty() ? null : fixable.get(0);
             validationBanner.setText(warnings.isEmpty() ? "" : "Warning: " + String.join(" | ", warnings));
-            validationBanner.setVisible(!warnings.isEmpty());
-            validationBanner.setManaged(!warnings.isEmpty());
+            boolean hasFix = pendingFailureFixStepId != null;
+            fixFailureBranchButton.setVisible(hasFix);
+            fixFailureBranchButton.setManaged(hasFix);
+            validationBar.setVisible(!warnings.isEmpty());
+            validationBar.setManaged(!warnings.isEmpty());
         }
 
         for (int i = 0; i < steps.size(); i++) {
@@ -1683,8 +1710,13 @@ final class DiagramView extends StackPane {
             portIn.getStyleClass().add("diagram-port");
             portOut.getStyleClass().addAll("diagram-port", "diagram-port-out");
             portIn.setMouseTransparent(true);
-            portOut.setMouseTransparent(false);
-            Tooltip.install(portOut, new Tooltip("Drag to another step or drop back onto this step to add a branch or loop"));
+            boolean terminal = step.isEnd();
+            portOut.setVisible(!terminal);
+            portOut.setManaged(!terminal);
+            portOut.setMouseTransparent(terminal);
+            if (!terminal) {
+                Tooltip.install(portOut, new Tooltip("Drag to another step or drop back onto this step to add a branch or loop"));
+            }
             getChildren().addAll(card, portIn, portOut);
 
             pulse.setFromValue(1);
@@ -1704,19 +1736,21 @@ final class DiagramView extends StackPane {
             ContextMenu menu = new ContextMenu(branchTo, left, right, remove);
             menu.setOnShowing(event -> {
                 branchTo.getItems().clear();
-                for (int i = 0; i < steps.size(); i++) {
-                    Step target = steps.get(i);
-                    String title = target.name().isBlank() ? target.requestId() : target.name();
-                    boolean self = target.id().equals(step.id());
-                    boolean loop = self || support.isLoopTarget(step.id(), target.id());
-                    boolean allowed = support.canBranch(step.id(), target.id());
-                    String suffix = self ? " (self loop)" : loop ? " (loop)" : "";
-                    MenuItem item = new MenuItem((i + 1) + ". " + title + suffix);
-                    item.setDisable(!allowed);
-                    item.setOnAction(e -> support.addBranch(step.id(), target.id()));
-                    branchTo.getItems().add(item);
+                if (!step.isEnd()) {
+                    for (int i = 0; i < steps.size(); i++) {
+                        Step target = steps.get(i);
+                        String title = RunLog.label(target);
+                        boolean self = target.id().equals(step.id());
+                        boolean loop = self || support.isLoopTarget(step.id(), target.id());
+                        boolean allowed = support.canBranch(step.id(), target.id());
+                        String suffix = self ? " (self loop)" : loop ? " (loop)" : "";
+                        MenuItem item = new MenuItem((i + 1) + ". " + title + suffix);
+                        item.setDisable(!allowed);
+                        item.setOnAction(e -> support.addBranch(step.id(), target.id()));
+                        branchTo.getItems().add(item);
+                    }
                 }
-                branchTo.setDisable(branchTo.getItems().isEmpty());
+                branchTo.setDisable(step.isEnd() || branchTo.getItems().isEmpty());
                 left.setVisible(!graphMode);
                 right.setVisible(!graphMode);
             });
@@ -1889,7 +1923,9 @@ final class DiagramView extends StackPane {
 
         void placeGraphPorts() {
             place(portIn, Pos.CENTER_LEFT);
-            place(portOut, Pos.CENTER_RIGHT);
+            if (!step.isEnd()) {
+                place(portOut, Pos.CENTER_RIGHT);
+            }
         }
 
         void placePorts(int index, int count) {
@@ -1899,7 +1935,9 @@ final class DiagramView extends StackPane {
             Pos out = index < count - 1 && DiagramLayout.turns(index, cols) ? Pos.BOTTOM_CENTER
                     : direction > 0 ? Pos.CENTER_RIGHT : Pos.CENTER_LEFT;
             place(portIn, in);
-            place(portOut, out);
+            if (!step.isEnd()) {
+                place(portOut, out);
+            }
         }
 
         private void place(Circle port, Pos side) {
@@ -1920,12 +1958,20 @@ final class DiagramView extends StackPane {
         }
 
         void refresh() {
-            Optional<RequestItem> request = support.request(step.requestId());
-            getStyleClass().removeIf(style -> style.startsWith("method-"));
-            badge.getStyleClass().removeIf(style -> style.startsWith("method-"));
+            Optional<RequestItem> request = step.isEnd() ? Optional.empty() : support.request(step.requestId());
+            getStyleClass().removeIf(style -> style.startsWith("method-") || style.equals("diagram-node-end")
+                    || style.equals("end-fail") || style.equals("end-pass"));
+            badge.getStyleClass().removeIf(style -> style.startsWith("method-") || style.startsWith("end-badge"));
             badge.getStyleClass().add("method-badge");
             name.getStyleClass().remove("step-missing");
-            if (request.isPresent()) {
+            if (step.isEnd()) {
+                boolean pass = step.endOutcome() == Step.EndOutcome.PASS;
+                getStyleClass().addAll("diagram-node-end", pass ? "end-pass" : "end-fail");
+                badge.setText(pass ? "END PASS" : "END FAIL");
+                badge.getStyleClass().add(pass ? "end-badge-pass" : "end-badge-fail");
+                name.setText(RunLog.label(step));
+                url.setText(step.endMessage().isBlank() ? "Terminal step — stops flow" : step.endMessage());
+            } else if (request.isPresent()) {
                 String method = request.get().method().name().toLowerCase();
                 badge.setText(request.get().method().name());
                 badge.getStyleClass().add("method-" + method);

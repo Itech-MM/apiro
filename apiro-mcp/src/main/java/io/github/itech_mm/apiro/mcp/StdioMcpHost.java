@@ -270,9 +270,14 @@ public final class StdioMcpHost implements McpHost {
             if (cancelledIds.remove(idKey)) {
                 return rpcError(id, -32800, "Request cancelled.");
             }
+            String contentText = toolResult.text() == null ? "" : toolResult.text();
+            if (toolResult.structuredContent() != null) {
+                String jsonText = GSON.toJson(toolResult.structuredContent());
+                contentText = contentText.isBlank() ? jsonText : contentText + "\n\n" + jsonText;
+            }
             JsonObject contentItem = new JsonObject();
             contentItem.addProperty("type", "text");
-            contentItem.addProperty("text", toolResult.text());
+            contentItem.addProperty("text", contentText);
             JsonArray content = new JsonArray();
             content.add(contentItem);
             JsonObject payload = new JsonObject();

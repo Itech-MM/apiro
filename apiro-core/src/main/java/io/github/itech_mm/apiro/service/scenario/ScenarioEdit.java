@@ -1,9 +1,10 @@
 package io.github.itech_mm.apiro.service.scenario;
 
-import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.BodyOverride;
+import io.github.itech_mm.apiro.model.BranchRule;
 import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Edge;
+import io.github.itech_mm.apiro.model.EdgeCondition;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
@@ -53,6 +54,41 @@ public final class ScenarioEdit {
         return rebuilt(scenario, steps);
     }
 
+    public static ScenarioItem withEndStep(ScenarioItem scenario, String name, Step.EndOutcome outcome,
+                                           String message, double x, double y) {
+        ScenarioItem base = withMaterializedEdges(scenario);
+        List<Step> steps = new ArrayList<>(base.steps());
+        steps.add(Step.end(null, name, outcome, message, x, y));
+        return new ScenarioItem(base.id(), base.name(), base.variables(), steps, base.edges(),
+                base.onFailure(), base.dataset());
+    }
+
+    public static ScenarioItem withEndOnFailureBranch(ScenarioItem scenario, String fromStepId) {
+        ScenarioItem base = withMaterializedEdges(scenario);
+        Step source = null;
+        for (Step candidate : base.steps()) {
+            if (candidate.id().equals(fromStepId)) {
+                source = candidate;
+                break;
+            }
+        }
+        if (source == null || source.isEnd()) {
+            return scenario;
+        }
+        String label = RunLog.label(source);
+        double endX = source.hasManualPosition() ? source.x() + 300 : 0;
+        double endY = source.hasManualPosition() ? source.y() + 140 : 0;
+        Step endStep = Step.end(null, "End: " + label + " failed", Step.EndOutcome.FAIL,
+                label + " failed", endX, endY);
+        List<Step> steps = new ArrayList<>(base.steps());
+        steps.add(endStep);
+        ScenarioItem withNode = new ScenarioItem(base.id(), base.name(), base.variables(), steps, base.edges(),
+                base.onFailure(), base.dataset());
+        Edge failEdge = Edge.of(source.id(), endStep.id(), EdgeCondition.all(BranchRule.stepFailed()), "On fail");
+        ScenarioItem withEdge = withEdge(withNode, failEdge);
+        return withMovedEdge(withEdge, source.id(), failEdge.id(), 0);
+    }
+
     public static ScenarioItem withInserted(ScenarioItem scenario, Project project, String requestId, String name,
                                             int index) {
         List<Step> steps = new ArrayList<>(scenario.steps());
@@ -85,9 +121,8 @@ public final class ScenarioEdit {
         BodyOverride bodyOverride = body != null && body.type().isText() && !body.text().isBlank()
                 ? BodyOverride.replace(body.text())
                 : null;
-        AuthConfig auth = effective.map(Inheritance.Effective::auth).orElse(request.auth());
         return new Step(null, requestId, name, null, null, headers, query, urlOverride, 0, null, 0, 0,
-                bodyOverride, auth);
+                bodyOverride, null);
     }
 
     public static ScenarioItem withoutStep(ScenarioItem scenario, String stepId) {

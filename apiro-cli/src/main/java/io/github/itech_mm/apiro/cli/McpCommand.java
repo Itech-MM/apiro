@@ -70,7 +70,7 @@ public final class McpCommand implements Command {
 
                 Options:
                   --project <name>        Expose a registered CLI project (repeatable)
-                  --profile <name>        Tool profile: explore, test, build, full (default: test)
+                  --profile <name>        Tool profile: explore, test, build, full (default: explore)
                   --budget <level>        Usage limit preset: low, normal, high (tightens policy limits)
                   --client <name>         Client format for config: claude-code, claude-desktop, cursor, vscode, generic
                   --allow-unsafe          Allow non-safe HTTP methods when execute tools are enabled

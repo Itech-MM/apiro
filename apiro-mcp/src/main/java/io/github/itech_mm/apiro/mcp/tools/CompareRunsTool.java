@@ -36,7 +36,7 @@ public final class CompareRunsTool implements McpTool {
 
     @Override
     public Level level() {
-        return Level.EXECUTE;
+        return Level.DEBUG;
     }
 
     @Override

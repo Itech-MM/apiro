@@ -46,4 +46,19 @@ public enum EnvironmentAccess {
                 || normalized.startsWith("prod-")
                 || normalized.endsWith("-prod");
     }
+
+    public static boolean looksLocalOrDev(String environmentName) {
+        String normalized = environmentName == null ? "" : environmentName.trim().toLowerCase(Locale.ROOT);
+        return normalized.equals("dev")
+                || normalized.equals("development")
+                || normalized.equals("local")
+                || normalized.equals("localhost")
+                || normalized.equals("sandbox")
+                || normalized.startsWith("dev-")
+                || normalized.endsWith("-dev")
+                || normalized.startsWith("local-")
+                || normalized.endsWith("-local")
+                || normalized.startsWith("sandbox-")
+                || normalized.endsWith("-sandbox");
+    }
 }

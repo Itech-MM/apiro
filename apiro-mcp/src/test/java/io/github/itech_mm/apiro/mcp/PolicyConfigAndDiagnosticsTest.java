@@ -90,20 +90,38 @@ class PolicyConfigAndDiagnosticsTest {
         assertFalse(claudeCode.contains("<your-token>"));
         assertFalse(claudeCode.contains("APIRO_LICENSE_TOKEN"));
 
+        assertEquals(Profile.EXPLORE, Profile.parse(null));
+        assertEquals(Profile.EXPLORE, Profile.parse(""));
+        assertEquals(Level.DEBUG, new io.github.itech_mm.apiro.mcp.tools.CompareRunsTool().level());
+
+        PolicyContext defaultEnvCtx = new PolicyContext(Set.of("shop"), false, Set.of(), Map.of(), 65536);
+        assertEquals(EnvironmentAccess.EXECUTE, defaultEnvCtx.accessFor("shop", "dev", false));
+        assertEquals(EnvironmentAccess.EXECUTE, defaultEnvCtx.accessFor("shop", "local", false));
+        assertEquals(EnvironmentAccess.EXECUTE, defaultEnvCtx.accessFor("shop", "sandbox", false));
+        assertEquals(EnvironmentAccess.EXECUTE, defaultEnvCtx.accessFor("shop", "dev-api", false));
+        assertEquals(EnvironmentAccess.EXECUTE, defaultEnvCtx.accessFor("shop", "anything", true));
+        assertEquals(EnvironmentAccess.READ, defaultEnvCtx.accessFor("shop", "staging", false));
+        assertEquals(EnvironmentAccess.READ, defaultEnvCtx.accessFor("shop", "live", false));
+        assertEquals(EnvironmentAccess.READ, defaultEnvCtx.accessFor("shop", "prd", false));
+        assertEquals(EnvironmentAccess.READ, defaultEnvCtx.accessFor("shop", "customer-api", false));
+
         String cursorJson = McpClientConfig.render("cursor", config);
         assertTrue(cursorJson.contains("\"mcpServers\""));
         assertTrue(cursorJson.contains("--allow-host"));
-        assertTrue(cursorJson.contains("\"autoApprove\""));
+        assertFalse(cursorJson.contains("\"autoApprove\""));
 
-        String cursorManual = McpClientConfig.render("cursor", config, false);
-        assertFalse(cursorManual.contains("\"autoApprove\""));
+        String cursorAuto = McpClientConfig.render("cursor", config, true);
+        assertTrue(cursorAuto.contains("\"autoApprove\""));
 
         String vscodeJson = McpClientConfig.render("vscode", config);
         assertTrue(vscodeJson.contains("\"servers\""));
         assertTrue(vscodeJson.contains("\"stdio\""));
-        assertTrue(vscodeJson.contains("\"autoApprove\""));
+        assertFalse(vscodeJson.contains("\"autoApprove\""));
 
-        String desktopJson = McpClientConfig.render("claude-desktop", config);
+        String vscodeAuto = McpClientConfig.render("vscode", config, true);
+        assertTrue(vscodeAuto.contains("\"autoApprove\""));
+
+        String desktopJson = McpClientConfig.render("claude-desktop", config, true);
         assertFalse(desktopJson.contains("\"autoApprove\""));
         assertFalse(vscodeJson.contains("APIRO_LICENSE_TOKEN"));
         assertFalse(cursorJson.contains("APIRO_LICENSE_TOKEN"));

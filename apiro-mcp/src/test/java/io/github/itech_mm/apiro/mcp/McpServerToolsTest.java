@@ -13,16 +13,23 @@ import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Extractor;
 import io.github.itech_mm.apiro.model.Folder;
+import io.github.itech_mm.apiro.model.HistoryPayload;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.MockMatch;
+import io.github.itech_mm.apiro.model.MockResponse;
+import io.github.itech_mm.apiro.model.MockRule;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestBody;
+import io.github.itech_mm.apiro.model.RequestHistoryEntry;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.LocalState;
 import io.github.itech_mm.apiro.repository.ProjectStore;
+import io.github.itech_mm.apiro.repository.RequestHistoryPayloadStore;
+import io.github.itech_mm.apiro.repository.RequestHistoryStore;
 import io.github.itech_mm.apiro.mcp.license.ChainedTokenSource;
 import io.github.itech_mm.apiro.mcp.license.ClaimMapping;
 import io.github.itech_mm.apiro.mcp.license.ClockGuard;
@@ -108,16 +115,48 @@ class McpServerToolsTest {
         ScenarioItem smoke = new ScenarioItem(
                 "s-smoke", "Smoke", List.of(), List.of(step), List.of(), null, null);
 
+        MockRule createUserMock = MockRule.of(
+                "Create User Mock",
+                MockMatch.of(HttpMethod.POST, "/users"),
+                MockResponse.of(201, "{\"data\":{\"userId\":\"u-1\",\"token\":\"" + SECRET_VALUE + "\"}}"));
+
         Project project = Project.create("shop")
                 .withVariables(List.of(Variable.of("appName", "ApiroShop")))
                 .withEnvironments(List.of(dev, prod, mock))
-                .withItems(List.of(usersFolder, smoke));
+                .withItems(List.of(usersFolder, smoke))
+                .withMocks(List.of(createUserMock));
 
         Path projectFile = tempDir.resolve("shop.apiro.json");
         LocalState state = LocalState.empty()
                 .withActiveEnvironment(dev.id())
                 .withSecret(dev.id(), "apiToken", SECRET_VALUE);
         ProjectStore.save(project, state, projectFile);
+        RequestHistoryEntry historyEntry = new RequestHistoryEntry(
+                "h-1",
+                "r-users",
+                "List Users",
+                "GET",
+                "${baseUrl}/users",
+                "dev",
+                1_700_000_000_000L,
+                200,
+                42L,
+                64L,
+                "",
+                false,
+                "");
+        HistoryPayload historyPayload = new HistoryPayload(
+                "h-1",
+                "GET",
+                "${baseUrl}/users",
+                "https://api.example.com/users",
+                List.of(),
+                RequestBody.none(),
+                200,
+                List.of(KeyValue.of("Content-Type", "application/json")),
+                "{\"items\":[{\"id\":\"1\",\"email\":\"a@example.com\"}],\"total\":1}");
+        RequestHistoryStore.save(projectFile, project.id(), List.of(historyEntry));
+        RequestHistoryPayloadStore.save(projectFile, project.id(), Map.of("h-1", historyPayload));
 
         Path home = tempDir.resolve("home");
         ProjectWorkspace workspace = ProjectWorkspace.at(home);
@@ -193,7 +232,7 @@ class McpServerToolsTest {
 
         JsonObject list = JsonParser.parseString(lines[2]).getAsJsonObject();
         JsonArray tools = list.getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(18, tools.size());
+        assertEquals(19, tools.size());
         assertTrue(list.getAsJsonObject("result").has("_cache"));
         String previousName = "";
         for (int i = 0; i < tools.size(); i++) {
@@ -275,8 +314,37 @@ class McpServerToolsTest {
         JsonArray envs = callTool(server, "apiro_list_environments", envArgs)
                 .getAsJsonObject("structuredContent").getAsJsonArray("environments");
         assertEquals(3, envs.size());
+        assertEquals("execute", envs.get(0).getAsJsonObject().get("access").getAsString());
+        assertFalse(envs.get(0).getAsJsonObject().get("allowUnsafe").getAsBoolean());
+        JsonArray devMethods = envs.get(0).getAsJsonObject().getAsJsonArray("allowedMethods");
+        assertTrue(devMethods.toString().contains("GET"));
+        assertFalse(devMethods.toString().contains("POST"));
         assertEquals("read", envs.get(1).getAsJsonObject().get("access").getAsString());
+        assertEquals(0, envs.get(1).getAsJsonObject().getAsJsonArray("allowedMethods").size());
         assertEquals("execute", envs.get(2).getAsJsonObject().get("access").getAsString());
+        assertFalse(envs.get(2).getAsJsonObject().get("allowUnsafe").getAsBoolean());
+        JsonArray mockMethods = envs.get(2).getAsJsonObject().getAsJsonArray("allowedMethods");
+        assertTrue(mockMethods.toString().contains("GET"));
+        assertFalse(mockMethods.toString().contains("POST"));
+
+        String scenarioText = callTool(server, "apiro_show_scenario", showScenArgs)
+                .getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString();
+        assertTrue(scenarioText.contains("$.items[0].id"));
+        assertTrue(scenarioText.contains("captures"));
+
+        String reqText = reqResult.getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString();
+        assertTrue(reqText.contains("lastResponseExample"));
+        assertTrue(reqText.contains("$.items[0].id"));
+        assertFalse(reqText.contains(SECRET_VALUE));
+
+        JsonObject createStructured = createResult.getAsJsonObject("structuredContent");
+        JsonArray mockResponses = createStructured.getAsJsonArray("mockResponses");
+        assertEquals(1, mockResponses.size());
+        assertEquals(201, mockResponses.get(0).getAsJsonObject().get("status").getAsInt());
+        assertFalse(mockResponses.toString().contains(SECRET_VALUE));
+        assertTrue(mockResponses.toString().contains("$.data.userId"));
+        assertTrue(createResult.getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString()
+                .contains("mockResponses"));
 
         JsonObject varArgs = new JsonObject();
         varArgs.addProperty("project", "shop");

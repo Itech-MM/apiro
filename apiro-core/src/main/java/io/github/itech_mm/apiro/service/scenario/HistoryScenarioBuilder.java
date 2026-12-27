@@ -91,7 +91,7 @@ public final class HistoryScenarioBuilder {
             }
             HistoryPayload payload = payloadMap.get(entry.id());
             RequestItem template = resolveRequest(project, entry);
-            steps.add(WorkingStep.from(steps.size() + 1, entry, template, payload));
+            steps.add(WorkingStep.from(steps.size() + 1, project, entry, template, payload));
         }
         if (steps.isEmpty()) {
             return new Result(ScenarioItem.of(safeName), List.of());
@@ -663,12 +663,13 @@ public final class HistoryScenarioBuilder {
         private final Map<String, FieldOverride> jsonPatchOverrides = new LinkedHashMap<>();
         private String bodyReplacementText;
         private String urlOverride = "";
+        private final Step snapshot;
         private final List<Extractor> extractors = new ArrayList<>();
         private final List<Assertion> assertions = new ArrayList<>();
 
         private WorkingStep(int stepNumber, String requestId, String name, HistoryPayload payload,
                             String templateBaseUrl, List<KeyValue> templateQuery, JsonElement templateBodyRoot,
-                            String resolvedBaseUrl, RequestBody effectiveBody) {
+                            String resolvedBaseUrl, RequestBody effectiveBody, Step snapshot) {
             this.stepNumber = stepNumber;
             this.requestId = requestId;
             this.name = name;
@@ -678,9 +679,10 @@ public final class HistoryScenarioBuilder {
             this.templateBodyRoot = templateBodyRoot;
             this.resolvedBaseUrl = resolvedBaseUrl;
             this.effectiveBody = effectiveBody;
+            this.snapshot = snapshot;
         }
 
-        static WorkingStep from(int stepNumber, RequestHistoryEntry entry, RequestItem template,
+        static WorkingStep from(int stepNumber, Project project, RequestHistoryEntry entry, RequestItem template,
                                 HistoryPayload payload) {
             String requestId = template != null ? template.id() : entry.requestId();
             String name = !entry.requestName().isBlank()
@@ -703,8 +705,9 @@ public final class HistoryScenarioBuilder {
             }
             RequestBody effBody = payload != null ? payload.requestBody()
                     : (template != null ? template.body() : RequestBody.none());
+            Step snapshot = ScenarioEdit.snapshotStep(project, requestId, name);
             WorkingStep ws = new WorkingStep(stepNumber, requestId, name, payload, tplBase, tplQuery, tplBodyJson,
-                    resBase, effBody);
+                    resBase, effBody, snapshot);
             if (payload != null) {
                 ws.effectiveRequestHeaders.addAll(payload.requestHeaders());
                 List<KeyValue> resQuery = parseQueryString(rawResolvedUrl);
@@ -836,15 +839,29 @@ public final class HistoryScenarioBuilder {
         }
 
         Step build() {
-            BodyOverride bodyOverride = null;
+            BodyOverride bodyOverride = snapshot.bodyOverride();
             if (!jsonPatchOverrides.isEmpty()) {
                 bodyOverride = BodyOverride.patch(List.copyOf(jsonPatchOverrides.values()));
             } else if (bodyReplacementText != null) {
                 bodyOverride = BodyOverride.replace(bodyReplacementText);
             }
+            List<KeyValue> mergedHeaders = mergeKeyValues(snapshot.headers(), headerOverrides.values());
+            List<KeyValue> mergedQuery = mergeKeyValues(snapshot.query(), queryOverrides.values());
+            String finalUrl = !urlOverride.isBlank() ? urlOverride : snapshot.urlOverride();
             return new Step(id, requestId, name, List.copyOf(extractors), List.copyOf(assertions),
-                    List.copyOf(headerOverrides.values()), List.copyOf(queryOverrides.values()), urlOverride, 0, null, 0,
-                    0, bodyOverride, null);
+                    mergedHeaders, mergedQuery, finalUrl, 0, null, 0,
+                    0, bodyOverride, snapshot.auth());
+        }
+
+        private static List<KeyValue> mergeKeyValues(List<KeyValue> base, java.util.Collection<KeyValue> overrides) {
+            Map<String, KeyValue> merged = new LinkedHashMap<>();
+            for (KeyValue entry : base) {
+                merged.put(entry.key().toLowerCase(Locale.ROOT), entry);
+            }
+            for (KeyValue entry : overrides) {
+                merged.put(entry.key().toLowerCase(Locale.ROOT), entry);
+            }
+            return List.copyOf(merged.values());
         }
 
         private static List<KeyValue> parseQueryString(String url) {

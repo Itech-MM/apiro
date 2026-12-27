@@ -10,7 +10,13 @@ public final class RunLog {
     }
 
     public static String label(Step step) {
-        return step.name().isBlank() ? step.requestId() : step.name();
+        if (!step.name().isBlank()) {
+            return step.name();
+        }
+        if (step.isEnd()) {
+            return step.endOutcome() == Step.EndOutcome.PASS ? "End (Pass)" : "End (Fail)";
+        }
+        return step.requestId();
     }
 
     public static List<String> stepLines(StepResult result, String label) {

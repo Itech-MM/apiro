@@ -15,6 +15,7 @@ import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.service.scenario.Assertions;
 import io.github.itech_mm.apiro.service.scenario.Extractors;
+import io.github.itech_mm.apiro.service.scenario.RunLog;
 import io.github.itech_mm.apiro.service.scenario.ScenarioEdit;
 import io.github.itech_mm.apiro.service.scenario.ScenarioGraph;
 import io.github.itech_mm.apiro.service.scenario.StepResult;
@@ -157,6 +158,11 @@ final class StepInspector extends StackPane {
     private final TabPane mainTabs;
     private final BranchConditionEditor edgeEditor;
     private final ScrollPane edgeScroll;
+    private final TextField endName = new TextField();
+    private final ComboBox<String> endOutcome = new ComboBox<>(FXCollections.observableArrayList("Fail", "Pass"));
+    private final TextField endMessage = new TextField();
+    private final Label endStatus = new Label();
+    private final ScrollPane endPane;
     private Step step;
     private Edge selectedEdge;
     private ScenarioItem scenario;
@@ -362,6 +368,28 @@ final class StepInspector extends StackPane {
                 });
         edgeScroll = scrollPane(edgeEditor);
 
+        Label endHeader = new Label("End (Ground) Step");
+        endHeader.getStyleClass().add("scenario-title");
+        Label endHint = new Label("Stops this branch cleanly without sending a request or continuing to later steps.");
+        endHint.getStyleClass().add("muted");
+        endHint.setWrapText(true);
+        endName.setPromptText("Label (defaults to End (Fail) / End (Pass))");
+        endName.getStyleClass().add("kv-field");
+        endOutcome.getStyleClass().add("field-combo");
+        endOutcome.setMaxWidth(Double.MAX_VALUE);
+        endMessage.setPromptText("Optional message recorded in the run log");
+        endMessage.getStyleClass().add("kv-field");
+        endStatus.getStyleClass().add("muted");
+        endStatus.setWrapText(true);
+        VBox endContent = new VBox(10, endHeader, endHint, labeled("Label", endName),
+                labeled("Outcome", endOutcome), labeled("Message", endMessage),
+                labeled("Last run", endStatus));
+        endContent.getStyleClass().add("section-body");
+        endPane = scrollPane(endContent);
+        endName.textProperty().addListener((obs, oldValue, newValue) -> emitEnd());
+        endOutcome.valueProperty().addListener((obs, oldValue, newValue) -> emitEnd());
+        endMessage.textProperty().addListener((obs, oldValue, newValue) -> emitEnd());
+
         placeholder.getStyleClass().add("muted");
         placeholder.setPadding(new Insets(16));
         setView(placeholder);
@@ -449,6 +477,15 @@ final class StepInspector extends StackPane {
             loading = false;
             return;
         }
+        if (next.isEnd()) {
+            endName.setText(next.name());
+            endOutcome.setValue(next.endOutcome() == Step.EndOutcome.PASS ? "Pass" : "Fail");
+            endMessage.setText(next.endMessage());
+            renderEndStatus(result);
+            setView(endPane);
+            loading = false;
+            return;
+        }
         request.setText("Request: " + requestLabel);
         name.setText(next.name());
         delay.setText(next.delayMillis() == 0 ? "" : String.valueOf(next.delayMillis()));
@@ -522,6 +559,11 @@ final class StepInspector extends StackPane {
     }
 
     void showResults(List<StepResult> passes, StepResult fallback) {
+        if (step != null && step.isEnd()) {
+            StepResult latest = (passes == null || passes.isEmpty()) ? fallback : passes.get(passes.size() - 1);
+            renderEndStatus(latest);
+            return;
+        }
         List<StepResult> list = passes == null || passes.isEmpty()
                 ? (fallback == null ? List.of() : List.of(fallback))
                 : List.copyOf(passes);
@@ -718,7 +760,7 @@ final class StepInspector extends StackPane {
             boolean self = target.id().equals(step.id());
             boolean loop = self || ancestors.contains(target.id());
             String suffix = self ? " (self loop)" : loop ? " (loop)" : "";
-            String label = (i + 1) + ". " + (target.name().isBlank() ? target.requestId() : target.name()) + suffix;
+            String label = (i + 1) + ". " + RunLog.label(target) + suffix;
             MenuItem item = new MenuItem(label);
             item.setOnAction(e -> callbacks.onAddBranch(step.id(), target.id()));
             addBranchButton.getItems().add(item);
@@ -766,7 +808,7 @@ final class StepInspector extends StackPane {
         for (int i = 0; i < scenario.steps().size(); i++) {
             Step candidate = scenario.steps().get(i);
             if (candidate.id().equals(stepId)) {
-                String label = candidate.name().isBlank() ? candidate.requestId() : candidate.name();
+                String label = RunLog.label(candidate);
                 return (i + 1) + ". " + label;
             }
         }
@@ -1115,8 +1157,32 @@ final class StepInspector extends StackPane {
         return trimmed.startsWith("{") || trimmed.startsWith("[");
     }
 
+    private void renderEndStatus(StepResult result) {
+        if (result == null) {
+            endStatus.setText("Not run yet");
+            return;
+        }
+        String text = result.state().name().toLowerCase();
+        if (!result.message().isBlank()) {
+            text += " — " + result.message();
+        }
+        endStatus.setText(text);
+    }
+
+    private void emitEnd() {
+        if (loading || step == null || !step.isEnd()) {
+            return;
+        }
+        Step.EndOutcome outcome = "Pass".equals(endOutcome.getValue())
+                ? Step.EndOutcome.PASS
+                : Step.EndOutcome.FAIL;
+        Step next = step.withEnd(endName.getText(), outcome, endMessage.getText());
+        step = next;
+        callbacks.onStepChanged(next);
+    }
+
     private void emit() {
-        if (loading || step == null) {
+        if (loading || step == null || step.isEnd()) {
             return;
         }
         int delayValue = 0;
