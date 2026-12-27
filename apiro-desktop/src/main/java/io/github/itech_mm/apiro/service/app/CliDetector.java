@@ -10,13 +10,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Detects whether the 'apiro' CLI binary is installed and runnable on this system.
- * Always call {@link #detect()} off the JavaFX application thread.
- */
 public final class CliDetector {
 
-    private static final long TIMEOUT_SECONDS = 3;
+    private static final long TIMEOUT_SECONDS = 10;
 
     public record Status(boolean installed, String version, String resolvedPath, String message) {
         public static Status missing(String message) {
@@ -35,24 +31,37 @@ public final class CliDetector {
 
         Path found = findExecutable(pathEnv, userHome, windows);
         if (found != null) {
-            String version = readVersion(found.toString());
-            if (version != null) {
-                return new Status(true, version, found.toString(),
-                        version.isBlank() ? "Apiro CLI is installed." : "Apiro CLI " + version + " is installed.");
+            Status status = probe(found.toString(), found.toString(), windows);
+            if (status != null) {
+                return status;
             }
         }
 
-        // Fallback: try invoking 'apiro' directly via PATH (handles shell shims/wrappers)
-        String fallbackVersion = readVersion(windows ? "apiro.exe" : "apiro");
-        if (fallbackVersion != null) {
-            return new Status(true, fallbackVersion, found == null ? "apiro" : found.toString(),
-                    fallbackVersion.isBlank()
-                            ? "Apiro CLI is installed."
-                            : "Apiro CLI " + fallbackVersion + " is installed.");
+        String fallback = windows ? "apiro.exe" : "apiro";
+        Status fallbackStatus = probe(fallback, found == null ? fallback : found.toString(), windows);
+        if (fallbackStatus != null) {
+            return fallbackStatus;
+        }
+
+        if (found != null) {
+            return new Status(true, "", found.toString(), "Apiro CLI is installed.");
         }
 
         return Status.missing(
                 "Apiro CLI ('apiro') was not found on your PATH. MCP runs through the CLI — install Apiro CLI and click Check again.");
+    }
+
+    private static Status probe(String executable, String resolvedPath, boolean windows) {
+        String version = runProbe(executable, "--version", true, windows);
+        if (version != null) {
+            return new Status(true, version, resolvedPath,
+                    version.isBlank() ? "Apiro CLI is installed." : "Apiro CLI " + version + " is installed.");
+        }
+        String help = runProbe(executable, "help", false, windows);
+        if (help != null) {
+            return new Status(true, "", resolvedPath, "Apiro CLI is installed.");
+        }
+        return null;
     }
 
     public static Path findExecutable(String pathEnv, String userHome, boolean windows) {
@@ -117,12 +126,18 @@ public final class CliDetector {
         return firstLine;
     }
 
-    private static String readVersion(String executable) {
+    private static String runProbe(String executable, String arg, boolean captureOutput, boolean windows) {
+        String lower = executable.toLowerCase(Locale.ROOT);
+        List<String> command = windows && (lower.endsWith(".cmd") || lower.endsWith(".bat"))
+                ? List.of("cmd.exe", "/c", executable, arg)
+                : List.of(executable, arg);
         Process process = null;
         try {
-            process = new ProcessBuilder(executable, "--version")
-                    .redirectErrorStream(true)
-                    .start();
+            ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+            if (!captureOutput) {
+                builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            }
+            process = builder.start();
             boolean finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
@@ -130,6 +145,9 @@ public final class CliDetector {
             }
             if (process.exitValue() != 0) {
                 return null;
+            }
+            if (!captureOutput) {
+                return "";
             }
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             return parseVersionOutput(output);

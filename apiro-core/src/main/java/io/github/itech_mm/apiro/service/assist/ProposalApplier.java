@@ -162,14 +162,20 @@ public final class ProposalApplier {
                 yield project.withEnvironments(next);
             }
             case ProposedChange.SET_VARIABLE -> {
-                String key = str(p, "key", "");
+                String key = normalizeVarName(first(opt(p, "key"), opt(p, "name")));
+                if (key.isBlank()) {
+                    yield project;
+                }
                 String value = str(p, "value", "");
                 String scenarioRef = first(change.targetId(), opt(p, "scenarioId"));
                 String envRef = opt(p, "environment");
                 Variable nextVar = Variable.of(key, value);
                 if (scenarioRef != null && !scenarioRef.isBlank()) {
                     Optional<ProjectItem> existing = project.findItem(scenarioRef);
-                    if (existing.isPresent() && existing.get() instanceof ScenarioItem scenario) {
+                    ScenarioItem scenario = existing.isPresent() && existing.get() instanceof ScenarioItem found
+                            ? found
+                            : findScenarioByName(project.items(), scenarioRef).orElse(null);
+                    if (scenario != null) {
                         yield ProjectTree.withScenario(project, new ScenarioItem(
                                 scenario.id(),
                                 scenario.name(),
@@ -529,17 +535,8 @@ public final class ProposalApplier {
             }
         }
         List<Extractor> extractors = new ArrayList<>();
-        if (p.has("extractors") && p.get("extractors").isJsonArray()) {
-            for (JsonElement elem : p.getAsJsonArray("extractors")) {
-                if (elem != null && elem.isJsonObject()) {
-                    JsonObject e = elem.getAsJsonObject();
-                    extractors.add(new Extractor(
-                            str(e, "variable", str(e, "name", "")),
-                            parseEnum(Extractor.Source.class, opt(e, "source"), Extractor.Source.JSON_PATH),
-                            str(e, "expression", "")));
-                }
-            }
-        }
+        extractors.addAll(parseExtractors(p, "extractors"));
+        extractors.addAll(parseExtractors(p, "captures"));
         return new Step(
                 opt(p, "id"),
                 str(p, "requestId", ""),
@@ -693,14 +690,67 @@ public final class ProposalApplier {
         for (JsonElement elem : obj.getAsJsonArray(key)) {
             if (elem != null && elem.isJsonObject()) {
                 JsonObject v = elem.getAsJsonObject();
-                String k = str(v, "key", "");
+                String k = normalizeVarName(first(opt(v, "key"), opt(v, "name")));
                 String val = str(v, "value", "");
+                boolean enabled = !v.has("enabled") || !v.get("enabled").isJsonPrimitive()
+                        || !v.get("enabled").getAsJsonPrimitive().isBoolean()
+                        || v.get("enabled").getAsBoolean();
                 if (!k.isBlank()) {
-                    list.add(Variable.of(k, val));
+                    list.add(new Variable(k, val, enabled, false));
                 }
             }
         }
         return list;
+    }
+
+    private static List<Extractor> parseExtractors(JsonObject obj, String key) {
+        List<Extractor> list = new ArrayList<>();
+        if (obj == null || !obj.has(key) || !obj.get(key).isJsonArray()) {
+            return list;
+        }
+        for (JsonElement elem : obj.getAsJsonArray(key)) {
+            if (elem != null && elem.isJsonObject()) {
+                JsonObject e = elem.getAsJsonObject();
+                String name = normalizeVarName(first(opt(e, "variable"), opt(e, "name")));
+                if (!name.isBlank()) {
+                    list.add(new Extractor(
+                            name,
+                            parseEnum(Extractor.Source.class, opt(e, "source"), Extractor.Source.JSON_PATH),
+                            str(e, "expression", "")));
+                }
+            }
+        }
+        return list;
+    }
+
+    private static Optional<ScenarioItem> findScenarioByName(List<ProjectItem> items, String target) {
+        if (items == null || target == null || target.isBlank()) {
+            return Optional.empty();
+        }
+        for (ProjectItem item : items) {
+            if (item instanceof ScenarioItem scenario
+                    && (scenario.id().equals(target) || scenario.name().equalsIgnoreCase(target))) {
+                return Optional.of(scenario);
+            }
+            if (item instanceof Folder folder) {
+                Optional<ScenarioItem> nested = findScenarioByName(folder.items(), target);
+                if (nested.isPresent()) {
+                    return nested;
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static String normalizeVarName(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("${") && trimmed.endsWith("}") && trimmed.length() > 3) {
+            return trimmed.substring(2, trimmed.length() - 1).trim();
+        }
+        return trimmed;
     }
 
     private static List<Variable> upsertVar(List<Variable> existing, Variable next) {

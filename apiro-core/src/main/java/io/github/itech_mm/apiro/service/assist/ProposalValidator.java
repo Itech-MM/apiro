@@ -22,7 +22,10 @@ import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.repository.ProjectJson;
 import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.service.format.XmlPretty;
+import io.github.itech_mm.apiro.service.variables.DynamicVariables;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
+import java.util.LinkedHashSet;
+import java.util.regex.Matcher;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -138,7 +141,10 @@ public final class ProposalValidator {
                     rejectSecretVariables(payload, "variables", prefix, errors);
                 }
                 case ProposedChange.SET_VARIABLE -> {
-                    requireText(payload, "key", prefix, errors);
+                    String varName = normalizeVarName(firstNonBlank(optText(payload, "key"), optText(payload, "name")));
+                    if (varName.isBlank()) {
+                        errors.add(prefix + "missing required field 'key' (or 'name').");
+                    }
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
                     if (!scenarioId.isBlank() && !hasScenario(project, scenarioId) && !pendingScenarioIds.contains(scenarioId)) {
                         errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
@@ -151,6 +157,8 @@ public final class ProposalValidator {
                     requireText(payload, "name", prefix, errors);
                     validateOnFailure(optText(payload, "onFailure"), prefix, errors);
                     rejectSecretVariables(payload, "variables", prefix, errors);
+                    validateScenarioVariables(payload, prefix, errors);
+                    validateScenarioFlow(project, payload, prefix, warnings);
                     String id = optText(payload, "id");
                     if (id != null) {
                         pendingScenarioIds.add(id);
@@ -403,6 +411,8 @@ public final class ProposalValidator {
         validateNonNegativeInt(step, "delayMillis", prefix, errors);
         validateKeyValues(step, "headers", prefix, errors);
         validateKeyValues(step, "query", prefix, errors);
+        validateExtractors(step, "extractors", prefix, errors);
+        validateExtractors(step, "captures", prefix, errors);
         if (step.has("urlOverride") && !step.get("urlOverride").isJsonNull()
                 && !(step.get("urlOverride").isJsonPrimitive()
                         && step.get("urlOverride").getAsJsonPrimitive().isString())) {
@@ -671,6 +681,275 @@ public final class ProposalValidator {
                 return;
             }
         }
+    }
+
+    private static void validateScenarioVariables(JsonObject payload, String prefix, List<String> errors) {
+        if (payload == null || !payload.has("variables") || payload.get("variables").isJsonNull()) {
+            return;
+        }
+        if (!payload.get("variables").isJsonArray()) {
+            errors.add(prefix + "field 'variables' must be an array of {key|name, value, enabled?} objects.");
+            return;
+        }
+        for (JsonElement elem : payload.getAsJsonArray("variables")) {
+            if (elem == null || !elem.isJsonObject()) {
+                errors.add(prefix + "each entry in 'variables' must be an object.");
+                continue;
+            }
+            JsonObject v = elem.getAsJsonObject();
+            String k = normalizeVarName(firstNonBlank(optText(v, "key"), optText(v, "name")));
+            if (k.isBlank()) {
+                errors.add(prefix + "entry in 'variables' is missing required 'key' (or 'name').");
+            }
+            if (v.has("enabled") && !v.get("enabled").isJsonNull()
+                    && !(v.get("enabled").isJsonPrimitive()
+                            && v.get("enabled").getAsJsonPrimitive().isBoolean())) {
+                errors.add(prefix + "variable '" + k + "' has non-boolean 'enabled'.");
+            }
+        }
+    }
+
+    private static void validateExtractors(JsonObject step, String key, String prefix, List<String> errors) {
+        if (step == null || !step.has(key) || step.get(key).isJsonNull()) {
+            return;
+        }
+        if (!step.get(key).isJsonArray()) {
+            errors.add(prefix + "field '" + key + "' must be an array of {name|variable, source?, expression} objects.");
+            return;
+        }
+        for (JsonElement elem : step.getAsJsonArray(key)) {
+            if (elem == null || !elem.isJsonObject()) {
+                errors.add(prefix + "each entry in '" + key + "' must be an object.");
+                continue;
+            }
+            JsonObject e = elem.getAsJsonObject();
+            String name = normalizeVarName(firstNonBlank(optText(e, "name"), optText(e, "variable")));
+            if (name.isBlank()) {
+                errors.add(prefix + "entry in '" + key + "' is missing required 'name' (or 'variable').");
+            }
+            requireText(e, "expression", prefix, errors);
+            String source = optText(e, "source");
+            if (source != null) {
+                try {
+                    Extractor.Source.valueOf(source.trim().toUpperCase(Locale.ROOT));
+                } catch (IllegalArgumentException ignored) {
+                    errors.add(prefix + "invalid extractor source '" + source + "'.");
+                }
+            }
+        }
+    }
+
+    private static void validateScenarioFlow(
+            Project project, JsonObject payload, String prefix, List<String> warnings) {
+        Set<String> knownVars = new LinkedHashSet<>();
+        collectProjectVariables(project, knownVars);
+        if (payload.has("variables") && payload.get("variables").isJsonArray()) {
+            for (JsonElement elem : payload.getAsJsonArray("variables")) {
+                if (elem != null && elem.isJsonObject()) {
+                    JsonObject v = elem.getAsJsonObject();
+                    String k = normalizeVarName(firstNonBlank(optText(v, "key"), optText(v, "name")));
+                    if (!k.isBlank()) {
+                        knownVars.add(k);
+                    }
+                }
+            }
+        }
+
+        String scenarioOnFailure = firstNonBlank(optText(payload, "onFailure"), "STOP").toUpperCase(Locale.ROOT);
+        java.util.Map<String, String> stepLabels = new java.util.LinkedHashMap<>();
+        java.util.Map<String, String> stepOnFailure = new java.util.LinkedHashMap<>();
+        Set<String> stepsWithAssertions = new HashSet<>();
+        Set<String> stepsWithConditionalEdges = new HashSet<>();
+        Set<String> stepsWithOutcomeEdges = new HashSet<>();
+        Set<String> unresolved = new LinkedHashSet<>();
+
+        if (payload.has("steps") && payload.get("steps").isJsonArray()) {
+            int idx = 0;
+            for (JsonElement elem : payload.getAsJsonArray("steps")) {
+                idx++;
+                if (elem == null || !elem.isJsonObject()) {
+                    continue;
+                }
+                JsonObject step = elem.getAsJsonObject();
+                String stepId = firstNonBlank(optText(step, "id"), "step-" + idx);
+                String label = firstNonBlank(optText(step, "name"), stepId);
+                stepLabels.put(stepId, label);
+                stepOnFailure.put(stepId, firstNonBlank(optText(step, "onFailure"), scenarioOnFailure).toUpperCase(Locale.ROOT));
+                if (step.has("assertions") && step.get("assertions").isJsonArray()
+                        && !step.getAsJsonArray("assertions").isEmpty()) {
+                    stepsWithAssertions.add(stepId);
+                }
+                collectExtractorNames(step, "extractors", knownVars);
+                collectExtractorNames(step, "captures", knownVars);
+            }
+            for (JsonElement elem : payload.getAsJsonArray("steps")) {
+                if (elem == null || !elem.isJsonObject()) {
+                    continue;
+                }
+                JsonObject step = elem.getAsJsonObject();
+                scanPlaceholders(optText(step, "urlOverride"), knownVars, unresolved);
+                scanKeyValuePlaceholders(step, "query", knownVars, unresolved);
+                scanKeyValuePlaceholders(step, "headers", knownVars, unresolved);
+                if (step.has("bodyOverride") && step.get("bodyOverride").isJsonObject()) {
+                    JsonObject bo = step.getAsJsonObject("bodyOverride");
+                    scanPlaceholders(optText(bo, "text"), knownVars, unresolved);
+                    if (bo.has("fields") && bo.get("fields").isJsonArray()) {
+                        for (JsonElement fe : bo.getAsJsonArray("fields")) {
+                            if (fe != null && fe.isJsonObject()) {
+                                scanPlaceholders(optText(fe.getAsJsonObject(), "value"), knownVars, unresolved);
+                            }
+                        }
+                    }
+                }
+                if (step.has("auth") && step.get("auth").isJsonObject()) {
+                    JsonObject a = step.getAsJsonObject("auth");
+                    scanPlaceholders(optText(a, "username"), knownVars, unresolved);
+                    scanPlaceholders(optText(a, "password"), knownVars, unresolved);
+                    scanPlaceholders(optText(a, "token"), knownVars, unresolved);
+                    scanPlaceholders(optText(a, "keyName"), knownVars, unresolved);
+                    scanPlaceholders(optText(a, "keyValue"), knownVars, unresolved);
+                }
+            }
+        }
+
+        if (payload.has("edges") && payload.get("edges").isJsonArray()) {
+            for (JsonElement elem : payload.getAsJsonArray("edges")) {
+                if (elem == null || !elem.isJsonObject()) {
+                    continue;
+                }
+                JsonObject edge = elem.getAsJsonObject();
+                String from = optText(edge, "from");
+                if (from == null || !edge.has("condition") || !edge.get("condition").isJsonObject()) {
+                    continue;
+                }
+                JsonObject cond = edge.getAsJsonObject("condition");
+                String mode = firstNonBlank(optText(cond, "mode"), "ALWAYS").toUpperCase(Locale.ROOT);
+                if (!"ALWAYS".equals(mode) && !"ELSE".equals(mode)) {
+                    stepsWithConditionalEdges.add(from);
+                }
+                if (cond.has("rules") && cond.get("rules").isJsonArray()) {
+                    for (JsonElement re : cond.getAsJsonArray("rules")) {
+                        if (re == null || !re.isJsonObject()) {
+                            continue;
+                        }
+                        JsonObject rule = re.getAsJsonObject();
+                        String src = firstNonBlank(optText(rule, "source"), "").toUpperCase(Locale.ROOT);
+                        String expr = optText(rule, "expression");
+                        if ("STEP_OUTCOME".equals(src)) {
+                            stepsWithOutcomeEdges.add(from);
+                        } else if ("VARIABLE".equals(src) && expr != null) {
+                            String varName = normalizeVarName(expr);
+                            if (!varName.isBlank() && !DynamicVariables.isKnown(varName) && !knownVars.contains(varName)) {
+                                unresolved.add(varName);
+                            }
+                        }
+                        scanPlaceholders(expr, knownVars, unresolved);
+                        scanPlaceholders(optText(rule, "expected"), knownVars, unresolved);
+                    }
+                }
+            }
+        }
+
+        for (String stepId : stepsWithConditionalEdges) {
+            if (stepsWithAssertions.contains(stepId)
+                    && !stepsWithOutcomeEdges.contains(stepId)
+                    && "STOP".equals(stepOnFailure.getOrDefault(stepId, scenarioOnFailure))) {
+                warnings.add(prefix + "step '" + stepLabels.getOrDefault(stepId, stepId)
+                        + "' stops the scenario when an assertion fails, so its branches will not run for that response. "
+                        + "Set onFailure to 'CONTINUE' or add a STEP_OUTCOME branch.");
+            }
+        }
+
+        if (!unresolved.isEmpty()) {
+            warnings.add(prefix + "references undeclared or unextracted variable(s): "
+                    + String.join(", ", unresolved)
+                    + ". Declare them in variables[], SetVariable, or an earlier step's extractors[].");
+        }
+    }
+
+    private static void collectProjectVariables(Project project, Set<String> out) {
+        if (project == null) {
+            return;
+        }
+        for (io.github.itech_mm.apiro.model.Variable v : project.variables()) {
+            if (v.enabled() && !v.key().isBlank()) {
+                out.add(v.key());
+            }
+        }
+        for (io.github.itech_mm.apiro.model.Environment env : project.environments()) {
+            for (io.github.itech_mm.apiro.model.Variable v : env.variables()) {
+                if (v.enabled() && !v.key().isBlank()) {
+                    out.add(v.key());
+                }
+            }
+        }
+        collectFolderVariables(project.items(), out);
+    }
+
+    private static void collectFolderVariables(List<io.github.itech_mm.apiro.model.ProjectItem> items, Set<String> out) {
+        if (items == null) {
+            return;
+        }
+        for (io.github.itech_mm.apiro.model.ProjectItem item : items) {
+            if (item instanceof io.github.itech_mm.apiro.model.Folder folder) {
+                for (io.github.itech_mm.apiro.model.Variable v : folder.variables()) {
+                    if (v.enabled() && !v.key().isBlank()) {
+                        out.add(v.key());
+                    }
+                }
+                collectFolderVariables(folder.items(), out);
+            }
+        }
+    }
+
+    private static void collectExtractorNames(JsonObject step, String key, Set<String> out) {
+        if (step == null || !step.has(key) || !step.get(key).isJsonArray()) {
+            return;
+        }
+        for (JsonElement elem : step.getAsJsonArray(key)) {
+            if (elem != null && elem.isJsonObject()) {
+                JsonObject e = elem.getAsJsonObject();
+                String name = normalizeVarName(firstNonBlank(optText(e, "name"), optText(e, "variable")));
+                if (!name.isBlank()) {
+                    out.add(name);
+                }
+            }
+        }
+    }
+
+    private static void scanKeyValuePlaceholders(JsonObject obj, String key, Set<String> known, Set<String> unresolved) {
+        if (obj == null || !obj.has(key) || !obj.get(key).isJsonArray()) {
+            return;
+        }
+        for (JsonElement elem : obj.getAsJsonArray(key)) {
+            if (elem != null && elem.isJsonObject()) {
+                scanPlaceholders(optText(elem.getAsJsonObject(), "value"), known, unresolved);
+            }
+        }
+    }
+
+    private static void scanPlaceholders(String text, Set<String> known, Set<String> unresolved) {
+        if (text == null || text.isBlank()) {
+            return;
+        }
+        Matcher matcher = VariableResolver.REFERENCE.matcher(text);
+        while (matcher.find()) {
+            String name = matcher.group(1);
+            if (!name.isBlank() && !DynamicVariables.isKnown(name) && !known.contains(name)) {
+                unresolved.add(name);
+            }
+        }
+    }
+
+    private static String normalizeVarName(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("${") && trimmed.endsWith("}") && trimmed.length() > 3) {
+            return trimmed.substring(2, trimmed.length() - 1).trim();
+        }
+        return trimmed;
     }
 
     private static boolean hasRequest(Project project, String id) {

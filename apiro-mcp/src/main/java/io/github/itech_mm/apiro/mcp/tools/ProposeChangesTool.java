@@ -78,8 +78,10 @@ public final class ProposeChangesTool implements McpTool {
                         + "bodyOverride ({mode: PATCH|REPLACE, text?, fields?: [{path, type: STRING|NUMBER|BOOLEAN|NULL|JSON|REMOVE, value?, enabled?}]}), "
                         + "and edges[] with {id?, from, to, label?, maxIterations?, delayMillis?, "
                         + "condition: {mode: ALWAYS|ALL|ANY|ELSE, rules: [{source: STATUS|JSON_PATH|HEADER|RESPONSE_TIME|BODY|VARIABLE|STEP_OUTCOME, expression?, operator, expected?}]}}. "
+                        + "Set onFailure='CONTINUE' on any branching step (or on the scenario) that has assertions without a STEP_OUTCOME branch, otherwise branches will not run if an assertion fails. "
+                        + "steps[] accepts extractors[] (or captures[]) with {name|variable, source?, expression}; variables[] accepts {key|name, value, enabled?}; declare all ${var} placeholders used in steps or edge conditions. "
                         + "UpdateScenarioStep also accepts urlOverride ('' clears), headers, query, auth (null clears), bodyOverride (null clears), delayMillis, and onFailure. "
-                        + "Use SetVariable with targetId or payload.scenarioId (plus key and value) to add or update scenario-scoped variables (non-secret only), "
+                        + "Use SetVariable with targetId or payload.scenarioId (plus key or name, and value) to add or update scenario-scoped variables (non-secret only), "
                         + "or with payload.environment for environment variables (omit both for project scope). "
                         + "Use AddEdge or UpdateEdge (targetId or payload.scenarioId; UpdateEdge matches by edgeId or from+to) to add or edit branches on existing scenarios."));
         props.add("evidence", Schemas.array("Optional array of {kind, reference} evidence objects."));
