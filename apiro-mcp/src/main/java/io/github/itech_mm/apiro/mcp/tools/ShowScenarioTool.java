@@ -203,6 +203,14 @@ public final class ShowScenarioTool implements McpTool {
         root.add("edges", edges);
         if (scenario.dataset() != null && scenario.dataset().isConfigured()) {
             root.addProperty("dataset", scenario.dataset().filePath());
+            JsonObject ds = new JsonObject();
+            ds.addProperty("filePath", scenario.dataset().filePath());
+            ds.addProperty("delimiter", scenario.dataset().delimiter());
+            ds.addProperty("hasHeader", scenario.dataset().hasHeader());
+            ds.addProperty("startRow", scenario.dataset().startRow());
+            ds.addProperty("endRow", scenario.dataset().endRow());
+            ds.addProperty("stopOnFailure", scenario.dataset().stopOnFailure());
+            root.add("datasetConfig", ds);
         }
         String text = found.path() + ": " + scenario.steps().size() + " steps, " + scenario.edges().size() + " edges";
         return ToolResult.ok(text, root);

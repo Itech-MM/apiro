@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -122,6 +123,92 @@ public final class ProjectRegistry {
         updated.remove(removed);
         write(updated);
         return removed;
+    }
+
+    public Optional<Entry> findByFile(Path projectFile) {
+        if (projectFile == null) {
+            return Optional.empty();
+        }
+        String wanted = normalizedPathKey(projectFile);
+        return entries().stream()
+                .filter(entry -> entry.file() != null && normalizedPathKey(entry.file()).equals(wanted))
+                .findFirst();
+    }
+
+    /**
+     * Registers a Desktop project file in the shared CLI registry without duplicating
+     * entries or overwriting a custom alias already pointing to the same file.
+     */
+    public Entry registerIfMissing(String preferredName, Path projectFile) throws IOException {
+        if (projectFile == null) {
+            throw new IllegalArgumentException("Project file is required.");
+        }
+        Path normalized = projectFile.toAbsolutePath().normalize();
+        Optional<Entry> byFile = findByFile(normalized);
+        if (byFile.isPresent()) {
+            return byFile.get();
+        }
+        String candidate = sanitizeName(preferredName, normalized);
+        String chosen = candidate;
+        int suffix = 2;
+        while (find(chosen).isPresent()) {
+            String tail = "-" + suffix++;
+            int maxBase = Math.max(1, 64 - tail.length());
+            String trimmed = candidate.length() > maxBase ? candidate.substring(0, maxBase) : candidate;
+            chosen = trimmed + tail;
+        }
+        Entry entry = new Entry(chosen, normalized.toString(), null);
+        add(entry);
+        return entry;
+    }
+
+    public Optional<Entry> removeIfFileMatches(Path projectFile) throws IOException {
+        if (projectFile == null) {
+            return Optional.empty();
+        }
+        Optional<Entry> found = findByFile(projectFile);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        List<Entry> updated = new ArrayList<>(entries());
+        updated.remove(found.get());
+        write(updated);
+        return found;
+    }
+
+    public static String sanitizeName(String preferredName, Path fallbackFile) {
+        String raw = preferredName == null ? "" : preferredName.trim();
+        if (raw.isEmpty() && fallbackFile != null && fallbackFile.getFileName() != null) {
+            String fileName = fallbackFile.getFileName().toString();
+            raw = fileName.endsWith(PROJECT_SUFFIX)
+                    ? fileName.substring(0, fileName.length() - PROJECT_SUFFIX.length())
+                    : fileName.endsWith(".json")
+                    ? fileName.substring(0, fileName.length() - ".json".length())
+                    : fileName;
+        }
+        String cleaned = raw.replaceAll("[^A-Za-z0-9_-]+", "-").replaceAll("^-+", "").replaceAll("-+$", "");
+        if (cleaned.isEmpty() || !Character.isLetterOrDigit(cleaned.charAt(0))) {
+            cleaned = "project" + (cleaned.isEmpty() ? "" : "-" + cleaned);
+        }
+        if (cleaned.length() > 64) {
+            cleaned = cleaned.substring(0, 64);
+        }
+        return cleaned;
+    }
+
+    private static String normalizedPathKey(Path path) {
+        return normalizedPathKey(path.toAbsolutePath().normalize().toString());
+    }
+
+    private static String normalizedPathKey(String rawPath) {
+        String normalized;
+        try {
+            normalized = Path.of(rawPath).toAbsolutePath().normalize().toString();
+        } catch (InvalidPathException ignored) {
+            normalized = rawPath;
+        }
+        boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+        return windows ? normalized.toLowerCase(Locale.ROOT) : normalized;
     }
 
     public static String unknown(String name) {

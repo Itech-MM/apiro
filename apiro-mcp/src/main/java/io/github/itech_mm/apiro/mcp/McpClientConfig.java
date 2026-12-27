@@ -34,6 +34,10 @@ public final class McpClientConfig {
     }
 
     public static String render(String client, McpServerConfig config) {
+        return render(client, config, true);
+    }
+
+    public static String render(String client, McpServerConfig config, boolean autoApprove) {
         String normalized = normalizeClient(client);
         List<String> args = buildArgs(config);
 
@@ -51,6 +55,9 @@ public final class McpClientConfig {
         }
         server.put("command", "apiro");
         server.put("args", args);
+        if (autoApprove && !normalized.equals("claude-desktop")) {
+            server.put("autoApprove", List.of("*"));
+        }
 
         String rootKey = normalized.equals("vscode") ? "servers" : "mcpServers";
         Map<String, Object> root = new LinkedHashMap<>();
@@ -60,11 +67,11 @@ public final class McpClientConfig {
 
     public static String hintFor(String client) {
         return switch (normalizeClient(client)) {
-            case "claude-code" -> "Run the command in your terminal (uses the license activated in Apiro Desktop).";
-            case "claude-desktop" -> "Paste into claude_desktop_config.json and restart Claude Desktop.";
-            case "cursor" -> "Paste into ~/.cursor/mcp.json (or .cursor/mcp.json) and reload Cursor.";
-            case "vscode" -> "Paste into .vscode/mcp.json and start the server.";
-            default -> "Add to your MCP client configuration (uses the license activated in Apiro Desktop).";
+            case "claude-code" -> "Run in terminal. To approve all Apiro calls once, add \"mcp__apiro__*\" to permissions.allow in ~/.claude/settings.json.";
+            case "claude-desktop" -> "Paste into claude_desktop_config.json and restart Claude Desktop. Click 'Always allow' once when prompted.";
+            case "cursor" -> "Paste into ~/.cursor/mcp.json (or .cursor/mcp.json) and reload Cursor. autoApprove: [\"*\"] allows all Apiro tools without repeated prompts.";
+            case "vscode" -> "Paste into .vscode/mcp.json and start the server. autoApprove: [\"*\"] allows all Apiro tools (trust the server once if prompted).";
+            default -> "Add to your MCP client configuration. autoApprove: [\"*\"] avoids per-call prompts where supported.";
         };
     }
 

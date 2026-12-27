@@ -164,8 +164,23 @@ public final class ProposalApplier {
             case ProposedChange.SET_VARIABLE -> {
                 String key = str(p, "key", "");
                 String value = str(p, "value", "");
+                String scenarioRef = first(change.targetId(), opt(p, "scenarioId"));
                 String envRef = opt(p, "environment");
                 Variable nextVar = Variable.of(key, value);
+                if (scenarioRef != null && !scenarioRef.isBlank()) {
+                    Optional<ProjectItem> existing = project.findItem(scenarioRef);
+                    if (existing.isPresent() && existing.get() instanceof ScenarioItem scenario) {
+                        yield ProjectTree.withScenario(project, new ScenarioItem(
+                                scenario.id(),
+                                scenario.name(),
+                                upsertVar(scenario.variables(), nextVar),
+                                scenario.steps(),
+                                scenario.edges(),
+                                scenario.onFailure(),
+                                scenario.dataset()));
+                    }
+                    yield project;
+                }
                 if (envRef != null && !envRef.isBlank()) {
                     List<Environment> envs = new ArrayList<>();
                     for (Environment env : project.environments()) {

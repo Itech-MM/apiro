@@ -26,7 +26,7 @@ public final class ExplainVariableTool implements McpTool {
 
     @Override
     public String description() {
-        return "Trace how a variable resolves across override, folder, captured, environment, project, computed, and dynamic scopes.";
+        return "Trace how a variable resolves across override, scenario, folder, captured, environment, project, computed, and dynamic scopes.";
     }
 
     @Override
@@ -45,6 +45,7 @@ public final class ExplainVariableTool implements McpTool {
         props.add("project", Schemas.string("Exposed project name."));
         props.add("name", Schemas.string("Variable name (with or without ${...})."));
         props.add("requestId", Schemas.string("Optional request id to include folder and computed layers."));
+        props.add("scenarioId", Schemas.string("Optional scenario id or path to include scenario variables and dataset notice."));
         props.add("environment", Schemas.string("Optional environment name or id."));
         JsonObject overrides = new JsonObject();
         overrides.addProperty("type", "object");
@@ -70,6 +71,10 @@ public final class ExplainVariableTool implements McpTool {
         Project project = opened.opened().project();
         String name = Schemas.str(args, "name");
         String requestId = Schemas.str(args, "requestId");
+        String scenarioRef = Schemas.str(args, "scenarioId");
+        String scenarioId = scenarioRef == null
+                ? null
+                : context.workspace().findScenario(project, scenarioRef).scenario().id();
         String envRef = Schemas.str(args, "environment");
         String envId = envRef == null
                 ? OutputSupport.defaultEnvId(project, opened.opened().state())
@@ -77,7 +82,7 @@ public final class ExplainVariableTool implements McpTool {
         Map<String, String> overrides = OutputSupport.stringMap(args, "vars");
 
         VariableTrace.Result result = VariableTrace.explain(
-                project, opened.opened().state(), envId, requestId, name, overrides);
+                project, opened.opened().state(), envId, requestId, scenarioId, name, overrides);
         Redactor redactor = opened.redactor();
 
         JsonArray trace = new JsonArray();

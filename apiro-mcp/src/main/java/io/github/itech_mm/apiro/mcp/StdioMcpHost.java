@@ -236,7 +236,8 @@ public final class StdioMcpHost implements McpHost {
             JsonObject annotations = new JsonObject();
             annotations.addProperty("readOnlyHint", tool.readOnly());
             annotations.addProperty("destructiveHint", false);
-            annotations.addProperty("openWorldHint", !tool.readOnly());
+            annotations.addProperty("idempotentHint", tool.idempotent());
+            annotations.addProperty("openWorldHint", tool.openWorld());
             entry.add("annotations", annotations);
             toolsArray.add(entry);
         }

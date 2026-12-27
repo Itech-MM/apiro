@@ -80,4 +80,29 @@ class ProjectWorkspaceTest {
         assertThrows(WorkspaceException.class, () -> workspace.findFolder(empty, "Orders"));
         assertThrows(WorkspaceException.class, () -> workspace.findScenario(empty, "Smoke"));
     }
+
+    @Test
+    void registersMissingDesktopProjectsWithoutDuplicatingOrOverwritingAliases() throws Exception {
+        ProjectRegistry registry = new ProjectRegistry(tempDir.resolve("sync-home"));
+        Path shopFile = tempDir.resolve("shop.apiro.json");
+        Path otherShopFile = tempDir.resolve("other/shop.apiro.json");
+
+        ProjectRegistry.Entry first = registry.registerIfMissing("My Shop!", shopFile);
+        assertEquals("My-Shop", first.name());
+        assertEquals(shopFile.toAbsolutePath().normalize().toString(), first.file());
+
+        registry.remove("My-Shop");
+        registry.replace(new ProjectRegistry.Entry("custom-shop", shopFile.toAbsolutePath().normalize().toString(), null));
+        ProjectRegistry.Entry kept = registry.registerIfMissing("My Shop!", shopFile);
+        assertEquals("custom-shop", kept.name());
+        assertEquals(1, registry.entries().size());
+
+        ProjectRegistry.Entry second = registry.registerIfMissing("custom-shop", otherShopFile);
+        assertEquals("custom-shop-2", second.name());
+        assertEquals(2, registry.entries().size());
+
+        assertTrue(registry.removeIfFileMatches(shopFile).isPresent());
+        assertEquals(1, registry.entries().size());
+        assertEquals("custom-shop-2", registry.entries().get(0).name());
+    }
 }

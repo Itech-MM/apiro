@@ -15,6 +15,14 @@ public interface McpTool {
 
     boolean readOnly();
 
+    default boolean idempotent() {
+        return readOnly();
+    }
+
+    default boolean openWorld() {
+        return false;
+    }
+
     default Feature requiredFeature() {
         return level() == Level.AUTHOR ? Feature.MCP_PROPOSALS : Feature.MCP_SERVER;
     }

@@ -19,6 +19,9 @@ import io.github.itech_mm.apiro.repository.LastRun;
 import io.github.itech_mm.apiro.repository.OpenProjectsStore;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.repository.RecentProjects;
+import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import javafx.beans.property.ReadOnlyIntegerProperty;
 import javafx.beans.property.ReadOnlyIntegerWrapper;
 import javafx.beans.property.ReadOnlyObjectProperty;
@@ -33,6 +36,8 @@ import javafx.collections.ObservableList;
 
 @Service
 public class ProjectSession {
+
+    private static final Logger LOG = LogManager.getLogger(ProjectSession.class);
 
     private final ObservableList<ProjectSlot> slots = FXCollections.observableArrayList();
     private final ObservableList<ProjectSlot> slotsView = FXCollections.unmodifiableObservableList(slots);
@@ -193,6 +198,7 @@ public class ProjectSession {
         slots.add(slot);
         projects.add(created);
         created.structureProperty().addListener(projectStructure);
+        syncToCliRegistry(created);
         activate(created);
         bumpTree();
         if (recents != null) {
@@ -309,6 +315,7 @@ public class ProjectSession {
         OpenProject target = found.get();
         Path file = target.file();
         ProjectStore.delete(file, target.id());
+        removeFromCliRegistry(file);
         closeProject(projectId);
         if (recents != null) {
             recents.remove(file);
@@ -361,6 +368,7 @@ public class ProjectSession {
         slot.ready(loaded);
         addInSlotOrder(loaded);
         loaded.structureProperty().addListener(projectStructure);
+        syncToCliRegistry(loaded);
         if (userInitiated) {
             activate(loaded);
             if (recents != null) {
@@ -500,6 +508,29 @@ public class ProjectSession {
 
     private Optional<ProjectSlot> findSlot(Path target) {
         return slots.stream().filter(slot -> slot.file().equals(target)).findFirst();
+    }
+
+    private void syncToCliRegistry(OpenProject open) {
+        if (open == null || open.file() == null) {
+            return;
+        }
+        String name = open.project() == null ? "" : open.project().name();
+        try {
+            ProjectRegistry.standard().registerIfMissing(name, open.file());
+        } catch (IOException | RuntimeException error) {
+            LOG.warn("Could not sync project '{}' to CLI registry: {}", open.file(), error.getMessage());
+        }
+    }
+
+    private void removeFromCliRegistry(Path projectFile) {
+        if (projectFile == null) {
+            return;
+        }
+        try {
+            ProjectRegistry.standard().removeIfFileMatches(projectFile);
+        } catch (IOException | RuntimeException error) {
+            LOG.warn("Could not remove deleted project '{}' from CLI registry: {}", projectFile, error.getMessage());
+        }
     }
 
     private void bumpTree() {

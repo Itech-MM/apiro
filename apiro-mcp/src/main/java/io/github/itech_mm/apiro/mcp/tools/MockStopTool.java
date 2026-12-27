@@ -35,6 +35,11 @@ public final class MockStopTool implements McpTool {
     }
 
     @Override
+    public boolean idempotent() {
+        return true;
+    }
+
+    @Override
     public JsonObject inputSchema() {
         JsonObject props = new JsonObject();
         props.add("project", Schemas.string("Exposed project name."));

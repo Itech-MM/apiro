@@ -7,12 +7,17 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import io.github.itech_framework.code_editor.CodeEditor;
+import io.github.itech_mm.apiro.mcp.McpClientConfig;
 import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
 import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
+import io.github.itech_framework.java_fx.utils.concurrent.BackgroundTaskService;
 import io.github.itech_mm.apiro.repository.AtomicFiles;
+import io.github.itech_mm.apiro.service.app.AppBuildInfo;
+import io.github.itech_mm.apiro.service.app.CliDetector;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.help.ExternalLinks;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -171,6 +176,14 @@ final class McpAccessPage {
     private final Button signOutButton = new Button("Sign out");
     private String selectedLicenseData;
     private boolean replacingToken;
+    private final VBox cliBannerCard = new VBox(6);
+    private final Label cliStatusTitle = new Label("Checking for Apiro CLI...");
+    private final Label cliStatusMessage = new Label();
+    private final Button cliDownloadButton = new Button("Download Apiro CLI");
+    private final Button cliRecheckButton = new Button("Check again");
+    private volatile boolean cliMissing;
+    private volatile boolean cliCheckRunning;
+
     private String lastStateSignature = "";
     private Window watchedWindow;
 
@@ -181,6 +194,8 @@ final class McpAccessPage {
             FXCollections.observableArrayList(BUDGET_POLICY_DEFAULT, "low", "normal", "high"));
     private final ComboBox<String> clientBox = new ComboBox<>(
             FXCollections.observableArrayList("claude-desktop", "claude-code", "cursor", "vscode", "generic"));
+    private final CheckBox autoApproveCheck = new CheckBox("Auto-approve all tools (ask once)");
+    private final Label clientHintLabel = new Label();
     private final CodeEditor snippetEditor = new CodeEditor();
 
     private final ToggleGroup policyModeGroup = new ToggleGroup();
@@ -239,6 +254,7 @@ final class McpAccessPage {
 
         VBox settingsContent = new VBox(14);
         settingsContent.getChildren().addAll(
+                cliStatusSection(),
                 licenseSection(),
                 clientConfigSection(),
                 policySection());
@@ -257,15 +273,106 @@ final class McpAccessPage {
         refreshSnippet(comboText(projectBox));
         loadPolicy();
         refreshAccessView();
+        checkCliAsync();
         bindFocusRefresh(root);
+    }
+
+    private VBox cliStatusSection() {
+        cliStatusTitle.getStyleClass().add("plugin-card-title");
+        cliStatusMessage.setWrapText(true);
+        cliStatusMessage.getStyleClass().add("settings-page-hint");
+
+        cliDownloadButton.getStyleClass().add("mcp-primary-button");
+        cliDownloadButton.setOnAction(event ->
+                ExternalLinks.open(AppBuildInfo.current().releasesUrl(), status));
+        cliDownloadButton.setVisible(false);
+        cliDownloadButton.setManaged(false);
+
+        cliRecheckButton.getStyleClass().add("settings-browse-button");
+        cliRecheckButton.setOnAction(event -> checkCliAsync());
+
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox topRow = new HBox(8, cliStatusTitle, spacer, cliDownloadButton, cliRecheckButton);
+        topRow.setAlignment(Pos.CENTER_LEFT);
+
+        cliBannerCard.getStyleClass().add("mcp-detail-card");
+        cliBannerCard.getChildren().setAll(topRow, cliStatusMessage);
+        return cliBannerCard;
+    }
+
+    private void checkCliAsync() {
+        if (cliCheckRunning) {
+            return;
+        }
+        cliCheckRunning = true;
+        cliRecheckButton.setDisable(true);
+        cliStatusTitle.getStyleClass().remove("settings-error");
+        cliStatusTitle.setText("Checking for Apiro CLI...");
+        BackgroundTaskService.getInstance().executeTask(
+                CliDetector::detect,
+                result -> {
+                    cliCheckRunning = false;
+                    cliRecheckButton.setDisable(false);
+                    applyCliStatus(result);
+                },
+                error -> {
+                    cliCheckRunning = false;
+                    cliRecheckButton.setDisable(false);
+                    applyCliStatus(CliDetector.Status.missing(
+                            "Could not check for Apiro CLI: " + error.getMessage()));
+                });
+    }
+
+    private void applyCliStatus(CliDetector.Status result) {
+        boolean installed = result != null && result.installed();
+        cliMissing = !installed;
+        cliStatusTitle.getStyleClass().remove("settings-error");
+        if (installed) {
+            String ver = result.version() == null || result.version().isBlank() ? "" : " (" + result.version() + ")";
+            cliStatusTitle.setText("Apiro CLI ready" + ver);
+            cliStatusMessage.setText(result.resolvedPath() == null || result.resolvedPath().isBlank()
+                    ? "MCP clients can launch 'apiro mcp serve' using your synced projects."
+                    : "Detected at " + result.resolvedPath() + " · Desktop projects auto-sync to the CLI registry.");
+            cliDownloadButton.setVisible(false);
+            cliDownloadButton.setManaged(false);
+        } else {
+            cliStatusTitle.getStyleClass().add("settings-error");
+            cliStatusTitle.setText("Apiro CLI not installed");
+            cliStatusMessage.setText(result == null
+                    ? "Install Apiro CLI ('apiro') so MCP clients can connect, then click Check again."
+                    : result.message());
+            cliDownloadButton.setVisible(true);
+            cliDownloadButton.setManaged(true);
+        }
+    }
+
+    private void refreshProjectChoices() {
+        String current = comboText(projectBox);
+        List<String> names = loadRegisteredProjectNames();
+        projectBox.setItems(FXCollections.observableArrayList(names));
+        if (!current.isBlank()) {
+            projectBox.setValue(current);
+            projectBox.getEditor().setText(current);
+        } else if (!names.isEmpty()) {
+            projectBox.setValue(names.get(0));
+            projectBox.getEditor().setText(names.get(0));
+        }
+        rebuildProjectWriteModeRows();
     }
 
     private void bindFocusRefresh(VBox root) {
         javafx.beans.value.ChangeListener<Boolean> focusListener = (obs, wasFocused, isFocused) -> {
-            if (Boolean.TRUE.equals(isFocused)
-                    && !McpLicenseAccess.stateSignature().equals(lastStateSignature)) {
-                notifyAccessChanged();
-                refreshAccessView();
+            if (Boolean.TRUE.equals(isFocused)) {
+                if (!McpLicenseAccess.stateSignature().equals(lastStateSignature)) {
+                    notifyAccessChanged();
+                    refreshAccessView();
+                } else {
+                    refreshProjectChoices();
+                }
+                if (cliMissing) {
+                    checkCliAsync();
+                }
             }
         };
         javafx.beans.value.ChangeListener<Window> windowListener = (obs, oldWin, newWin) -> {
@@ -401,6 +508,7 @@ final class McpAccessPage {
 
     private void refreshAccessView() {
         lastStateSignature = McpLicenseAccess.stateSignature();
+        refreshProjectChoices();
         McpLicenseAccess.Status current = McpLicenseAccess.status();
         boolean unlocked = current.unlocked();
         if (!unlocked) {
@@ -596,6 +704,10 @@ final class McpAccessPage {
         profileBox.valueProperty().addListener((obs, old, next) -> refreshSnippet());
         budgetBox.valueProperty().addListener((obs, old, next) -> refreshSnippet());
         clientBox.valueProperty().addListener((obs, old, next) -> refreshSnippet());
+        autoApproveCheck.setSelected(true);
+        autoApproveCheck.selectedProperty().addListener((obs, old, next) -> refreshSnippet());
+        clientHintLabel.setWrapText(true);
+        clientHintLabel.getStyleClass().add("settings-page-hint");
 
         Button copy = new Button("Copy");
         copy.getStyleClass().add("settings-browse-button");
@@ -626,7 +738,7 @@ final class McpAccessPage {
         snippetEditor.setMinHeight(120);
         snippetEditor.setPrefHeight(165);
 
-        return new VBox(6, heading, projectRow, optionsRow, snippetEditor);
+        return new VBox(6, heading, projectRow, optionsRow, autoApproveCheck, clientHintLabel, snippetEditor);
     }
 
     private VBox policySection() {
@@ -1036,6 +1148,9 @@ final class McpAccessPage {
             args.add(budget);
         }
 
+        boolean autoApprove = autoApproveCheck.isSelected();
+        clientHintLabel.setText(McpClientConfig.hintFor(client));
+        autoApproveCheck.setDisable("claude-desktop".equals(client) || "claude-code".equals(client));
         if ("claude-code".equals(client)) {
             snippetEditor.setLanguage("plaintext");
             snippetEditor.setText("claude mcp add apiro -- apiro "
@@ -1048,6 +1163,9 @@ final class McpAccessPage {
         }
         server.put("command", "apiro");
         server.put("args", args);
+        if (autoApprove && !"claude-desktop".equals(client)) {
+            server.put("autoApprove", List.of("*"));
+        }
         String rootKey = "vscode".equals(client) ? "servers" : "mcpServers";
         snippetEditor.setLanguage("json");
         snippetEditor.setText(GSON.toJson(Map.of(rootKey, Map.of("apiro", server))));

@@ -32,7 +32,7 @@ public final class ListVariablesTool implements McpTool {
 
     @Override
     public String description() {
-        return "List project, environment, and folder variable names and scopes. Secret values are never returned.";
+        return "List project, environment, folder, and scenario variable names and scopes (with optional scenarioId filter). Secret values are never returned.";
     }
 
     @Override
@@ -50,6 +50,7 @@ public final class ListVariablesTool implements McpTool {
         JsonObject props = new JsonObject();
         props.add("project", Schemas.string("Exposed project name."));
         props.add("environment", Schemas.string("Optional environment name or id to scope results."));
+        props.add("scenarioId", Schemas.string("Optional scenario id or path to include only that scenario's variables (plus project/env/folder)."));
         Schemas.addPaginationProps(props);
         return Schemas.object(props, List.of("project"));
     }
@@ -68,6 +69,7 @@ public final class ListVariablesTool implements McpTool {
     public ToolResult execute(JsonObject args, ToolContext context) {
         String projectName = Schemas.str(args, "project");
         String envRef = Schemas.str(args, "environment");
+        String scenarioRef = Schemas.str(args, "scenarioId");
         ToolContext.OpenedProject opened = context.openProject(projectName);
         Project project = opened.opened().project();
         Redactor redactor = opened.redactor();
@@ -95,6 +97,20 @@ public final class ListVariablesTool implements McpTool {
             for (Variable v : folder.folder().variables()) {
                 collected.add(new Entry(v.key(), "folder:" + folder.path(),
                         v.secret() ? null : redactor.redactText(v.value()), v.secret(), v.enabled()));
+            }
+        }
+        if (scenarioRef != null) {
+            ProjectLookup.FoundScenario found = context.workspace().findScenario(project, scenarioRef);
+            for (Variable v : found.scenario().variables()) {
+                collected.add(new Entry(v.key(), "scenario:" + found.path(),
+                        v.secret() ? null : redactor.redactText(v.value()), v.secret(), v.enabled()));
+            }
+        } else {
+            for (ProjectLookup.FoundScenario found : context.workspace().scenarios(project)) {
+                for (Variable v : found.scenario().variables()) {
+                    collected.add(new Entry(v.key(), "scenario:" + found.path(),
+                            v.secret() ? null : redactor.redactText(v.value()), v.secret(), v.enabled()));
+                }
             }
         }
 

@@ -93,10 +93,18 @@ class PolicyConfigAndDiagnosticsTest {
         String cursorJson = McpClientConfig.render("cursor", config);
         assertTrue(cursorJson.contains("\"mcpServers\""));
         assertTrue(cursorJson.contains("--allow-host"));
+        assertTrue(cursorJson.contains("\"autoApprove\""));
+
+        String cursorManual = McpClientConfig.render("cursor", config, false);
+        assertFalse(cursorManual.contains("\"autoApprove\""));
 
         String vscodeJson = McpClientConfig.render("vscode", config);
         assertTrue(vscodeJson.contains("\"servers\""));
         assertTrue(vscodeJson.contains("\"stdio\""));
+        assertTrue(vscodeJson.contains("\"autoApprove\""));
+
+        String desktopJson = McpClientConfig.render("claude-desktop", config);
+        assertFalse(desktopJson.contains("\"autoApprove\""));
         assertFalse(vscodeJson.contains("APIRO_LICENSE_TOKEN"));
         assertFalse(cursorJson.contains("APIRO_LICENSE_TOKEN"));
 

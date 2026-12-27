@@ -18,6 +18,7 @@ import io.github.itech_mm.apiro.service.assist.ProposalBackupStore;
 import io.github.itech_mm.apiro.model.Assertion;
 import io.github.itech_mm.apiro.model.AuthType;
 import io.github.itech_mm.apiro.model.BodyType;
+import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.MockMatch;
@@ -529,6 +530,88 @@ class ProposalToolsTest {
         Optional<Project> restored = ProposalBackupStore.at(f.home()).load("shop", backupId, current.state());
         assertTrue(restored.isPresent());
         assertEquals(originalHash, ProposalValidator.projectHash(restored.get()));
+    }
+
+    @Test
+    void scenarioVariablesAndDatasetAreExposedAndEditableViaProposals() throws Exception {
+        Fixture f = createFixture(Profile.BUILD, true);
+        ScenarioItem baseScenario = new ScenarioItem(
+                "s-vars", "Vars Flow",
+                List.of(Variable.of("userId", "42")),
+                List.of(), List.of(), null,
+                DatasetConfig.ofFile("data/users.csv"));
+        ProjectStore.Opened opened = ProjectStore.open(f.projectFile());
+        List<io.github.itech_mm.apiro.model.ProjectItem> nextItems = new java.util.ArrayList<>(opened.project().items());
+        nextItems.add(baseScenario);
+        ProjectStore.save(opened.project().withItems(nextItems), opened.state(), f.projectFile());
+
+        // apiro_list_variables includes scenario scope and filters by scenarioId
+        JsonObject listArgs = new JsonObject();
+        listArgs.addProperty("project", "shop");
+        listArgs.addProperty("scenarioId", "s-vars");
+        JsonObject listData = callTool(f.server(), "apiro_list_variables", listArgs)
+                .getAsJsonObject("structuredContent");
+        JsonArray vars = listData.getAsJsonArray("variables");
+        boolean foundScenarioVar = false;
+        for (int i = 0; i < vars.size(); i++) {
+            JsonObject v = vars.get(i).getAsJsonObject();
+            if ("userId".equals(v.get("name").getAsString())
+                    && v.get("scope").getAsString().startsWith("scenario:")) {
+                foundScenarioVar = true;
+            }
+        }
+        assertTrue(foundScenarioVar);
+
+        // apiro_explain_variable resolves scenario scope & notes configured dataset
+        JsonObject explainArgs = new JsonObject();
+        explainArgs.addProperty("project", "shop");
+        explainArgs.addProperty("scenarioId", "s-vars");
+        explainArgs.addProperty("name", "userId");
+        JsonObject explainData = callTool(f.server(), "apiro_explain_variable", explainArgs)
+                .getAsJsonObject("structuredContent");
+        assertTrue(explainData.get("found").getAsBoolean());
+        assertEquals("scenario:Vars Flow", explainData.get("winnerScope").getAsString());
+        assertEquals("42", explainData.get("winnerValue").getAsString());
+        assertTrue(explainData.getAsJsonArray("trace").toString().contains("\"dataset\""));
+
+        // apiro_show_scenario returns full datasetConfig
+        JsonObject showArgs = new JsonObject();
+        showArgs.addProperty("project", "shop");
+        showArgs.addProperty("scenarioId", "s-vars");
+        JsonObject showData = callTool(f.server(), "apiro_show_scenario", showArgs)
+                .getAsJsonObject("structuredContent");
+        assertEquals("data/users.csv", showData.get("dataset").getAsString());
+        assertEquals("data/users.csv", showData.getAsJsonObject("datasetConfig").get("filePath").getAsString());
+        assertTrue(showData.getAsJsonObject("datasetConfig").get("hasHeader").getAsBoolean());
+
+        // SetVariable with scenarioId updates scenario.variables() cleanly
+        JsonObject payload = new JsonObject();
+        payload.addProperty("scenarioId", "s-vars");
+        payload.addProperty("key", "role");
+        payload.addProperty("value", "admin");
+        ProposedChange setScenVar = new ProposedChange("sv1", ProposedChange.SET_VARIABLE, "Set role", "s-vars", payload);
+        Project current = ProjectStore.open(f.projectFile()).project();
+        Validation ok = ProposalValidator.validate(current, List.of(setScenVar));
+        assertTrue(ok.valid());
+        Project updated = ProposalApplier.applyAll(current, List.of(setScenVar));
+        ScenarioItem updatedScenario = (ScenarioItem) updated.findItem("s-vars").orElseThrow();
+        assertTrue(updatedScenario.variables().stream()
+                .anyMatch(v -> v.key().equals("role") && v.value().equals("admin")));
+        assertEquals("data/users.csv", updatedScenario.dataset().filePath());
+
+        // CreateScenario rejects secret variables
+        JsonObject secretVar = new JsonObject();
+        secretVar.addProperty("key", "apiKey");
+        secretVar.addProperty("value", "raw-secret");
+        secretVar.addProperty("secret", true);
+        JsonArray badVars = new JsonArray();
+        badVars.add(secretVar);
+        JsonObject badCreate = new JsonObject();
+        badCreate.addProperty("name", "Bad");
+        badCreate.add("variables", badVars);
+        Validation rejected = ProposalValidator.validate(current,
+                List.of(new ProposedChange("cs1", ProposedChange.CREATE_SCENARIO, "Bad", "", badCreate)));
+        assertFalse(rejected.valid());
     }
 
     private static JsonObject callTool(McpServer server, String name, JsonObject args) {

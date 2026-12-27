@@ -67,6 +67,11 @@ public final class RunScenarioTool implements McpTool {
     }
 
     @Override
+    public boolean openWorld() {
+        return true;
+    }
+
+    @Override
     public JsonObject inputSchema() {
         JsonObject props = new JsonObject();
         props.add("project", Schemas.string("Exposed project name."));

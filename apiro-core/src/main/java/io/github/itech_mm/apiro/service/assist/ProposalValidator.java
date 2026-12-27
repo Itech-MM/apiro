@@ -139,6 +139,10 @@ public final class ProposalValidator {
                 }
                 case ProposedChange.SET_VARIABLE -> {
                     requireText(payload, "key", prefix, errors);
+                    String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
+                    if (!scenarioId.isBlank() && !hasScenario(project, scenarioId) && !pendingScenarioIds.contains(scenarioId)) {
+                        errors.add(prefix + "unknown scenarioId '" + scenarioId + "'.");
+                    }
                     if (isTrue(payload, "secret")) {
                         errors.add(prefix + "secret variables cannot be set by MCP proposals. Ask the human to run 'apiro var set --secret' or edit in the desktop app.");
                     }
@@ -146,6 +150,7 @@ public final class ProposalValidator {
                 case ProposedChange.CREATE_SCENARIO -> {
                     requireText(payload, "name", prefix, errors);
                     validateOnFailure(optText(payload, "onFailure"), prefix, errors);
+                    rejectSecretVariables(payload, "variables", prefix, errors);
                     String id = optText(payload, "id");
                     if (id != null) {
                         pendingScenarioIds.add(id);

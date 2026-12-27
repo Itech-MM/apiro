@@ -5,6 +5,7 @@ import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
+import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Variable;
 import io.github.itech_mm.apiro.repository.LocalState;
 import io.github.itech_mm.apiro.service.project.Inheritance;
@@ -42,6 +43,17 @@ public final class VariableTrace {
             String requestId,
             String rawName,
             Map<String, String> overrides) {
+        return explain(project, state, environmentId, requestId, null, rawName, overrides);
+    }
+
+    public static Result explain(
+            Project project,
+            LocalState state,
+            String environmentId,
+            String requestId,
+            String scenarioId,
+            String rawName,
+            Map<String, String> overrides) {
         String name = normalize(rawName);
         List<Step> steps = new ArrayList<>();
         String winnerScope = "";
@@ -58,6 +70,37 @@ public final class VariableTrace {
             winnerValue = shown;
         } else {
             steps.add(new Step("override", "call", "ABSENT", null, false, false));
+        }
+
+        if (scenarioId != null && !scenarioId.isBlank()) {
+            ScenarioItem scenario = findScenario(project.items(), scenarioId).orElse(null);
+            if (scenario == null) {
+                steps.add(new Step("scenario", scenarioId, "ABSENT", null, false, false));
+            } else {
+                Variable scenVar = findVar(scenario.variables(), name);
+                if (scenVar == null) {
+                    steps.add(new Step("scenario", scenario.name(), "ABSENT", null, false, false));
+                } else if (!scenVar.enabled()) {
+                    sawDisabled = true;
+                    steps.add(new Step("scenario", scenario.name(), "DISABLED",
+                            scenVar.secret() ? MASK : scenVar.value(), scenVar.secret(), false));
+                } else if (scenVar.secret() && scenVar.value().isEmpty()) {
+                    sawEmptySecret = true;
+                    steps.add(new Step("scenario", scenario.name(), "EMPTY_SECRET", MASK, true, true));
+                } else {
+                    String shown = scenVar.secret() ? MASK : scenVar.value();
+                    steps.add(new Step("scenario", scenario.name(), "FOUND", shown, scenVar.secret(), true));
+                    if (winnerScope.isEmpty()) {
+                        winnerScope = "scenario:" + scenario.name();
+                        winnerValue = shown;
+                        winnerSecret = scenVar.secret();
+                    }
+                }
+                if (scenario.dataset() != null && scenario.dataset().isConfigured()) {
+                    steps.add(new Step("dataset", scenario.name(), "CONFIGURED",
+                            scenario.dataset().filePath(), false, true));
+                }
+            }
         }
 
         List<Folder> folders = foldersAround(project.items(), requestId).orElse(List.of());
@@ -194,7 +237,7 @@ public final class VariableTrace {
         } else if (env.isEmpty()) {
             reason = "Variable '" + name + "' is not defined and no environment was selected.";
         } else {
-            reason = "Variable '" + name + "' is not defined in override, folder, captured, environment, project, computed, or dynamic scopes.";
+            reason = "Variable '" + name + "' is not defined in override, scenario, folder, captured, environment, project, computed, or dynamic scopes.";
         }
         return new Result(name, found, winnerScope, winnerValue, winnerSecret, reason, Collections.unmodifiableList(steps));
     }
@@ -237,6 +280,25 @@ public final class VariableTrace {
                     path.add(folder);
                     path.addAll(nested.get());
                     return Optional.of(path);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<ScenarioItem> findScenario(List<ProjectItem> items, String targetId) {
+        if (targetId == null || targetId.isBlank() || items == null) {
+            return Optional.empty();
+        }
+        for (ProjectItem item : items) {
+            if (item instanceof ScenarioItem scenario
+                    && (scenario.id().equals(targetId) || scenario.name().equalsIgnoreCase(targetId))) {
+                return Optional.of(scenario);
+            }
+            if (item instanceof Folder folder) {
+                Optional<ScenarioItem> nested = findScenario(folder.items(), targetId);
+                if (nested.isPresent()) {
+                    return nested;
                 }
             }
         }
