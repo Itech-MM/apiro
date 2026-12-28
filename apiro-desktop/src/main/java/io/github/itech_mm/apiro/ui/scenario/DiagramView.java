@@ -128,11 +128,14 @@ final class DiagramView extends StackPane {
     private static final double GAP = 84;
     private static final double ROW_GAP = 72;
     private static final double GRAPH_GAP = 196;
+    private static final double GRAPH_WRAP_GAP = 148;
     private static final double GRAPH_ROW_GAP = 112;
     private static final double MARGIN = 44;
     private static final double TARGET_ZOOM = 0.8;
     private static final int MIN_COLUMNS = 2;
     private static final int MAX_COLUMNS = 8;
+    private static final int MIN_WRAP_COLUMNS = 2;
+    private static final int MAX_WRAP_COLUMNS = 5;
     private static final double MIN_ZOOM = 0.25;
     private static final double MAX_ZOOM = 2.5;
     private static final double INITIAL_FLOOR = 0.6;
@@ -145,6 +148,8 @@ final class DiagramView extends StackPane {
     private final CubicCurve wirePreview = new CubicCurve();
     private final Pane viewport = new Pane();
     private final Canvas grid = new Canvas();
+    private final Button layoutButton = tool("");
+    private DiagramLayout.FlowMode layoutMode = loadLayoutMode();
     private final Button gridButton = tool("");
     private GridMode gridMode = loadGridMode();
     private final Group world = new Group();
@@ -193,6 +198,7 @@ final class DiagramView extends StackPane {
 
     private static final String GRID_KEY = "diagramGrid";
     private static final String FOLLOW_KEY = "diagramFollowStep";
+    private static final String LAYOUT_MODE_KEY = "diagramLayoutMode";
     private static final Color GRID_DOT = Color.rgb(128, 128, 128, 0.40);
     private static final Color GRID_DOT_MAJOR = Color.rgb(128, 128, 128, 0.65);
     private static final Color GRID_LINE = Color.rgb(128, 128, 128, 0.16);
@@ -219,6 +225,7 @@ final class DiagramView extends StackPane {
     private boolean resolvingBadges;
     private boolean badgeOverlapQueued;
     private int cols = 4;
+    private int wrapCols = 4;
 
     DiagramView(StepCell.Support support, Consumer<String> onSelect, Actions actions) {
         this.support = support;
@@ -275,6 +282,20 @@ final class DiagramView extends StackPane {
         grid.widthProperty().addListener((obs, oldValue, newValue) -> drawGrid());
         grid.heightProperty().addListener((obs, oldValue, newValue) -> drawGrid());
         viewport.getChildren().addAll(grid, world);
+        layoutButton.setText(layoutLabel(layoutMode));
+        layoutButton.setTooltip(new Tooltip("Switch branching layout: Wrap, Horizontal, or Vertical"));
+        layoutButton.setVisible(false);
+        layoutButton.setManaged(false);
+        layoutButton.setOnAction(event -> {
+            DiagramLayout.FlowMode[] values = DiagramLayout.FlowMode.values();
+            layoutMode = values[(layoutMode.ordinal() + 1) % values.length];
+            layoutButton.setText(layoutLabel(layoutMode));
+            saveLayoutMode();
+            if (graphMode && scenario != null) {
+                relayout();
+                fit(MIN_ZOOM);
+            }
+        });
         gridButton.setText(gridMode.label);
         updateGridTooltip();
         gridButton.setOnAction(event -> {
@@ -315,6 +336,7 @@ final class DiagramView extends StackPane {
         zoomLabel.getStyleClass().add("muted");
         zoomLabel.setMinWidth(44);
         zoomLabel.setAlignment(Pos.CENTER);
+        zoomLabel.setTooltip(new Tooltip("Scroll to pan, Shift+scroll horizontally, Ctrl/Cmd+scroll to zoom"));
         zoomOut.setOnAction(event -> zoomAt(viewport.getWidth() / 2, viewport.getHeight() / 2, 1 / 1.2));
         zoomIn.setOnAction(event -> zoomAt(viewport.getWidth() / 2, viewport.getHeight() / 2, 1.2));
         fit.setOnAction(event -> fit(MIN_ZOOM));
@@ -327,7 +349,7 @@ final class DiagramView extends StackPane {
         arrangeButton.setVisible(false);
         arrangeButton.setManaged(false);
         Region zoomSep = toolSeparator();
-        zoomTools = new HBox(2, zoomOut, zoomLabel, zoomIn, zoomSep, fit, gridButton, arrangeButton);
+        zoomTools = new HBox(2, zoomOut, zoomLabel, zoomIn, zoomSep, fit, layoutButton, gridButton, arrangeButton);
         HBox tools = zoomTools;
         tools.setAlignment(Pos.CENTER);
         tools.getStyleClass().add("diagram-tools");
@@ -438,8 +460,25 @@ final class DiagramView extends StackPane {
         });
         viewport.setOnMouseReleased(event -> viewport.setCursor(Cursor.DEFAULT));
         viewport.setOnScroll(event -> {
-            if (event.getDeltaY() != 0) {
-                zoomAt(event.getX(), event.getY(), event.getDeltaY() > 0 ? 1.1 : 1 / 1.1);
+            boolean zoomModifier = event.isShortcutDown() || event.isControlDown();
+            DiagramLayout.ScrollAction action = DiagramLayout.resolveScroll(
+                    event.getDeltaX(), event.getDeltaY(), zoomModifier, event.isShiftDown());
+            if (action.zoom()) {
+                if (action.zoomFactor() != 1.0) {
+                    zoomAt(event.getX(), event.getY(), action.zoomFactor());
+                }
+            } else if (action.dx() != 0 || action.dy() != 0) {
+                stopPanAnimation();
+                panX += action.dx();
+                panY += action.dy();
+                apply();
+            }
+            event.consume();
+        });
+        viewport.setOnZoom(event -> {
+            double factor = event.getZoomFactor();
+            if (factor > 0 && Double.isFinite(factor) && factor != 1.0) {
+                zoomAt(event.getX(), event.getY(), factor);
             }
             event.consume();
         });
@@ -655,11 +694,14 @@ final class DiagramView extends StackPane {
 
     private void relayout() {
         boolean manual = hasManualPositions();
+        layoutButton.setVisible(graphMode);
+        layoutButton.setManaged(graphMode);
         arrangeButton.setVisible(manual);
         arrangeButton.setManaged(manual);
         if (graphMode && scenario != null) {
+            double gapX = layoutMode == DiagramLayout.FlowMode.WRAP ? GRAPH_WRAP_GAP : GRAPH_GAP;
             DiagramLayout.GraphLayout layout = DiagramLayout.graphLayout(scenario, NODE_WIDTH, NODE_HEIGHT,
-                    GRAPH_GAP, GRAPH_ROW_GAP);
+                    gapX, GRAPH_ROW_GAP, layoutMode, wrapCols);
             for (StepNode node : nodes.values()) {
                 DiagramLayout.Point point = layout.positions().get(node.step.id());
                 double x = node.step.hasManualPosition() ? node.step.x() : point == null ? 0 : point.x();
@@ -1007,7 +1049,8 @@ final class DiagramView extends StackPane {
             }
         }
         DiagramRouter.Route route = DiagramRouter.route(rectOf(fromNode), rectOf(toNode), obstacles,
-                new DiagramRouter.Spec(0, 1, 0, 1, 2, 2, true), lanes);
+                new DiagramRouter.Spec(0, 1, 0, 1, 2, 2, true), lanes,
+                graphMode && layoutMode == DiagramLayout.FlowMode.VERTICAL);
         Path curve = new Path();
         curve.getElements().setAll(pathElements(route));
         curve.setFill(null);
@@ -1081,6 +1124,14 @@ final class DiagramView extends StackPane {
         double contentWidth;
         double contentHeight;
         if ((graphMode || hasManualPositions()) && scenario != null) {
+            if (graphMode && layoutMode == DiagramLayout.FlowMode.WRAP && !hasManualPositions()) {
+                int nextWrapCols = DiagramLayout.columns(width, TARGET_ZOOM, MARGIN, NODE_WIDTH, GRAPH_WRAP_GAP,
+                        MIN_WRAP_COLUMNS, MAX_WRAP_COLUMNS);
+                if (nextWrapCols != wrapCols) {
+                    wrapCols = nextWrapCols;
+                    relayout();
+                }
+            }
             minX = Double.POSITIVE_INFINITY;
             minY = Double.POSITIVE_INFINITY;
             double maxX = Double.NEGATIVE_INFINITY;
@@ -1158,6 +1209,30 @@ final class DiagramView extends StackPane {
     private void saveFollowMode() {
         try {
             Preferences.userNodeForPackage(DiagramView.class).putBoolean(FOLLOW_KEY, followButton.isSelected());
+        } catch (RuntimeException error) {
+        }
+    }
+
+    private static String layoutLabel(DiagramLayout.FlowMode mode) {
+        return switch (mode) {
+            case WRAP -> "Layout: Wrap";
+            case HORIZONTAL -> "Layout: Horizontal";
+            case VERTICAL -> "Layout: Vertical";
+        };
+    }
+
+    private static DiagramLayout.FlowMode loadLayoutMode() {
+        try {
+            return DiagramLayout.FlowMode.valueOf(
+                    Preferences.userNodeForPackage(DiagramView.class).get(LAYOUT_MODE_KEY, "WRAP"));
+        } catch (RuntimeException error) {
+            return DiagramLayout.FlowMode.WRAP;
+        }
+    }
+
+    private void saveLayoutMode() {
+        try {
+            Preferences.userNodeForPackage(DiagramView.class).put(LAYOUT_MODE_KEY, layoutMode.name());
         } catch (RuntimeException error) {
         }
     }
@@ -1556,7 +1631,8 @@ final class DiagramView extends StackPane {
                 boolean after = edge != null && (edge.condition().isElse() || priorityIndex > 0);
                 route = DiagramRouter.route(rectOf(fn), rectOf(tn), obstacles,
                         new DiagramRouter.Spec(priorityIndex, outgoingCount, incomingIndex, incomingCount,
-                                pairIndex, pairTotal, after), lanes);
+                                pairIndex, pairTotal, after), lanes,
+                        graphMode && layoutMode == DiagramLayout.FlowMode.VERTICAL);
             } else {
                 route = linearRoute();
             }
@@ -2095,6 +2171,13 @@ final class DiagramView extends StackPane {
         }
 
         void placeGraphPorts() {
+            if (graphMode && layoutMode == DiagramLayout.FlowMode.VERTICAL) {
+                place(portIn, Pos.TOP_CENTER);
+                if (!step.isEnd()) {
+                    place(portOut, Pos.BOTTOM_CENTER);
+                }
+                return;
+            }
             place(portIn, step.isEnd() ? Pos.TOP_CENTER : Pos.CENTER_LEFT);
             if (!step.isEnd()) {
                 place(portOut, Pos.CENTER_RIGHT);

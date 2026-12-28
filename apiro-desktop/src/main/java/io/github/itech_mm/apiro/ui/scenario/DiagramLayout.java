@@ -17,6 +17,10 @@ import java.util.Set;
 
 final class DiagramLayout {
 
+    enum FlowMode {
+        WRAP, HORIZONTAL, VERTICAL
+    }
+
     record Point(double x, double y) {
     }
 
@@ -130,9 +134,15 @@ final class DiagramLayout {
 
     static GraphLayout graphLayout(ScenarioItem scenario, double nodeWidth, double nodeHeight, double gapX,
                                    double gapY) {
+        return graphLayout(scenario, nodeWidth, nodeHeight, gapX, gapY, FlowMode.HORIZONTAL, 0);
+    }
+
+    static GraphLayout graphLayout(ScenarioItem scenario, double nodeWidth, double nodeHeight, double gapX,
+                                   double gapY, FlowMode mode, int maxBandColumns) {
         if (scenario == null || scenario.steps().isEmpty()) {
             return new GraphLayout(Map.of(), nodeWidth, nodeHeight);
         }
+        FlowMode resolvedMode = mode == null ? FlowMode.HORIZONTAL : mode;
         Map<String, String> attachedGrounds = attachedGroundParents(scenario);
         List<Step> steps = attachedGrounds.isEmpty()
                 ? scenario.steps()
@@ -168,8 +178,21 @@ final class DiagramLayout {
         double componentGap = Math.max(gapY * 1.35, 96.0);
 
         for (List<String> component : components) {
-            GraphLayout part = layoutComponent(component, outgoing, stepOrder,
-                    nodeWidth, nodeHeight, gapX, gapY);
+            GraphLayout part;
+            if (resolvedMode == FlowMode.VERTICAL) {
+                GraphLayout transposed = layoutComponent(component, outgoing, stepOrder,
+                        nodeHeight, nodeWidth, gapY, gapX, 0);
+                Map<String, Point> swapped = new LinkedHashMap<>();
+                for (Map.Entry<String, Point> entry : transposed.positions().entrySet()) {
+                    Point p = entry.getValue();
+                    swapped.put(entry.getKey(), new Point(p.y(), p.x()));
+                }
+                part = new GraphLayout(swapped, transposed.height(), transposed.width());
+            } else {
+                int bandCols = resolvedMode == FlowMode.WRAP ? maxBandColumns : 0;
+                part = layoutComponent(component, outgoing, stepOrder,
+                        nodeWidth, nodeHeight, gapX, gapY, bandCols);
+            }
             for (Map.Entry<String, Point> entry : part.positions().entrySet()) {
                 Point p = entry.getValue();
                 positions.put(entry.getKey(), new Point(p.x(), p.y() + nextY));
@@ -293,7 +316,8 @@ final class DiagramLayout {
 
     private static GraphLayout layoutComponent(List<String> component, Map<String, List<Edge>> outgoing,
                                                Map<String, Integer> stepOrder,
-                                               double nodeWidth, double nodeHeight, double gapX, double gapY) {
+                                               double nodeWidth, double nodeHeight, double gapX, double gapY,
+                                               int maxBandColumns) {
         Set<String> compSet = new HashSet<>(component);
         Set<String> verticalPairs = findBypassVerticalEdges(component, compSet, outgoing);
         Map<String, List<Edge>> rankOut = new HashMap<>();
@@ -433,6 +457,46 @@ final class DiagramLayout {
             }
         }
 
+        if (maxBandColumns > 0 && maxCol + 1 > maxBandColumns) {
+            List<int[]> bands = splitBands(maxCol, columns, outgoing, compSet, rank, dummies, maxBandColumns);
+            Map<String, Point> positions = new LinkedHashMap<>();
+            double maxWidth = nodeWidth;
+            double nextBandY = 0;
+            double bandGap = Math.max(gapY * 1.35, 144.0);
+            for (int[] band : bands) {
+                int startCol = band[0];
+                int endCol = band[1];
+                double bandMinY = Double.POSITIVE_INFINITY;
+                double bandMaxY = Double.NEGATIVE_INFINITY;
+                for (int col = startCol; col <= endCol; col++) {
+                    for (String id : columns.getOrDefault(col, List.of())) {
+                        if (!dummies.contains(id)) {
+                            double y = centerY.getOrDefault(id, 0.0) - nodeHeight / 2.0;
+                            bandMinY = Math.min(bandMinY, y);
+                            bandMaxY = Math.max(bandMaxY, y + nodeHeight);
+                        }
+                    }
+                }
+                if (bandMinY == Double.POSITIVE_INFINITY) {
+                    continue;
+                }
+                for (int col = startCol; col <= endCol; col++) {
+                    double x = (col - startCol) * (nodeWidth + gapX);
+                    for (String id : columns.getOrDefault(col, List.of())) {
+                        if (!dummies.contains(id)) {
+                            double y = centerY.getOrDefault(id, 0.0) - nodeHeight / 2.0 - bandMinY + nextBandY;
+                            positions.put(id, new Point(x, y));
+                        }
+                    }
+                }
+                double bandWidth = (endCol - startCol + 1) * nodeWidth + (endCol - startCol) * gapX;
+                maxWidth = Math.max(maxWidth, bandWidth);
+                nextBandY += (bandMaxY - bandMinY) + bandGap;
+            }
+            double totalHeight = Math.max(nodeHeight, nextBandY - bandGap);
+            return new GraphLayout(positions, maxWidth, totalHeight);
+        }
+
         double minY = Double.POSITIVE_INFINITY;
         double maxY = Double.NEGATIVE_INFINITY;
         for (String id : component) {
@@ -457,6 +521,62 @@ final class DiagramLayout {
         double totalWidth = Math.max(nodeWidth, (maxCol + 1) * nodeWidth + maxCol * gapX);
         double totalHeight = Math.max(nodeHeight, maxY - minY);
         return new GraphLayout(positions, totalWidth, totalHeight);
+    }
+
+    private static List<int[]> splitBands(int maxCol, Map<Integer, List<String>> columns,
+                                          Map<String, List<Edge>> outgoing, Set<String> compSet,
+                                          Map<String, Integer> rank, Set<String> dummies, int maxBandColumns) {
+        List<int[]> bands = new ArrayList<>();
+        int start = 0;
+        while (start <= maxCol) {
+            if (maxCol - start + 1 <= maxBandColumns) {
+                bands.add(new int[] {start, maxCol});
+                break;
+            }
+            int hardEnd = start + maxBandColumns - 1;
+            int minCut = Math.max(start + 1, hardEnd - 2);
+            int bestCut = hardEnd;
+            int bestScore = Integer.MAX_VALUE;
+            for (int cut = hardEnd; cut >= minCut; cut--) {
+                int realInCut = realCount(columns.getOrDefault(cut, List.of()), dummies);
+                int realInNext = realCount(columns.getOrDefault(cut + 1, List.of()), dummies);
+                int crossings = 0;
+                for (Map.Entry<String, List<Edge>> entry : outgoing.entrySet()) {
+                    String from = entry.getKey();
+                    int fromCol = rank.getOrDefault(from, 0);
+                    if (fromCol > cut || !compSet.contains(from)) {
+                        continue;
+                    }
+                    for (Edge edge : entry.getValue()) {
+                        String to = edge.to();
+                        if (compSet.contains(to) && rank.getOrDefault(to, 0) > cut) {
+                            crossings++;
+                        }
+                    }
+                }
+                int score = crossings * 10
+                        + (realInCut > 1 ? 4 : 0)
+                        + (realInNext > 1 ? 4 : 0)
+                        + (hardEnd - cut);
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestCut = cut;
+                }
+            }
+            bands.add(new int[] {start, bestCut});
+            start = bestCut + 1;
+        }
+        return bands;
+    }
+
+    private static int realCount(List<String> ids, Set<String> dummies) {
+        int count = 0;
+        for (String id : ids) {
+            if (!dummies.contains(id)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static Set<String> findBypassVerticalEdges(List<String> component, Set<String> compSet,
@@ -660,5 +780,26 @@ final class DiagramLayout {
             return Optional.empty();
         }
         return Optional.of(new Point(targetPanX, targetPanY));
+    }
+
+    record ScrollAction(boolean zoom, double dx, double dy, double zoomFactor) {
+    }
+
+    static ScrollAction resolveScroll(double deltaX, double deltaY, boolean zoomModifier, boolean shiftDown) {
+        if (zoomModifier) {
+            double delta = deltaY != 0 ? deltaY : deltaX;
+            if (delta == 0) {
+                return new ScrollAction(true, 0, 0, 1.0);
+            }
+            double clamped = Math.max(-240.0, Math.min(240.0, delta));
+            return new ScrollAction(true, 0, 0, Math.pow(1.0025, clamped));
+        }
+        double dx = deltaX;
+        double dy = deltaY;
+        if (shiftDown && dx == 0 && dy != 0) {
+            dx = dy;
+            dy = 0;
+        }
+        return new ScrollAction(false, dx, dy, 1.0);
     }
 }

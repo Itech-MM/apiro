@@ -210,4 +210,112 @@ class DiagramLayoutTest {
         assertEquals(0, layout.positions().get("o").x());
         assertTrue(layout.positions().get("o").y() > layout.positions().get("e").y() + H);
     }
+
+    @Test
+    void graphLayoutVerticalFlowsTopToBottomAndCentersMerges() {
+        Step a = new Step("a", "r1", "A", null, null, 0, null, 0, 0);
+        Step b = new Step("b", "r2", "B", null, null, 0, null, 0, 0);
+        Step c = new Step("c", "r3", "C", null, null, 0, null, 0, 0);
+        Step d = new Step("d", "r4", "D", null, null, 0, null, 0, 0);
+        ScenarioItem diamond = new ScenarioItem("sc", "Diamond", null, List.of(a, c, b, d),
+                List.of(
+                        Edge.of("a", "b", EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200")), "ok"),
+                        Edge.of("a", "c", EdgeCondition.ELSE, "else"),
+                        Edge.of("b", "d"),
+                        Edge.of("c", "d")),
+                null);
+
+        DiagramLayout.GraphLayout layout = DiagramLayout.graphLayout(diamond, W, H, G, V,
+                DiagramLayout.FlowMode.VERTICAL, 0);
+
+        DiagramLayout.Point pa = layout.positions().get("a");
+        DiagramLayout.Point pb = layout.positions().get("b");
+        DiagramLayout.Point pc = layout.positions().get("c");
+        DiagramLayout.Point pd = layout.positions().get("d");
+
+        assertEquals(0, pa.y());
+        assertEquals(H + V, pb.y());
+        assertEquals(H + V, pc.y());
+        assertEquals(2 * (H + V), pd.y());
+        assertTrue(pb.x() < pc.x());
+        assertEquals(pa.x(), pd.x(), 0.01);
+    }
+
+    @Test
+    void graphLayoutWrapSplitsLongChainIntoBandsAtCleanCuts() {
+        Step a = new Step("a", "r1", "A", null, null, 0, null, 0, 0);
+        Step b = new Step("b", "r2", "B", null, null, 0, null, 0, 0);
+        Step c = new Step("c", "r3", "C", null, null, 0, null, 0, 0);
+        Step d = new Step("d", "r4", "D", null, null, 0, null, 0, 0);
+        Step e = new Step("e", "r5", "E", null, null, 0, null, 0, 0);
+        Step f = new Step("f", "r6", "F", null, null, 0, null, 0, 0);
+        ScenarioItem flow = new ScenarioItem("sc", "LongDiamond", null, List.of(a, b, c, d, e, f),
+                List.of(
+                        Edge.of("a", "b", EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200")), "ok"),
+                        Edge.of("a", "c", EdgeCondition.ELSE, "else"),
+                        Edge.of("b", "d"),
+                        Edge.of("c", "d"),
+                        Edge.of("d", "e"),
+                        Edge.of("e", "f")),
+                null);
+
+        DiagramLayout.GraphLayout layout = DiagramLayout.graphLayout(flow, W, H, G, V,
+                DiagramLayout.FlowMode.WRAP, 3);
+
+        DiagramLayout.Point pa = layout.positions().get("a");
+        DiagramLayout.Point pd = layout.positions().get("d");
+        DiagramLayout.Point pe = layout.positions().get("e");
+        DiagramLayout.Point pf = layout.positions().get("f");
+
+        assertEquals(0, pa.x());
+        assertEquals(2 * (W + G), pd.x());
+        assertEquals(0, pe.x());
+        assertEquals(W + G, pf.x());
+        assertTrue(pe.y() > pd.y() + H);
+        assertEquals(pe.y(), pf.y(), 0.01);
+        assertTrue(layout.width() <= 3 * W + 2 * G + 0.01);
+    }
+
+    @Test
+    void resolveScrollPansHorizontallyAndVerticallyByDefault() {
+        DiagramLayout.ScrollAction vertical = DiagramLayout.resolveScroll(0, -40, false, false);
+        assertFalse(vertical.zoom());
+        assertEquals(0, vertical.dx(), 1e-9);
+        assertEquals(-40, vertical.dy(), 1e-9);
+
+        DiagramLayout.ScrollAction diagonal = DiagramLayout.resolveScroll(-18, -24, false, false);
+        assertFalse(diagonal.zoom());
+        assertEquals(-18, diagonal.dx(), 1e-9);
+        assertEquals(-24, diagonal.dy(), 1e-9);
+    }
+
+    @Test
+    void resolveScrollMapsShiftWheelToHorizontalAndPreservesExistingHorizontalDelta() {
+        DiagramLayout.ScrollAction swapped = DiagramLayout.resolveScroll(0, -40, false, true);
+        assertFalse(swapped.zoom());
+        assertEquals(-40, swapped.dx(), 1e-9);
+        assertEquals(0, swapped.dy(), 1e-9);
+
+        DiagramLayout.ScrollAction nativeHorizontal = DiagramLayout.resolveScroll(-30, 0, false, true);
+        assertFalse(nativeHorizontal.zoom());
+        assertEquals(-30, nativeHorizontal.dx(), 1e-9);
+        assertEquals(0, nativeHorizontal.dy(), 1e-9);
+    }
+
+    @Test
+    void resolveScrollZoomsSmoothlyWithModifierAndClampsExtremeDeltas() {
+        DiagramLayout.ScrollAction in = DiagramLayout.resolveScroll(0, 40, true, false);
+        DiagramLayout.ScrollAction out = DiagramLayout.resolveScroll(0, -40, true, false);
+        DiagramLayout.ScrollAction clamped = DiagramLayout.resolveScroll(0, 1000, true, false);
+        DiagramLayout.ScrollAction horizontalZoom = DiagramLayout.resolveScroll(40, 0, true, false);
+        DiagramLayout.ScrollAction zero = DiagramLayout.resolveScroll(0, 0, true, false);
+
+        assertTrue(in.zoom());
+        assertTrue(in.zoomFactor() > 1.0);
+        assertTrue(out.zoomFactor() < 1.0);
+        assertEquals(1.0, in.zoomFactor() * out.zoomFactor(), 1e-9);
+        assertEquals(Math.pow(1.0025, 240.0), clamped.zoomFactor(), 1e-9);
+        assertEquals(in.zoomFactor(), horizontalZoom.zoomFactor(), 1e-9);
+        assertEquals(1.0, zero.zoomFactor(), 1e-9);
+    }
 }

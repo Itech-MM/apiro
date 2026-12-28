@@ -91,18 +91,39 @@ final class DiagramRouter {
     }
 
     static Route route(Rect from, Rect to, List<Rect> obstacles, Spec spec, int[] lanes) {
+        return route(from, to, obstacles, spec, lanes, false);
+    }
+
+    static Route route(Rect from, Rect to, List<Rect> obstacles, Spec spec, int[] lanes, boolean verticalFlow) {
         if (Math.abs(from.x() - to.x()) < 1.0 && Math.abs(from.y() - to.y()) < 1.0) {
             return selfArc(from, spec, lanes);
         }
         double gapRight = to.x() - from.right();
         double gapLeft = from.x() - to.right();
+        double gapDown = to.y() - from.bottom();
+        double gapUp = from.y() - to.bottom();
         double spread = (spec.pairIndex() - (spec.pairTotal() - 1) / 2.0) * 38.0;
         double outOff = (spec.outIndex() - (spec.outCount() - 1) / 2.0) * 20.0 + spread;
         double inOff = (spec.inIndex() - (spec.inCount() - 1) / 2.0) * 20.0 + spread;
+        if (verticalFlow) {
+            if (gapDown >= MIN_GAP) {
+                return flow(1, from, to, obstacles, outOff, inOff, spec, lanes);
+            }
+            if (gapUp >= MIN_GAP) {
+                return sideBackArc(from, to, obstacles, outOff, inOff, lanes);
+            }
+            if (gapRight >= MIN_GAP) {
+                return flow(0, from, to, obstacles, outOff, inOff, spec, lanes);
+            }
+            return flow(to.cy() >= from.cy() ? 1 : 2, from, to, obstacles, outOff, inOff, spec, lanes);
+        }
         if (gapRight >= MIN_GAP) {
             return flow(0, from, to, obstacles, outOff, inOff, spec, lanes);
         }
         if (gapLeft >= MIN_GAP) {
+            if (gapDown >= MIN_GAP * 0.5) {
+                return wrapTurn(from, to, lanes);
+            }
             return backArc(from, to, obstacles, outOff, inOff, lanes);
         }
         return flow(to.cy() >= from.cy() ? 1 : 2, from, to, obstacles, outOff, inOff, spec, lanes);
@@ -212,6 +233,51 @@ final class DiagramRouter {
         lanes[6]++;
         double cy = (apex - 0.25 * ((y1 + y2) / 2.0)) / 0.75;
         return Route.single(x1, y1, x1, cy, x2, cy, x2, y2, 0, 1);
+    }
+
+    private static Route wrapTurn(Rect from, Rect to, int[] lanes) {
+        double x1 = from.cx();
+        double y1 = from.bottom();
+        double x2 = to.cx();
+        double y2 = to.y();
+        int lane = lanes[3]++;
+        double midY = (y1 + y2) / 2.0 + (lane == 0 ? 0 : (lane % 2 == 1 ? -1 : 1) * ((lane + 1) / 2) * 18.0);
+        double minY = y1 + 24.0;
+        double maxY = y2 - 24.0;
+        if (maxY > minY) {
+            midY = clamp(midY, minY, maxY);
+        }
+        double span = Math.max(0.0, x1 - x2);
+        double curve = clamp(span * 0.22, 16.0, 56.0);
+        double xm1 = x1 - curve;
+        double xm2 = x2 + curve;
+        double drop1 = Math.max(18.0, (midY - y1) * 0.5);
+        double drop2 = Math.max(18.0, (y2 - midY) * 0.5);
+        List<Segment> segments = List.of(
+                new Segment(x1, y1, x1, y1 + drop1, xm1 + curve * 0.5, midY, xm1, midY),
+                new Segment(xm1, midY, xm1, midY, xm2, midY, xm2, midY),
+                new Segment(xm2, midY, xm2 - curve * 0.5, midY, x2, y2 - drop2, x2, y2));
+        return Route.of(segments, 0, 1);
+    }
+
+    private static Route sideBackArc(Rect from, Rect to, List<Rect> obstacles, double outOff, double inOff,
+                                     int[] lanes) {
+        double x1 = from.right();
+        double y1 = from.cy() + clamp(outOff * 0.5, -36, 36);
+        double x2 = to.right();
+        double y2 = to.cy() + clamp(inOff * 0.5, -36, 36);
+        double minY = Math.min(from.y(), to.y()) - 20;
+        double maxY = Math.max(from.bottom(), to.bottom()) + 20;
+        double maxRight = Math.max(from.right(), to.right());
+        for (Rect r : obstacles) {
+            if (r.bottom() > minY && r.y() < maxY) {
+                maxRight = Math.max(maxRight, r.right());
+            }
+        }
+        double apex = maxRight + (56 + lanes[6] * LANE_STEP);
+        lanes[6]++;
+        double cx = (apex - 0.25 * ((x1 + x2) / 2.0)) / 0.75;
+        return Route.single(x1, y1, cx, y1, cx, y2, x2, y2, -1, 0);
     }
 
     private static int hits(List<Segment> segments, List<Rect> obstacles) {

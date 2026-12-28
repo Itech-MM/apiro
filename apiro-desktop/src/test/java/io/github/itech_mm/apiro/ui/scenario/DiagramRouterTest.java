@@ -77,4 +77,37 @@ class DiagramRouterTest {
         DiagramRouter.Route second = DiagramRouter.route(card(0, 0), card(600, 0), List.of(blocker), SINGLE, lanes);
         assertTrue(first.segments().get(0).y2() != second.segments().get(0).y2());
     }
+
+    @Test
+    void wrapEdgeDropsThroughGutterAndEntersTop() {
+        DiagramRouter.Route route = DiagramRouter.route(card(620, 0), card(0, 260), List.of(), SINGLE,
+                new int[DiagramRouter.LANES], false);
+        DiagramRouter.Segment last = route.segments().get(route.segments().size() - 1);
+        assertEquals(3, route.segments().size());
+        assertEquals(0, route.dirX(), 1e-9);
+        assertEquals(1, route.dirY(), 1e-9);
+        double gutterY = route.segments().get(1).y1();
+        assertTrue(gutterY > 100 && gutterY < 260);
+        assertEquals(115, last.x2(), 1e-9);
+        assertEquals(260, last.y2(), 1e-9);
+    }
+
+    @Test
+    void verticalFlowRoutesDiagonallyDownAndLoopsAroundRightSide() {
+        DiagramRouter.Route down = DiagramRouter.route(card(0, 0), card(350, 220), List.of(), SINGLE,
+                new int[DiagramRouter.LANES], true);
+        DiagramRouter.Segment downLast = down.segments().get(down.segments().size() - 1);
+        assertEquals(0, down.dirX(), 1e-9);
+        assertEquals(1, down.dirY(), 1e-9);
+        assertEquals(465, downLast.x2(), 1e-9);
+        assertEquals(220, downLast.y2(), 1e-9);
+
+        DiagramRouter.Route back = DiagramRouter.route(card(0, 300), card(0, 0), List.of(), SINGLE,
+                new int[DiagramRouter.LANES], true);
+        DiagramRouter.Segment backLast = back.segments().get(back.segments().size() - 1);
+        assertEquals(-1, back.dirX(), 1e-9);
+        assertEquals(0, back.dirY(), 1e-9);
+        assertEquals(230, backLast.x2(), 1e-9);
+        assertTrue(back.maxX() > 230);
+    }
 }
