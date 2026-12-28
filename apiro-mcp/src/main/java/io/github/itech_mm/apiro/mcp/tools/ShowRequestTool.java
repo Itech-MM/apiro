@@ -105,13 +105,13 @@ public final class ShowRequestTool implements McpTool {
         root.addProperty("id", details.id());
         root.addProperty("path", details.request());
         root.addProperty("method", details.method());
-        root.addProperty("url", redactor.redactText(details.url()));
+        root.addProperty("url", redactor.redactUrl(details.url()));
 
         JsonArray query = new JsonArray();
         for (RequestDetails.Entry entry : details.query()) {
             JsonObject obj = new JsonObject();
             obj.addProperty("name", entry.name());
-            obj.addProperty("value", redactor.redactText(entry.value()));
+            obj.addProperty("value", redactor.redactValue(entry.name(), entry.value()));
             obj.addProperty("enabled", entry.enabled());
             query.add(obj);
         }
@@ -138,7 +138,7 @@ public final class ShowRequestTool implements McpTool {
             body.addProperty("contentType", details.body().contentType());
         }
         if (details.body().text() != null) {
-            String redacted = redactor.redactText(details.body().text());
+            String redacted = redactor.redactBodyText(details.body().text());
             boolean truncated = redacted.getBytes(StandardCharsets.UTF_8).length > cap;
             body.addProperty("text", truncated ? truncateUtf8(redacted, cap) : redacted);
             body.addProperty("truncated", truncated);
@@ -167,7 +167,7 @@ public final class ShowRequestTool implements McpTool {
             root.add("lastResponseExample", lastExample);
         }
 
-        String text = details.method() + " " + details.url() + " (" + details.request() + ", "
+        String text = details.method() + " " + redactor.redactUrl(details.url()) + " (" + details.request() + ", "
                 + details.variables().size() + " variable(s), "
                 + mockResponses.size() + " mock response(s)"
                 + (lastExample != null ? ", 1 history example" : "") + ")";

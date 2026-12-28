@@ -140,6 +140,9 @@ public final class ProjectCheck {
         for (ProjectItem item : items) {
             if (item instanceof ScenarioItem scenario) {
                 for (Step step : scenario.steps()) {
+                    if (step.isEnd()) {
+                        continue;
+                    }
                     if (!requestIds.contains(step.requestId())) {
                         findings.add(new Finding(
                                 "ERROR",

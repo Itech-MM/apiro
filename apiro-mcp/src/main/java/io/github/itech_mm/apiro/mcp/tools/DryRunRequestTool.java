@@ -120,13 +120,13 @@ public final class DryRunRequestTool implements McpTool {
         root.addProperty("requestId", found.request().id());
         root.addProperty("path", found.path());
         root.addProperty("method", prepared.method().name());
-        root.addProperty("url", redactor.redactText(prepared.url()));
+        root.addProperty("url", redactor.redactUrl(prepared.url()));
         root.add("headers", headers);
         root.add("body", bodyJson);
         root.add("unresolved", unresolved);
         root.add("computed", computedJson);
 
-        String summary = prepared.method().name() + " " + redactor.redactText(prepared.url())
+        String summary = prepared.method().name() + " " + redactor.redactUrl(prepared.url())
                 + " (dry run, " + prepared.unresolved().size() + " unresolved)";
         return ToolResult.ok(summary, root);
     }

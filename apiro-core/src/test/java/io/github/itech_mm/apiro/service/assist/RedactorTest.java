@@ -65,4 +65,27 @@ class RedactorTest {
         assertFalse(redacted.toString().contains("hunter2-password"));
         assertTrue(redacted.toString().contains("${token}"));
     }
+
+    @Test
+    void masksLiteralBodyFormAndQuerySecretsWhileKeepingPlaceholders() {
+        Redactor redactor = Redactor.empty();
+        String json = "{\"username\":\"alice\",\"password\":\"secret123\",\"refreshToken\":\"ref-abc\",\"hint\":\"${refresh_token}\",\"access_token\":\"${access_token}\"}";
+        String safeJson = redactor.redactBodyText(json);
+        assertFalse(safeJson.contains("secret123"));
+        assertFalse(safeJson.contains("ref-abc"));
+        assertTrue(safeJson.contains("\"password\":\"***\""));
+        assertTrue(safeJson.contains("\"refreshToken\":\"***\""));
+        assertTrue(safeJson.contains("${access_token}"));
+
+        String form = "username=alice&password=secret123&refreshToken=${refresh_token}";
+        String safeForm = redactor.redactBodyText(form);
+        assertEquals("username=alice&password=***&refreshToken=${refresh_token}", safeForm);
+
+        assertEquals("https://api.example.com/me?token=***&page=1",
+                redactor.redactUrl("https://api.example.com/me?token=raw-tok&page=1"));
+        assertEquals("https://api.example.com/me?token=${current_token}&page=1",
+                redactor.redactUrl("https://api.example.com/me?token=${current_token}&page=1"));
+        assertEquals("***", redactor.redactValue("refreshToken", "raw-refresh"));
+        assertEquals("${refresh_token}", redactor.redactValue("refreshToken", "${refresh_token}"));
+    }
 }

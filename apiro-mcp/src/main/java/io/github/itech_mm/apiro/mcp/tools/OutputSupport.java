@@ -31,7 +31,7 @@ final class OutputSupport {
     }
 
     static SliceResult shape(String raw, String select, int maxBytes, Redactor redactor) {
-        String safe = redactor == null ? (raw == null ? "" : raw) : redactor.redactText(raw == null ? "" : raw);
+        String safe = redactor == null ? (raw == null ? "" : raw) : redactor.redactBodyText(raw == null ? "" : raw);
         boolean selected = false;
         if (select != null && !select.isBlank()) {
             try {

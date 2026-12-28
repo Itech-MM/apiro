@@ -47,6 +47,7 @@ import io.github.itech_mm.apiro.service.assist.ProposalSet;
 import io.github.itech_mm.apiro.service.assist.ProposalValidator;
 import io.github.itech_mm.apiro.service.assist.Validation;
 import io.github.itech_mm.apiro.service.assist.ProposedChange;
+import io.github.itech_mm.apiro.service.project.ProjectTree;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import io.github.itech_mm.apiro.service.workspace.ProjectWorkspace;
 import java.io.ByteArrayOutputStream;
@@ -932,6 +933,69 @@ class ProposalToolsTest {
         assertTrue(ProposalValidator.validate(afterUpdate, List.of(moveChange)).valid());
         Project afterMove = ProposalApplier.applyAll(afterUpdate, List.of(moveChange));
         assertTrue(afterMove.items().stream().anyMatch(item -> item.id().equals("sc-nested")));
+    }
+
+    @Test
+    void reportsCopiedStepFieldsAndWarnsOnTokenMismatch() throws Exception {
+        Fixture f = createFixture(Profile.BUILD, true);
+        Project base = ProjectStore.open(f.projectFile()).project();
+        RequestItem memberReq = new RequestItem(
+                "r-member-tok",
+                "Member Token Check",
+                HttpMethod.GET,
+                "https://api.example.com/member",
+                List.of(KeyValue.of("token", "${access_token}")),
+                List.of(),
+                AuthConfig.none(),
+                RequestBody.none(),
+                null);
+        ProjectStore.save(
+                ProjectTree.withAdded(base, "", memberReq),
+                LocalState.empty(),
+                f.projectFile());
+
+        JsonObject step = new JsonObject();
+        step.addProperty("id", "st-check");
+        step.addProperty("name", "Check member");
+        step.addProperty("requestId", "r-member-tok");
+        JsonObject auth = new JsonObject();
+        auth.addProperty("type", "BEARER");
+        auth.addProperty("token", "${current_token}");
+        step.add("auth", auth);
+        JsonArray steps = new JsonArray();
+        steps.add(step);
+
+        JsonObject scenarioPayload = new JsonObject();
+        scenarioPayload.addProperty("id", "sc-tok-check");
+        scenarioPayload.addProperty("name", "Token Check");
+        scenarioPayload.add("steps", steps);
+
+        JsonObject change = new JsonObject();
+        change.addProperty("id", "c-tok");
+        change.addProperty("type", ProposedChange.CREATE_SCENARIO);
+        change.addProperty("summary", "Create token check scenario");
+        change.add("payload", scenarioPayload);
+        JsonArray changes = new JsonArray();
+        changes.add(change);
+
+        JsonObject args = new JsonObject();
+        args.addProperty("project", "shop");
+        args.addProperty("title", "Token check");
+        args.addProperty("previewOnly", true);
+        args.add("changes", changes);
+
+        JsonObject result = callTool(f.server(), "apiro_propose_changes", args)
+                .getAsJsonObject("structuredContent");
+        JsonArray warnings = result.getAsJsonObject("validation").getAsJsonArray("warnings");
+        assertTrue(warnings.toString().contains("current_token"));
+        assertTrue(warnings.toString().contains("access_token"));
+
+        JsonArray resolvedSteps = result.getAsJsonArray("resolvedSteps");
+        assertEquals(1, resolvedSteps.size());
+        JsonObject resolved = resolvedSteps.get(0).getAsJsonObject();
+        assertTrue(resolved.getAsJsonArray("copiedFields").toString().contains("urlOverride"));
+        assertTrue(resolved.getAsJsonArray("copiedFields").toString().contains("query"));
+        assertTrue(resolved.getAsJsonArray("query").toString().contains("${access_token}"));
     }
 
     private static JsonObject callTool(McpServer server, String name, JsonObject args) {

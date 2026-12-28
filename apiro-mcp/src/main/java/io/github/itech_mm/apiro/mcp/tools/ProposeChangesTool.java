@@ -1,5 +1,7 @@
 package io.github.itech_mm.apiro.mcp.tools;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.itech_framework.api_client.utils.CancelToken;
 import io.github.itech_mm.apiro.mcp.ExecutionGuard;
@@ -8,11 +10,18 @@ import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.ToolContext;
 import io.github.itech_mm.apiro.mcp.ToolResult;
 import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
+import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.Environment;
+import io.github.itech_mm.apiro.model.FieldOverride;
+import io.github.itech_mm.apiro.model.Folder;
+import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
+import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.repository.ProjectStore;
+import io.github.itech_mm.apiro.service.assist.Redactor;
+import io.github.itech_mm.apiro.service.variables.VariableResolver;
 import io.github.itech_mm.apiro.service.assist.Evidence;
 import io.github.itech_mm.apiro.service.assist.ProposalApplier;
 import io.github.itech_mm.apiro.service.assist.ProposalBackupStore;
@@ -104,6 +113,7 @@ public final class ProposeChangesTool implements McpTool {
         props.add("backupId", Schemas.string("Backup identifier for one-click undo when auto-applied."));
         props.add("validation", Schemas.openObject(new JsonObject()));
         props.add("verification", Schemas.openObject(new JsonObject()));
+        props.add("resolvedSteps", Schemas.array("Final snapshotted fields for new scenario steps, including copiedFields."));
         return Schemas.openObject(props);
     }
 
@@ -173,6 +183,10 @@ public final class ProposeChangesTool implements McpTool {
         if (applied) {
             root.addProperty("backupId", set.id());
         }
+        JsonArray resolvedSteps = buildResolvedSteps(project, changes, opened.redactor());
+        if (!resolvedSteps.isEmpty()) {
+            root.add("resolvedSteps", resolvedSteps);
+        }
         String summary;
         if (applied) {
             summary = "Auto-applied " + changes.size() + " change(s) to '" + opened.name()
@@ -235,7 +249,7 @@ public final class ProposeChangesTool implements McpTool {
         for (ProjectItem item : items) {
             if (item instanceof ScenarioItem s && !existingIds.contains(s.id())) {
                 return s;
-            } else if (item instanceof io.github.itech_mm.apiro.model.Folder folder) {
+            } else if (item instanceof Folder folder) {
                 ScenarioItem nested = findNewScenario(folder.items(), existingIds);
                 if (nested != null) {
                     return nested;
@@ -243,5 +257,199 @@ public final class ProposeChangesTool implements McpTool {
             }
         }
         return null;
+    }
+
+    private static JsonArray buildResolvedSteps(Project baseProject, List<ProposedChange> changes, Redactor redactor) {
+        JsonArray out = new JsonArray();
+        boolean hasNewSteps = changes.stream().anyMatch(c ->
+                ProposedChange.CREATE_SCENARIO.equals(c.type()) || ProposedChange.ADD_SCENARIO_STEP.equals(c.type()));
+        if (!hasNewSteps) {
+            return out;
+        }
+        Project preview;
+        try {
+            preview = ProposalApplier.applyAll(baseProject, changes);
+        } catch (RuntimeException ignored) {
+            return out;
+        }
+        Set<String> seenScenarioIds = new HashSet<>();
+        collectScenarioIds(baseProject.items(), seenScenarioIds);
+        for (ProposedChange change : changes) {
+            JsonObject p = change.payload();
+            if (ProposedChange.CREATE_SCENARIO.equals(change.type())
+                    && p.has("steps") && p.get("steps").isJsonArray()) {
+                ScenarioItem scenario = locateCreatedScenario(preview, p, seenScenarioIds);
+                if (scenario == null) {
+                    continue;
+                }
+                seenScenarioIds.add(scenario.id());
+                var inputSteps = p.getAsJsonArray("steps");
+                int count = Math.min(inputSteps.size(), scenario.steps().size());
+                for (int i = 0; i < count; i++) {
+                    JsonElement elem = inputSteps.get(i);
+                    Step step = scenario.steps().get(i);
+                    if (elem != null && elem.isJsonObject() && !step.isEnd()) {
+                        out.add(describeResolvedStep(change.id(), scenario.id(), elem.getAsJsonObject(), step, redactor));
+                    }
+                }
+            } else if (ProposedChange.ADD_SCENARIO_STEP.equals(change.type())) {
+                String scenarioId = !change.targetId().isBlank() ? change.targetId() : optStr(p, "scenarioId");
+                ScenarioItem scenario = scenarioId == null ? null : preview.findItem(scenarioId)
+                        .filter(ScenarioItem.class::isInstance)
+                        .map(ScenarioItem.class::cast)
+                        .orElse(null);
+                if (scenario == null || scenario.steps().isEmpty()) {
+                    continue;
+                }
+                Step matched = locateAddedStep(scenario, p);
+                if (matched != null && !matched.isEnd()) {
+                    out.add(describeResolvedStep(change.id(), scenario.id(), p, matched, redactor));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static ScenarioItem locateCreatedScenario(Project preview, JsonObject payload, Set<String> seenIds) {
+        String id = optStr(payload, "id");
+        if (id != null) {
+            return preview.findItem(id)
+                    .filter(ScenarioItem.class::isInstance)
+                    .map(ScenarioItem.class::cast)
+                    .orElse(null);
+        }
+        return findNewScenario(preview.items(), seenIds);
+    }
+
+    private static Step locateAddedStep(ScenarioItem scenario, JsonObject payload) {
+        String id = optStr(payload, "id");
+        if (id != null) {
+            for (Step step : scenario.steps()) {
+                if (step.id().equals(id)) {
+                    return step;
+                }
+            }
+        }
+        return scenario.steps().get(scenario.steps().size() - 1);
+    }
+
+    private static JsonObject describeResolvedStep(
+            String changeId, String scenarioId, JsonObject input, Step step, Redactor redactor) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("changeId", changeId);
+        obj.addProperty("scenarioId", scenarioId);
+        obj.addProperty("stepId", step.id());
+        obj.addProperty("name", step.name());
+        obj.addProperty("requestId", step.requestId());
+
+        JsonArray copied = new JsonArray();
+        if (!input.has("urlOverride") && !step.urlOverride().isEmpty()) {
+            copied.add("urlOverride");
+        }
+        if (!input.has("query") && !step.query().isEmpty()) {
+            copied.add("query");
+        }
+        if (!input.has("headers") && !step.headers().isEmpty()) {
+            copied.add("headers");
+        }
+        if (!input.has("bodyOverride") && step.bodyOverride() != null) {
+            copied.add("bodyOverride");
+        }
+        obj.add("copiedFields", copied);
+
+        if (!step.urlOverride().isEmpty()) {
+            obj.addProperty("urlOverride", redactor.redactUrl(step.urlOverride()));
+        }
+        if (!step.query().isEmpty()) {
+            JsonArray query = new JsonArray();
+            for (KeyValue kv : step.query()) {
+                JsonObject q = new JsonObject();
+                q.addProperty("key", kv.key());
+                q.addProperty("value", redactor.redactValue(kv.key(), kv.value()));
+                q.addProperty("enabled", kv.enabled());
+                query.add(q);
+            }
+            obj.add("query", query);
+        }
+        if (!step.headers().isEmpty()) {
+            JsonArray headers = new JsonArray();
+            for (KeyValue kv : step.headers()) {
+                JsonObject h = new JsonObject();
+                h.addProperty("key", kv.key());
+                h.addProperty("value", redactor.redactHeader(kv.key(), kv.value()));
+                h.addProperty("enabled", kv.enabled());
+                headers.add(h);
+            }
+            obj.add("headers", headers);
+        }
+        if (step.bodyOverride() != null) {
+            JsonObject bo = new JsonObject();
+            bo.addProperty("mode", step.bodyOverride().mode().name());
+            if (!step.bodyOverride().text().isEmpty()) {
+                bo.addProperty("text", redactor.redactBodyText(step.bodyOverride().text()));
+            }
+            if (!step.bodyOverride().fields().isEmpty()) {
+                JsonArray fields = new JsonArray();
+                for (FieldOverride field : step.bodyOverride().fields()) {
+                    JsonObject fo = new JsonObject();
+                    fo.addProperty("path", field.path());
+                    fo.addProperty("type", field.type().name());
+                    fo.addProperty("value", redactor.redactValue(leafKey(field.path()), field.value()));
+                    fo.addProperty("enabled", field.enabled());
+                    fields.add(fo);
+                }
+                bo.add("fields", fields);
+            }
+            obj.add("bodyOverride", bo);
+        }
+        if (step.auth() != null) {
+            obj.add("auth", redactAuth(step.auth()));
+        }
+        return obj;
+    }
+
+    private static JsonObject redactAuth(AuthConfig auth) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("type", auth.type().name());
+        switch (auth.type()) {
+            case BASIC -> {
+                obj.addProperty("username", auth.username());
+                obj.addProperty("password", maskAuthValue(auth.password()));
+            }
+            case BEARER -> obj.addProperty("token", maskAuthValue(auth.token()));
+            case API_KEY -> {
+                obj.addProperty("keyName", auth.keyName());
+                obj.addProperty("keyValue", maskAuthValue(auth.keyValue()));
+            }
+            case NONE, INHERIT -> {
+            }
+        }
+        return obj;
+    }
+
+    private static String maskAuthValue(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        return VariableResolver.REFERENCE.matcher(value.trim()).matches() ? value.trim() : "[REDACTED]";
+    }
+
+    private static String leafKey(String path) {
+        if (path == null || path.isBlank()) {
+            return "";
+        }
+        String trimmed = path.trim();
+        int dot = trimmed.lastIndexOf('.');
+        String leaf = dot >= 0 ? trimmed.substring(dot + 1) : trimmed;
+        int bracket = leaf.indexOf('[');
+        return bracket >= 0 ? leaf.substring(0, bracket) : leaf;
+    }
+
+    private static String optStr(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull() || !obj.get(key).isJsonPrimitive()) {
+            return null;
+        }
+        String value = obj.get(key).getAsString();
+        return value.isBlank() ? null : value.trim();
     }
 }

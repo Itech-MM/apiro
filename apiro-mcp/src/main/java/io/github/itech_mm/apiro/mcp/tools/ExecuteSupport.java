@@ -392,18 +392,18 @@ final class ExecuteSupport {
         RequestBody reqBody = raw.requestBody();
         RequestBody safeReqBody = reqBody.text().isEmpty()
                 ? reqBody
-                : new RequestBody(reqBody.type(), redactor.redactText(reqBody.text()), reqBody.contentType(),
+                : new RequestBody(reqBody.type(), redactor.redactBodyText(reqBody.text()), reqBody.contentType(),
                         reqBody.charset(), reqBody.form(), reqBody.parts(), reqBody.filePath());
         return new HistoryPayload(
                 raw.entryId(),
                 raw.method(),
-                redactor.redactText(raw.urlTemplate()),
-                redactor.redactText(raw.resolvedUrl()),
+                redactor.redactUrl(raw.urlTemplate()),
+                redactor.redactUrl(raw.resolvedUrl()),
                 reqHeaders,
                 safeReqBody,
                 raw.status(),
                 resHeaders,
-                redactor.redactText(raw.responseBodySnippet()));
+                redactor.redactBodyText(raw.responseBodySnippet()));
     }
 
     static RunRecord withMcpOrigin(RunRecord base) {

@@ -74,12 +74,12 @@ public final class ExportCurlTool implements McpTool {
         RequestPreparer.PreparedRequest prepared = RequestPreparer.prepare(project, envId, found.request().id());
         Redactor redactor = opened.redactor();
         List<KeyValue> safeHeaders = prepared.headers().stream()
-                .map(h -> new KeyValue(h.key(), redactor.redactText(h.value()), h.enabled()))
+                .map(h -> new KeyValue(h.key(), redactor.redactHeader(h.key(), h.value()), h.enabled()))
                 .toList();
         RequestBody safeBody = prepared.body().type().isText()
                 ? new RequestBody(
                         prepared.body().type(),
-                        redactor.redactText(prepared.body().text()),
+                        redactor.redactBodyText(prepared.body().text()),
                         prepared.body().contentType(),
                         prepared.body().charset(),
                         prepared.body().form(),
@@ -88,7 +88,7 @@ public final class ExportCurlTool implements McpTool {
                 : prepared.body();
         RequestPreparer.PreparedRequest safePrepared = new RequestPreparer.PreparedRequest(
                 prepared.method(),
-                redactor.redactText(prepared.url()),
+                redactor.redactUrl(prepared.url()),
                 safeHeaders,
                 safeBody,
                 prepared.settings(),

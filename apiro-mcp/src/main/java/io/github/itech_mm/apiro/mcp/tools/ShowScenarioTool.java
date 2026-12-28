@@ -91,14 +91,14 @@ public final class ShowScenarioTool implements McpTool {
             }
             obj.addProperty("requestId", step.requestId());
             if (!step.urlOverride().isEmpty()) {
-                obj.addProperty("urlOverride", redactor.redactText(step.urlOverride()));
+                obj.addProperty("urlOverride", redactor.redactUrl(step.urlOverride()));
             }
             if (!step.query().isEmpty()) {
                 JsonArray query = new JsonArray();
                 for (KeyValue kv : step.query()) {
                     JsonObject q = new JsonObject();
                     q.addProperty("key", kv.key());
-                    q.addProperty("value", redactor.redactText(kv.value()));
+                    q.addProperty("value", redactor.redactValue(kv.key(), kv.value()));
                     q.addProperty("enabled", kv.enabled());
                     query.add(q);
                 }
@@ -150,7 +150,7 @@ public final class ShowScenarioTool implements McpTool {
                 override.addProperty("mode", step.bodyOverride().mode().name());
                 override.addProperty("fieldCount", step.bodyOverride().fields().size());
                 if (!step.bodyOverride().text().isEmpty()) {
-                    override.addProperty("text", redactor.redactText(step.bodyOverride().text()));
+                    override.addProperty("text", redactor.redactBodyText(step.bodyOverride().text()));
                 }
                 if (!step.bodyOverride().fields().isEmpty()) {
                     JsonArray fields = new JsonArray();
@@ -158,7 +158,7 @@ public final class ShowScenarioTool implements McpTool {
                         JsonObject fo = new JsonObject();
                         fo.addProperty("path", field.path());
                         fo.addProperty("type", field.type().name());
-                        fo.addProperty("value", redactor.redactText(field.value()));
+                        fo.addProperty("value", redactor.redactValue(leafKey(field.path()), field.value()));
                         fo.addProperty("enabled", field.enabled());
                         fields.add(fo);
                     }
@@ -249,5 +249,16 @@ public final class ShowScenarioTool implements McpTool {
             return "";
         }
         return VariableResolver.REFERENCE.matcher(value.trim()).matches() ? value.trim() : "[REDACTED]";
+    }
+
+    private static String leafKey(String path) {
+        if (path == null || path.isBlank()) {
+            return "";
+        }
+        String trimmed = path.trim();
+        int dot = trimmed.lastIndexOf('.');
+        String leaf = dot >= 0 ? trimmed.substring(dot + 1) : trimmed;
+        int bracket = leaf.indexOf('[');
+        return bracket >= 0 ? leaf.substring(0, bracket) : leaf;
     }
 }

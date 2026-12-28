@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.AuthType;
 import io.github.itech_mm.apiro.model.BodyOverride;
 import io.github.itech_mm.apiro.model.BodyType;
@@ -15,12 +16,14 @@ import io.github.itech_mm.apiro.model.Extractor;
 import io.github.itech_mm.apiro.model.FieldOverride;
 import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.KeyValue;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.repository.ProjectJson;
+import io.github.itech_mm.apiro.service.project.Inheritance;
 import io.github.itech_mm.apiro.service.format.BodyValidator;
 import io.github.itech_mm.apiro.service.format.XmlPretty;
 import io.github.itech_mm.apiro.service.variables.DynamicVariables;
@@ -1049,11 +1052,32 @@ public final class ProposalValidator {
                     }
                 }
             }
+            String inheritedAuthVar = "";
+            int stepIdx = 0;
             for (JsonElement elem : payload.getAsJsonArray("steps")) {
+                stepIdx++;
                 if (elem == null || !elem.isJsonObject()) {
                     continue;
                 }
-                scanStepPlaceholders(elem.getAsJsonObject(), knownVars, unresolved);
+                JsonObject step = elem.getAsJsonObject();
+                String stepId = firstNonBlank(optText(step, "id"), "step-" + stepIdx);
+                String label = firstNonBlank(optText(step, "name"), stepId);
+                if (!isEndStep(step)) {
+                    String explicitAuthVar = authTokenVarFromJson(step);
+                    if (step.has("auth") && step.get("auth").isJsonObject()) {
+                        String typeRaw = optText(step.getAsJsonObject("auth"), "type");
+                        if ("NONE".equalsIgnoreCase(typeRaw)) {
+                            inheritedAuthVar = "";
+                        } else if (!explicitAuthVar.isBlank()) {
+                            inheritedAuthVar = explicitAuthVar;
+                        }
+                    }
+                    String effectiveAuthVar = !inheritedAuthVar.isBlank()
+                            ? inheritedAuthVar
+                            : inheritedAuthTokenVar(project, optText(step, "requestId"));
+                    warnTokenMismatch(project, step, label, effectiveAuthVar, prefix, warnings);
+                }
+                scanStepPlaceholders(step, knownVars, unresolved);
             }
         }
 
@@ -1135,11 +1159,188 @@ public final class ProposalValidator {
         collectExtractorNames(step, "captures", knownVars);
         Set<String> unresolved = new LinkedHashSet<>();
         scanStepPlaceholders(step, knownVars, unresolved);
+        if (!isEndStep(step)) {
+            String stepLabel = firstNonBlank(optText(step, "name"), firstNonBlank(optText(step, "stepId"), optText(step, "id")));
+            String effectiveAuthVar = resolveStepAuthTokenVar(project, scenarioId, step);
+            warnTokenMismatch(project, step, stepLabel.isBlank() ? "step" : stepLabel, effectiveAuthVar, prefix, warnings);
+        }
         if (!unresolved.isEmpty()) {
             warnings.add(prefix + "references undeclared or unextracted variable(s): "
                     + String.join(", ", unresolved)
                     + ". Declare them in variables[], SetVariable, or an earlier step's extractors[].");
         }
+    }
+
+    private static String resolveStepAuthTokenVar(Project project, String scenarioId, JsonObject step) {
+        if (step.has("auth") && step.get("auth").isJsonObject()) {
+            String typeRaw = optText(step.getAsJsonObject("auth"), "type");
+            if ("NONE".equalsIgnoreCase(typeRaw)) {
+                return "";
+            }
+            String explicit = authTokenVarFromJson(step);
+            if (!explicit.isBlank()) {
+                return explicit;
+            }
+        }
+        if (project != null && scenarioId != null && !scenarioId.isBlank()) {
+            ScenarioItem scenario = project.findItem(scenarioId)
+                    .filter(ScenarioItem.class::isInstance)
+                    .map(ScenarioItem.class::cast)
+                    .orElse(null);
+            if (scenario != null) {
+                String inherited = "";
+                for (Step s : scenario.steps()) {
+                    if (s.auth() != null) {
+                        inherited = s.auth().type() == AuthType.NONE ? "" : authTokenVarFromConfig(s.auth());
+                    }
+                }
+                if (!inherited.isBlank()) {
+                    return inherited;
+                }
+            }
+        }
+        return inheritedAuthTokenVar(project, optText(step, "requestId"));
+    }
+
+    private static String inheritedAuthTokenVar(Project project, String requestId) {
+        if (project == null || requestId == null || requestId.isBlank()) {
+            return "";
+        }
+        return Inheritance.forItem(project, requestId)
+                .map(Inheritance.Effective::auth)
+                .map(ProposalValidator::authTokenVarFromConfig)
+                .orElse("");
+    }
+
+    private static String authTokenVarFromJson(JsonObject step) {
+        if (step == null || !step.has("auth") || !step.get("auth").isJsonObject()) {
+            return "";
+        }
+        JsonObject a = step.getAsJsonObject("auth");
+        String typeRaw = optText(a, "type");
+        if (typeRaw == null) {
+            return "";
+        }
+        return switch (typeRaw.trim().toUpperCase(Locale.ROOT)) {
+            case "BEARER" -> extractSingleVar(optText(a, "token"));
+            case "API_KEY" -> extractSingleVar(optText(a, "keyValue"));
+            case "BASIC" -> extractSingleVar(optText(a, "password"));
+            default -> "";
+        };
+    }
+
+    private static String authTokenVarFromConfig(AuthConfig auth) {
+        if (auth == null) {
+            return "";
+        }
+        return switch (auth.type()) {
+            case BEARER -> extractSingleVar(auth.token());
+            case API_KEY -> extractSingleVar(auth.keyValue());
+            case BASIC -> extractSingleVar(auth.password());
+            default -> "";
+        };
+    }
+
+    private static String extractSingleVar(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        Matcher matcher = VariableResolver.REFERENCE.matcher(raw.trim());
+        if (matcher.find()) {
+            return matcher.group(1);
+        }
+        return "";
+    }
+
+    private static void warnTokenMismatch(
+            Project project,
+            JsonObject step,
+            String stepLabel,
+            String authVar,
+            String prefix,
+            List<String> warnings) {
+        if (authVar == null || authVar.isBlank()) {
+            return;
+        }
+        String reqId = optText(step, "requestId");
+        RequestItem request = project == null || reqId == null
+                ? null
+                : project.findItem(reqId)
+                        .filter(RequestItem.class::isInstance)
+                        .map(RequestItem.class::cast)
+                        .orElse(null);
+        List<KeyValue> effectiveQuery = step.has("query")
+                ? readKeyValues(step, "query")
+                : (request == null ? List.of() : request.query());
+        List<KeyValue> effectiveHeaders = step.has("headers")
+                ? readKeyValues(step, "headers")
+                : (request == null ? List.of() : Inheritance.forItem(project, reqId)
+                        .map(Inheritance.Effective::headers)
+                        .orElse(request.headers()));
+        checkTokenEntries(effectiveQuery, "query", step.has("query") ? "" : " (copied from request)",
+                stepLabel, authVar, prefix, warnings);
+        checkTokenEntries(effectiveHeaders, "header", step.has("headers") ? "" : " (copied from request)",
+                stepLabel, authVar, prefix, warnings);
+    }
+
+    private static void checkTokenEntries(
+            List<KeyValue> entries,
+            String kind,
+            String originNote,
+            String stepLabel,
+            String authVar,
+            String prefix,
+            List<String> warnings) {
+        for (KeyValue kv : entries) {
+            if (!kv.enabled() || !isTokenKey(kv.key())) {
+                continue;
+            }
+            Matcher matcher = VariableResolver.REFERENCE.matcher(kv.value());
+            while (matcher.find()) {
+                String ref = matcher.group(1);
+                if (!ref.isBlank()
+                        && ref.toLowerCase(Locale.ROOT).contains("token")
+                        && !ref.equals(authVar)) {
+                    warnings.add(prefix + "step '" + stepLabel + "' auth uses '${" + authVar
+                            + "}' while " + kind + " '" + kv.key() + "' uses '${" + ref + "}'"
+                            + originNote + ".");
+                }
+            }
+        }
+    }
+
+    private static boolean isTokenKey(String key) {
+        if (key == null || key.isBlank()) {
+            return false;
+        }
+        String lower = key.trim().toLowerCase(Locale.ROOT);
+        return lower.equals("token")
+                || lower.equals("authorization")
+                || lower.equals("x-auth-token")
+                || lower.endsWith("token")
+                || lower.equals("apikey")
+                || lower.equals("api_key");
+    }
+
+    private static List<KeyValue> readKeyValues(JsonObject obj, String key) {
+        List<KeyValue> out = new ArrayList<>();
+        if (obj == null || !obj.has(key) || !obj.get(key).isJsonArray()) {
+            return out;
+        }
+        for (JsonElement elem : obj.getAsJsonArray(key)) {
+            if (elem != null && elem.isJsonObject()) {
+                JsonObject kv = elem.getAsJsonObject();
+                String k = firstNonBlank(optText(kv, "key"), optText(kv, "name"));
+                String v = optText(kv, "value");
+                boolean enabled = !kv.has("enabled") || !kv.get("enabled").isJsonPrimitive()
+                        || !kv.get("enabled").getAsJsonPrimitive().isBoolean()
+                        || kv.get("enabled").getAsBoolean();
+                if (!k.isBlank()) {
+                    out.add(new KeyValue(k, v == null ? "" : v, enabled));
+                }
+            }
+        }
+        return out;
     }
 
     private static void validateEdgeFlowWarnings(

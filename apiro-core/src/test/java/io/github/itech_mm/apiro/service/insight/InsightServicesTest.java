@@ -96,4 +96,27 @@ class InsightServicesTest {
         assertTrue(report.findings().stream().anyMatch(f -> "UNUSED_CAPTURE".equals(f.code())));
         assertTrue(report.findings().stream().anyMatch(f -> "UNRESOLVED_VARIABLE".equals(f.code())));
     }
+
+    @Test
+    void ignoresEndStepsForMissingStepRequestCheck() {
+        Environment dev = Environment.of("dev", List.of(Variable.of("baseUrl", "https://dev.example.com")));
+        RequestItem login = new RequestItem("r-login", "Login", HttpMethod.POST, "${baseUrl}/login",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.of(BodyType.NONE, ""), null);
+        Step okStep = Step.of("r-login", "Login");
+        Step endStep = Step.end("e-1", "Ground: Login failed", Step.EndOutcome.FAIL, "Stopped", 0, 0);
+        ScenarioItem validScenario = new ScenarioItem("sc-ok", "Valid Flow", List.of(),
+                List.of(okStep, endStep), List.of(), null, null);
+        Step missingStep = Step.of("r-missing", "Missing");
+        ScenarioItem brokenScenario = new ScenarioItem("sc-bad", "Broken Flow", List.of(),
+                List.of(missingStep), List.of(), null, null);
+        Project project = Project.create("shop")
+                .withEnvironments(List.of(dev))
+                .withItems(List.of(login, validScenario, brokenScenario));
+
+        ProjectCheck.Report report = ProjectCheck.check(project, LocalState.empty(), dev.id());
+        long missingCount = report.findings().stream()
+                .filter(f -> "MISSING_STEP_REQUEST".equals(f.code()))
+                .count();
+        assertEquals(1, missingCount);
+    }
 }

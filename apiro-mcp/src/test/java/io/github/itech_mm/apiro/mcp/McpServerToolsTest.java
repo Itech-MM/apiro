@@ -294,7 +294,8 @@ class McpServerToolsTest {
         createArgs.addProperty("requestId", "r-create");
         JsonObject createResult = callTool(server, "apiro_show_request", createArgs);
         assertFalse(createResult.toString().contains(SECRET_VALUE));
-        assertTrue(createResult.toString().contains("${apiToken}"));
+        assertTrue(createResult.getAsJsonObject("structuredContent").getAsJsonObject("body").get("text").getAsString()
+                .contains("\"token\":\"***\""));
 
         JsonObject scenListArgs = new JsonObject();
         scenListArgs.addProperty("project", "shop");
