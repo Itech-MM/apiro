@@ -1,6 +1,7 @@
 package io.github.itech_mm.apiro.mcp.tools;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.itech_mm.apiro.mcp.Level;
 import io.github.itech_mm.apiro.mcp.McpError;
@@ -15,6 +16,7 @@ import io.github.itech_mm.apiro.service.manifest.ManifestReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 public final class CoverageTool implements McpTool {
@@ -49,6 +51,8 @@ public final class CoverageTool implements McpTool {
         JsonObject props = new JsonObject();
         props.add("project", Schemas.string("Exposed project name."));
         props.add("manifestFile", Schemas.string("Optional manifest JSON path inside the project directory."));
+        props.add("excludeDocRoutes", Schemas.bool("Exclude Swagger and OpenAPI documentation routes from coverage counts."));
+        props.add("excludePatterns", Schemas.array("Optional path substrings to exclude from coverage counts."));
         return Schemas.object(props, List.of("project"));
     }
 
@@ -85,7 +89,10 @@ public final class CoverageTool implements McpTool {
             }
         }
 
-        CoverageReport report = CoverageReport.analyze(project, doc);
+        boolean excludeDocRoutes = ExecuteSupport.boolArg(args, "excludeDocRoutes", false);
+        List<String> excludePatterns = readStringArray(args, "excludePatterns");
+
+        CoverageReport report = CoverageReport.analyze(project, doc, excludeDocRoutes, excludePatterns);
         JsonArray items = new JsonArray();
         for (CoverageReport.ItemCoverage item : report.items()) {
             JsonObject o = new JsonObject();
@@ -121,13 +128,41 @@ public final class CoverageTool implements McpTool {
         root.addProperty("requestsWithAssertions", report.requestsWithAssertions());
         root.addProperty("requestsWithCaptures", report.requestsWithCaptures());
         root.addProperty("uncoveredRequests", report.uncoveredRequests());
+        root.addProperty("excludedRequests", report.excludedRequests());
+        root.addProperty("manifestLoaded", report.manifestLoaded());
+        root.addProperty("linkedManifestEndpoints", report.linkedManifestEndpoints());
         root.addProperty("manifestEndpointsTotal", report.manifestEndpointsTotal());
         root.addProperty("manifestEndpointsUncovered", report.manifestEndpointsUncovered());
+        if (!report.manifestLoaded()) {
+            root.addProperty("manifestNote",
+                    "No manifest file was loaded; pass manifestFile to compare against full manifest endpoints. "
+                            + report.linkedManifestEndpoints()
+                            + " distinct manifestEndpointId(s) are linked from project requests.");
+        }
         root.add("items", items);
         root.add("missingManifestEndpoints", missing);
 
         String summary = report.coveredRequests() + "/" + report.totalRequests() + " request(s) covered ("
-                + report.uncoveredRequests() + " uncovered).";
+                + report.uncoveredRequests() + " uncovered"
+                + (report.excludedRequests() > 0 ? ", " + report.excludedRequests() + " excluded" : "")
+                + ")."
+                + (report.manifestLoaded() ? "" : " No manifest file loaded.");
         return ToolResult.ok(summary, root);
+    }
+
+    private static List<String> readStringArray(JsonObject args, String key) {
+        if (args == null || !args.has(key) || !args.get(key).isJsonArray()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>();
+        for (JsonElement element : args.getAsJsonArray(key)) {
+            if (element != null && element.isJsonPrimitive()) {
+                String value = element.getAsString().trim();
+                if (!value.isEmpty()) {
+                    out.add(value);
+                }
+            }
+        }
+        return List.copyOf(out);
     }
 }

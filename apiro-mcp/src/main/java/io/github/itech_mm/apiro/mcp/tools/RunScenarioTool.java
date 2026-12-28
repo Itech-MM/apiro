@@ -34,6 +34,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -202,17 +203,33 @@ public final class RunScenarioTool implements McpTool {
             timedOut = timeout.timedOut().get();
         }
 
+        long runWallMillis = Math.max(0L, System.currentTimeMillis() - startedAt);
         ExecuteSupport.saveRunRecord(opened.file(), project.id(), scenario.id(), record);
 
         JsonObject reports = writeReports(reportDir, opened.file(), record);
         JsonArray stepsJson = new JsonArray();
+        Map<String, Integer> stepDelays = new HashMap<>();
+        for (Step step : scenario.steps()) {
+            if (step.delayMillis() > 0) {
+                stepDelays.put(step.id(), step.delayMillis());
+            }
+        }
         int passed = 0;
         int failed = 0;
         int skipped = 0;
+        long stepSumMillis = 0L;
+        long configuredDelayMillis = 0L;
         for (RunStep step : record.steps()) {
+            stepSumMillis += Math.max(0L, step.millis());
             switch (step.state()) {
-                case "PASSED" -> passed++;
-                case "FAILED" -> failed++;
+                case "PASSED" -> {
+                    passed++;
+                    configuredDelayMillis += stepDelays.getOrDefault(step.stepId(), 0);
+                }
+                case "FAILED" -> {
+                    failed++;
+                    configuredDelayMillis += stepDelays.getOrDefault(step.stepId(), 0);
+                }
                 default -> skipped++;
             }
             JsonObject s = new JsonObject();
@@ -224,6 +241,21 @@ public final class RunScenarioTool implements McpTool {
             s.addProperty("message", redactor.redactText(step.message()));
             s.addProperty("detail", redactor.redactText(step.detail()));
             stepsJson.add(s);
+        }
+
+        long overheadMillis = Math.max(0L, record.millis() - stepSumMillis);
+        long unattributedMillis = Math.max(0L, overheadMillis - configuredDelayMillis);
+        JsonObject timing = new JsonObject();
+        timing.addProperty("totalMillis", record.millis());
+        timing.addProperty("stepSumMillis", stepSumMillis);
+        timing.addProperty("overheadMillis", overheadMillis);
+        timing.addProperty("configuredDelayMillis", configuredDelayMillis);
+        timing.addProperty("wallMillis", runWallMillis);
+        if (overheadMillis >= 200L) {
+            timing.addProperty("note",
+                    "Run overhead of " + overheadMillis + " ms includes configured step delays ("
+                            + configuredDelayMillis + " ms) executed outside step timers and runner/loop/mock setup ("
+                            + unattributedMillis + " ms).");
         }
 
         JsonObject root = new JsonObject();
@@ -241,6 +273,7 @@ public final class RunScenarioTool implements McpTool {
         root.addProperty("passed", passed);
         root.addProperty("failed", failed);
         root.addProperty("skipped", skipped);
+        root.add("timing", timing);
         root.add("steps", stepsJson);
         if (reports != null) {
             root.add("reports", reports);

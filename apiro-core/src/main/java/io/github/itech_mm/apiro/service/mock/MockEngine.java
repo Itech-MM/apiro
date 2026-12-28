@@ -1,7 +1,10 @@
 package io.github.itech_mm.apiro.service.mock;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
 import io.github.itech_framework.api_client.utils.CancelToken;
 import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.FormPart;
@@ -23,9 +26,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 
 public final class MockEngine {
@@ -88,7 +94,104 @@ public final class MockEngine {
             }
         }
         String ruleName = rule.name().isBlank() ? rule.match().path() : rule.name();
+        String relPath = relativePath(request.url());
+        if (response.status() >= 200 && response.status() < 300) {
+            if (isRevocationPath(relPath)) {
+                extractTokens(request).forEach(state::revokeToken);
+            } else if (!isAuthEntryPath(relPath) && hasRevokedToken(request)) {
+                JsonObject revoked = new JsonObject();
+                revoked.addProperty("error", "Token has been revoked");
+                revoked.addProperty("mockRevoked", true);
+                return done(new MockResponse(401, List.of(KeyValue.of("Content-Type", "application/json")),
+                        revoked.toString(), 0, null), started, ruleName);
+            }
+        }
         return done(new MockResponse(response.status(), headers, body, 0, null), started, ruleName);
+    }
+
+    private boolean hasRevokedToken(PreparedRequest request) {
+        for (String token : extractTokens(request)) {
+            if (state.isRevoked(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Set<String> extractTokens(PreparedRequest request) {
+        Set<String> tokens = new LinkedHashSet<>();
+        for (KeyValue header : request.headers()) {
+            if (header.enabled() && header.key().equalsIgnoreCase("Authorization")) {
+                String value = header.value() == null ? "" : header.value().trim();
+                if (value.regionMatches(true, 0, "Bearer ", 0, 7)) {
+                    addToken(tokens, value.substring(7));
+                }
+            }
+        }
+        for (KeyValue param : query(request.url())) {
+            if (isTokenField(param.key())) {
+                addToken(tokens, param.value());
+            }
+        }
+        String text = bodyText(request.body()).trim();
+        if (text.startsWith("{")) {
+            try {
+                JsonElement parsed = JsonParser.parseString(text);
+                if (parsed.isJsonObject()) {
+                    JsonObject obj = parsed.getAsJsonObject();
+                    for (Map.Entry<String, JsonElement> entry : obj.entrySet()) {
+                        if (isTokenField(entry.getKey())
+                                && entry.getValue() != null
+                                && entry.getValue().isJsonPrimitive()
+                                && entry.getValue().getAsJsonPrimitive().isString()) {
+                            addToken(tokens, entry.getValue().getAsString());
+                        }
+                    }
+                }
+            } catch (JsonParseException | IllegalStateException ignored) {
+            }
+        }
+        return tokens;
+    }
+
+    private static void addToken(Set<String> tokens, String raw) {
+        if (raw == null) {
+            return;
+        }
+        String trimmed = raw.trim();
+        if (!trimmed.isEmpty()) {
+            tokens.add(trimmed);
+        }
+    }
+
+    private static boolean isTokenField(String key) {
+        if (key == null) {
+            return false;
+        }
+        String lower = key.toLowerCase(Locale.ROOT);
+        return lower.equals("token")
+                || lower.equals("accesstoken")
+                || lower.equals("access_token")
+                || lower.equals("refreshtoken")
+                || lower.equals("refresh_token");
+    }
+
+    private static boolean isRevocationPath(String path) {
+        String lower = trimSlash(path == null ? "" : path).toLowerCase(Locale.ROOT);
+        return lower.equals("/logout") || lower.endsWith("/logout")
+                || lower.equals("/revoke") || lower.endsWith("/revoke")
+                || lower.equals("/signout") || lower.endsWith("/signout")
+                || lower.equals("/sign-out") || lower.endsWith("/sign-out");
+    }
+
+    private static boolean isAuthEntryPath(String path) {
+        String lower = trimSlash(path == null ? "" : path).toLowerCase(Locale.ROOT);
+        return lower.equals("/login") || lower.endsWith("/login")
+                || lower.equals("/signin") || lower.endsWith("/signin")
+                || lower.equals("/sign-in") || lower.endsWith("/sign-in")
+                || lower.equals("/register") || lower.endsWith("/register")
+                || lower.equals("/signup") || lower.endsWith("/signup")
+                || lower.equals("/sign-up") || lower.endsWith("/sign-up");
     }
 
     private MockResponse notMatched(PreparedRequest request) {

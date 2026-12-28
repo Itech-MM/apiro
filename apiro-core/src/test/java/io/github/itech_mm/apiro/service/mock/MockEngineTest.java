@@ -223,4 +223,42 @@ class MockEngineTest {
                 null, List.of());
         assertEquals(201, status(engine(uploadRule).respond(uploadReq, new CancelToken())));
     }
+
+    @Test
+    void revokesTokensOnLogoutUntilStateIsReset() {
+        MockRule login = MockRule.of("Login", MockMatch.of(HttpMethod.POST, "/login"),
+                MockResponse.of(200, "{\"accessToken\":\"t-1\",\"refreshToken\":\"r-1\"}"));
+        MockRule profile = MockRule.of("Profile", MockMatch.of(HttpMethod.GET, "/profile"),
+                MockResponse.of(200, "{\"ok\":true}"));
+        MockRule logout = MockRule.of("Logout", MockMatch.of(HttpMethod.POST, "/logout"),
+                MockResponse.of(200, "{\"loggedOut\":true}"));
+        MockRule refresh = MockRule.of("Refresh", MockMatch.of(HttpMethod.POST, "/refresh"),
+                MockResponse.of(200, "{\"accessToken\":\"t-2\"}"));
+
+        MockState state = new MockState();
+        MockEngine mock = new MockEngine(List.of(login, profile, logout, refresh), "http://host/api/v1", null, state);
+
+        PreparedRequest useTok1 = new PreparedRequest(HttpMethod.GET, "http://host/api/v1/profile",
+                List.of(KeyValue.of("Authorization", "Bearer tok-1")), RequestBody.none(), null, List.of());
+        PreparedRequest useTok2 = new PreparedRequest(HttpMethod.GET, "http://host/api/v1/profile",
+                List.of(KeyValue.of("Authorization", "Bearer tok-2")), RequestBody.none(), null, List.of());
+        PreparedRequest logoutReq = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/logout",
+                List.of(KeyValue.of("Authorization", "Bearer tok-1")),
+                RequestBody.of(BodyType.JSON, "{\"refreshToken\":\"ref-1\"}"), null, List.of());
+        PreparedRequest refreshRevoked = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/refresh",
+                List.of(), RequestBody.of(BodyType.JSON, "{\"refreshToken\":\"ref-1\"}"), null, List.of());
+        PreparedRequest loginAgain = new PreparedRequest(HttpMethod.POST, "http://host/api/v1/login",
+                List.of(KeyValue.of("Authorization", "Bearer tok-1")), RequestBody.none(), null, List.of());
+
+        assertEquals(200, status(mock.respond(useTok1, new CancelToken())));
+        assertEquals(200, status(mock.respond(logoutReq, new CancelToken())));
+        assertEquals(401, status(mock.respond(useTok1, new CancelToken())));
+        assertEquals(401, status(mock.respond(refreshRevoked, new CancelToken())));
+        assertEquals(200, status(mock.respond(useTok2, new CancelToken())));
+        assertEquals(200, status(mock.respond(loginAgain, new CancelToken())));
+
+        state.reset();
+        assertEquals(200, status(mock.respond(useTok1, new CancelToken())));
+        assertEquals(200, status(mock.respond(refreshRevoked, new CancelToken())));
+    }
 }

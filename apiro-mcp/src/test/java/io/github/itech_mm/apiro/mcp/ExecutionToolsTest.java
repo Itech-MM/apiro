@@ -288,6 +288,13 @@ class ExecutionToolsTest {
         assertFalse(pass.isError());
         assertEquals("PASSED", pass.structuredContent().get("state").getAsString());
         assertTrue(pass.structuredContent().has("reports"));
+        assertTrue(pass.structuredContent().has("timing"));
+        JsonObject timing = pass.structuredContent().getAsJsonObject("timing");
+        assertTrue(timing.has("totalMillis"));
+        assertTrue(timing.has("stepSumMillis"));
+        assertTrue(timing.has("overheadMillis"));
+        assertTrue(timing.has("configuredDelayMillis"));
+        assertTrue(timing.has("wallMillis"));
         assertFalse(progressMessages.isEmpty());
 
         ToolResult fail = fx.server().registry().call("apiro_run_scenario", runArgs, fx.server().context());

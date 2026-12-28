@@ -149,4 +149,35 @@ class InsightServicesTest {
         assertFalse(unusedMessages.stream().anyMatch(msg -> msg.contains("current_token")), unusedMessages.toString());
         assertTrue(unusedMessages.stream().anyMatch(msg -> msg.contains("truly_unused")), unusedMessages.toString());
     }
+
+    @Test
+    void reportsMissingManifestCountsLinkedEndpointsAndExcludesDocRoutes() {
+        RequestItem login = new RequestItem("r-login", "Login", HttpMethod.POST, "${baseUrl}/login",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.of(BodyType.NONE, ""), null, "ep-login", null);
+        RequestItem docs = new RequestItem("r-docs", "OpenAPI JSON", HttpMethod.GET, "${baseUrl}/v3/api-docs",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.of(BodyType.NONE, ""), null, "ep-docs", null);
+        RequestItem swagger = new RequestItem("r-swagger", "Swagger UI", HttpMethod.GET, "${baseUrl}/swagger-ui/index.html",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.of(BodyType.NONE, ""), null, null, null);
+        RequestItem health = new RequestItem("r-health", "Health", HttpMethod.GET, "${baseUrl}/internal/health",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.of(BodyType.NONE, ""), null, null, null);
+        ScenarioItem scenario = new ScenarioItem("sc-1", "Smoke", List.of(),
+                List.of(Step.of("r-login", "Login")), List.of(), null, null);
+        Project project = Project.create("shop").withItems(List.of(login, docs, swagger, health, scenario));
+
+        CoverageReport full = CoverageReport.analyze(project, null);
+        assertFalse(full.manifestLoaded());
+        assertEquals(0, full.manifestEndpointsTotal());
+        assertEquals(2, full.linkedManifestEndpoints());
+        assertEquals(4, full.totalRequests());
+        assertEquals(3, full.uncoveredRequests());
+        assertEquals(0, full.excludedRequests());
+
+        CoverageReport filtered = CoverageReport.analyze(project, null, true, List.of("/internal/"));
+        assertFalse(filtered.manifestLoaded());
+        assertEquals(1, filtered.linkedManifestEndpoints());
+        assertEquals(1, filtered.totalRequests());
+        assertEquals(1, filtered.coveredRequests());
+        assertEquals(0, filtered.uncoveredRequests());
+        assertEquals(3, filtered.excludedRequests());
+    }
 }

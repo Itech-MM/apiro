@@ -177,6 +177,9 @@ class ProposalToolsTest {
         assertEquals(2, covBody.get("totalRequests").getAsInt());
         assertEquals(1, covBody.get("coveredRequests").getAsInt());
         assertEquals(1, covBody.get("uncoveredRequests").getAsInt());
+        assertFalse(covBody.get("manifestLoaded").getAsBoolean());
+        assertEquals(0, covBody.get("linkedManifestEndpoints").getAsInt());
+        assertTrue(covBody.has("manifestNote"));
 
         // Reject delete & secret proposals
         JsonArray badChanges = new JsonArray();
