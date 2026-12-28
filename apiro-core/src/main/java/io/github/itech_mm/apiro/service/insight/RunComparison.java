@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -91,7 +92,10 @@ public final class RunComparison {
             }
         }
 
-        List<String> flaky = detectFlaky(history);
+        String targetEnv = current == null ? "" : current.environmentName();
+        List<String> flaky = targetEnv == null || targetEnv.isBlank()
+                ? detectFlaky(history)
+                : detectFlaky(history, targetEnv);
         return new Result(
                 baseline == null ? "" : baseline.id(),
                 current == null ? "" : current.id(),
@@ -107,14 +111,23 @@ public final class RunComparison {
     }
 
     public static List<String> detectFlaky(List<RunRecord> history) {
+        return detectFlaky(history, "");
+    }
+
+    public static List<String> detectFlaky(List<RunRecord> history, String environmentName) {
         if (history == null || history.size() < 2) {
             return List.of();
         }
+        String envFilter = environmentName == null ? "" : environmentName.trim().toLowerCase(Locale.ROOT);
         Map<String, String> lastState = new LinkedHashMap<>();
         Map<String, Integer> flips = new LinkedHashMap<>();
         Map<String, String> names = new LinkedHashMap<>();
         for (RunRecord run : history) {
             if (run == null) {
+                continue;
+            }
+            String runEnv = run.environmentName() == null ? "" : run.environmentName().trim().toLowerCase(Locale.ROOT);
+            if (!envFilter.isEmpty() && !runEnv.equals(envFilter)) {
                 continue;
             }
             for (RunStep step : run.steps()) {
@@ -129,7 +142,8 @@ public final class RunComparison {
                 if (!"PASSED".equals(state) && !isFailed(state)) {
                     continue;
                 }
-                String prev = lastState.put(key, state);
+                String scopedKey = runEnv + "\u0000" + key;
+                String prev = lastState.put(scopedKey, state);
                 if (prev != null && !prev.equals(state)) {
                     flips.merge(key, 1, Integer::sum);
                 }

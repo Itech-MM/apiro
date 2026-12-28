@@ -119,4 +119,34 @@ class InsightServicesTest {
                 .count();
         assertEquals(1, missingCount);
     }
+
+    @Test
+    void countsCaptureUsedThroughInheritedFolderAuthAsUsed() {
+        Environment dev = Environment.of("dev", List.of(Variable.of("baseUrl", "https://dev.example.com")));
+        RequestItem login = new RequestItem("r-login", "Login", HttpMethod.POST, "${baseUrl}/login",
+                List.of(), List.of(), AuthConfig.none(), RequestBody.of(BodyType.NONE, ""), null);
+        RequestItem profile = new RequestItem("r-profile", "Profile", HttpMethod.GET, "${baseUrl}/profile",
+                List.of(), List.of(), AuthConfig.inherit(), RequestBody.of(BodyType.NONE, ""), null);
+        Folder protectedFolder = new Folder("f-auth", "Protected", AuthConfig.bearer("${current_token}"),
+                List.of(), List.of(), null, List.of(profile));
+        Step loginStep = new Step("s-1", "r-login", "Login",
+                List.of(
+                        new Extractor("current_token", Extractor.Source.JSON_PATH, "$.token"),
+                        new Extractor("truly_unused", Extractor.Source.JSON_PATH, "$.extra")),
+                List.of(), List.of(), List.of(), "", 0, null, 0, 0, null, null);
+        Step profileStep = Step.of("r-profile", "Profile");
+        ScenarioItem scenario = new ScenarioItem("sc-auth", "Auth Flow", List.of(),
+                List.of(loginStep, profileStep), List.of(), null, null);
+        Project project = Project.create("shop")
+                .withEnvironments(List.of(dev))
+                .withItems(List.of(login, protectedFolder, scenario));
+
+        ProjectCheck.Report report = ProjectCheck.check(project, LocalState.empty(), dev.id());
+        List<String> unusedMessages = report.findings().stream()
+                .filter(f -> "UNUSED_CAPTURE".equals(f.code()))
+                .map(ProjectCheck.Finding::title)
+                .toList();
+        assertFalse(unusedMessages.stream().anyMatch(msg -> msg.contains("current_token")), unusedMessages.toString());
+        assertTrue(unusedMessages.stream().anyMatch(msg -> msg.contains("truly_unused")), unusedMessages.toString());
+    }
 }

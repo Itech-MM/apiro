@@ -475,7 +475,7 @@ public final class ScenarioRunner {
             return failed(step, failure.message(), started);
         }
         return evaluate(project, environmentId, scenario, plan, runtimeVars, step, extracted, datasetRow,
-                edgeTraversals, ((SendOutcome.Done) outcome).result(), started);
+                edgeTraversals, ((SendOutcome.Done) outcome).result().withPrepared(prepared), started);
     }
 
     private static StepResult evaluate(Project project, String environmentId, ScenarioItem scenario,

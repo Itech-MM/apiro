@@ -1,9 +1,14 @@
 package io.github.itech_mm.apiro.service.insight;
 
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.AuthConfig;
+import io.github.itech_mm.apiro.model.BranchRule;
+import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Extractor;
+import io.github.itech_mm.apiro.model.FieldOverride;
 import io.github.itech_mm.apiro.model.Folder;
+import io.github.itech_mm.apiro.model.FormPart;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.model.ProjectItem;
 import io.github.itech_mm.apiro.model.RequestItem;
@@ -11,6 +16,7 @@ import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
 import io.github.itech_mm.apiro.repository.LocalState;
 import io.github.itech_mm.apiro.service.http.RequestPreparer;
+import io.github.itech_mm.apiro.service.project.Inheritance;
 import io.github.itech_mm.apiro.service.project.ProjectDoctor;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -56,7 +62,7 @@ public final class ProjectCheck {
         Set<String> requestIds = new HashSet<>();
         collectRequestIds(project.items(), requestIds);
         checkDuplicates(project.items(), "", findings);
-        checkScenarios(project.items(), requestIds, findings);
+        checkScenarios(project, project.items(), requestIds, findings);
         checkUnresolvedAcrossEnvs(project, environmentId, findings);
 
         int errors = 0;
@@ -136,7 +142,8 @@ public final class ProjectCheck {
         });
     }
 
-    private static void checkScenarios(List<ProjectItem> items, Set<String> requestIds, List<Finding> findings) {
+    private static void checkScenarios(
+            Project project, List<ProjectItem> items, Set<String> requestIds, List<Finding> findings) {
         for (ProjectItem item : items) {
             if (item instanceof ScenarioItem scenario) {
                 for (Step step : scenario.steps()) {
@@ -155,28 +162,47 @@ public final class ProjectCheck {
                                 "apiro_show_scenario"));
                     }
                 }
-                checkUnusedCaptures(scenario, findings);
+                checkUnusedCaptures(project, scenario, findings);
             } else if (item instanceof Folder folder) {
-                checkScenarios(folder.items(), requestIds, findings);
+                checkScenarios(project, folder.items(), requestIds, findings);
             }
         }
     }
 
-    private static void checkUnusedCaptures(ScenarioItem scenario, List<Finding> findings) {
+    private static void checkUnusedCaptures(Project project, ScenarioItem scenario, List<Finding> findings) {
         List<Step> steps = scenario.steps();
         for (int i = 0; i < steps.size(); i++) {
             Step source = steps.get(i);
+            if (source.isEnd()) {
+                continue;
+            }
             for (Extractor extractor : source.extractors()) {
                 String varName = extractor.variable();
                 if (varName.isBlank()) {
                     continue;
                 }
                 String ref = "${" + varName + "}";
-                boolean used = false;
-                for (int j = i + 1; j < steps.size(); j++) {
-                    if (stepReferences(steps.get(j), ref)) {
-                        used = true;
-                        break;
+                boolean used = edgesReference(scenario.edges(), varName, ref);
+                if (!used) {
+                    AuthConfig carriedAuth = null;
+                    for (int k = 0; k <= i; k++) {
+                        Step earlier = steps.get(k);
+                        if (!earlier.isEnd() && earlier.auth() != null) {
+                            carriedAuth = earlier.auth();
+                        }
+                    }
+                    for (int j = i + 1; j < steps.size(); j++) {
+                        Step later = steps.get(j);
+                        if (later.isEnd()) {
+                            continue;
+                        }
+                        if (later.auth() != null) {
+                            carriedAuth = later.auth();
+                        }
+                        if (stepReferences(project, later, carriedAuth, ref)) {
+                            used = true;
+                            break;
+                        }
                     }
                 }
                 if (!used) {
@@ -194,21 +220,95 @@ public final class ProjectCheck {
         }
     }
 
-    private static boolean stepReferences(Step step, String ref) {
+    private static boolean edgesReference(List<Edge> edges, String varName, String ref) {
+        for (Edge edge : edges) {
+            for (BranchRule rule : edge.condition().rules()) {
+                if (rule.source() == BranchRule.Source.VARIABLE && varName.equals(rule.expression().trim())) {
+                    return true;
+                }
+                if (rule.expression().contains(ref) || rule.expected().contains(ref)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean stepReferences(Project project, Step step, AuthConfig carriedAuth, String ref) {
         if (step.urlOverride() != null && step.urlOverride().contains(ref)) {
             return true;
         }
-        if (step.bodyOverride() != null && step.bodyOverride().text().contains(ref)) {
+        if (step.bodyOverride() != null) {
+            if (step.bodyOverride().text().contains(ref)) {
+                return true;
+            }
+            for (FieldOverride field : step.bodyOverride().fields()) {
+                if (field.enabled() && field.value().contains(ref)) {
+                    return true;
+                }
+            }
+        }
+        if (step.headers().stream().anyMatch(h -> h.enabled() && (h.value().contains(ref) || h.key().contains(ref)))) {
             return true;
         }
-        if (step.headers().stream().anyMatch(h -> h.value().contains(ref) || h.key().contains(ref))) {
+        if (step.query().stream().anyMatch(q -> q.enabled() && (q.value().contains(ref) || q.key().contains(ref)))) {
             return true;
         }
-        if (step.query().stream().anyMatch(q -> q.value().contains(ref) || q.key().contains(ref))) {
+        if (authReferences(step.auth(), ref) || authReferences(carriedAuth, ref)) {
             return true;
         }
         for (Assertion a : step.assertions()) {
             if (a.expected().contains(ref) || a.expression().contains(ref)) {
+                return true;
+            }
+        }
+        if (project != null && !step.requestId().isBlank()) {
+            AuthConfig inherited = Inheritance.forItem(project, step.requestId())
+                    .map(Inheritance.Effective::auth)
+                    .orElse(null);
+            if (authReferences(inherited, ref)) {
+                return true;
+            }
+            RequestItem request = project.findItem(step.requestId())
+                    .filter(RequestItem.class::isInstance)
+                    .map(RequestItem.class::cast)
+                    .orElse(null);
+            if (request != null && requestReferences(request, ref)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean authReferences(AuthConfig auth, String ref) {
+        if (auth == null) {
+            return false;
+        }
+        return auth.username().contains(ref)
+                || auth.password().contains(ref)
+                || auth.token().contains(ref)
+                || auth.keyName().contains(ref)
+                || auth.keyValue().contains(ref);
+    }
+
+    private static boolean requestReferences(RequestItem request, String ref) {
+        if (request.url().contains(ref)) {
+            return true;
+        }
+        if (request.headers().stream().anyMatch(h -> h.enabled() && (h.key().contains(ref) || h.value().contains(ref)))) {
+            return true;
+        }
+        if (request.query().stream().anyMatch(q -> q.enabled() && (q.key().contains(ref) || q.value().contains(ref)))) {
+            return true;
+        }
+        if (request.body().text().contains(ref) || request.body().filePath().contains(ref)) {
+            return true;
+        }
+        if (request.body().form().stream().anyMatch(f -> f.enabled() && (f.key().contains(ref) || f.value().contains(ref)))) {
+            return true;
+        }
+        for (FormPart part : request.body().parts()) {
+            if (part.enabled() && (part.name().contains(ref) || part.value().contains(ref) || part.filePath().contains(ref))) {
                 return true;
             }
         }

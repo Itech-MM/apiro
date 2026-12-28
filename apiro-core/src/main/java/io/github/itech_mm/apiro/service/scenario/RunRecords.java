@@ -8,6 +8,7 @@ import io.github.itech_mm.apiro.model.RunRecord;
 import io.github.itech_mm.apiro.model.RunStep;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.service.assist.Redactor;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -36,11 +37,16 @@ public final class RunRecords {
 
     public static RunRecord of(ScenarioItem scenario, String environmentName, long startedAt, ScenarioResult result,
                                Function<Step, String> labels, boolean mocked) {
+        return of(scenario, environmentName, startedAt, result, labels, mocked, null);
+    }
+
+    public static RunRecord of(ScenarioItem scenario, String environmentName, long startedAt, ScenarioResult result,
+                               Function<Step, String> labels, boolean mocked, Redactor redactor) {
         List<RunStep> steps = new ArrayList<>();
         StringBuilder log = new StringBuilder();
         for (StepResult step : result.steps()) {
             steps.add(new RunStep(step.step().id(), labels.apply(step.step()), step.state().name(), step.status(),
-                    step.millis(), step.message(), StepSummary.describe(step)));
+                    step.millis(), step.message(), StepSummary.describe(step, redactor)));
             RunLog.stepLines(step, RunLog.label(step.step())).forEach(line -> log.append(line).append('\n'));
         }
         log.append(RunLog.summary(result)).append('\n');
@@ -69,15 +75,28 @@ public final class RunRecords {
 
     public static RunRecord ofDataset(ScenarioItem scenario, String environmentName, long startedAt,
                                       DatasetResult result, Map<String, String> labels, boolean mocked) {
+        return ofDataset(scenario, environmentName, startedAt, result, labels, mocked, null);
+    }
+
+    public static RunRecord ofDataset(ScenarioItem scenario, String environmentName, long startedAt,
+                                      DatasetResult result, Map<String, String> labels, boolean mocked,
+                                      Redactor redactor) {
         return ofDataset(scenario, environmentName, startedAt, result,
                 step -> labels != null && labels.containsKey(step.id())
                         ? labels.get(step.id())
                         : RunLog.label(step),
-                mocked);
+                mocked,
+                redactor);
     }
 
     public static RunRecord ofDataset(ScenarioItem scenario, String environmentName, long startedAt,
                                       DatasetResult result, Function<Step, String> labels, boolean mocked) {
+        return ofDataset(scenario, environmentName, startedAt, result, labels, mocked, null);
+    }
+
+    public static RunRecord ofDataset(ScenarioItem scenario, String environmentName, long startedAt,
+                                      DatasetResult result, Function<Step, String> labels, boolean mocked,
+                                      Redactor redactor) {
         List<RunStep> steps = new ArrayList<>();
         StringBuilder log = new StringBuilder();
         int total = result.iterations().size();
@@ -96,7 +115,7 @@ public final class RunRecords {
                     String baseLabel = labels.apply(step.step());
                     String rowLabel = "[Row " + iter.rowNumber() + "] " + baseLabel;
                     steps.add(new RunStep(step.step().id(), rowLabel, step.state().name(), step.status(),
-                            step.millis(), step.message(), StepSummary.describe(step)));
+                            step.millis(), step.message(), StepSummary.describe(step, redactor)));
                     RunLog.stepLines(step, baseLabel).forEach(line -> log.append(line).append('\n'));
                 }
             }

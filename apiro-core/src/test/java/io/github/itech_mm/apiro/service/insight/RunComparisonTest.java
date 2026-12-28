@@ -34,4 +34,20 @@ class RunComparisonTest {
         assertTrue(diff.flakyCandidates().contains("Login"));
         assertTrue(diff.flakyCandidates().contains("Pay"));
     }
+
+    @Test
+    void doesNotFlagFlakyStepsAcrossDifferentEnvironments() {
+        RunRecord mockRun = new RunRecord("r-mock", 1000L, "Login Flow", "Mock", "PASSED", "", 60L, List.of(
+                new RunStep("s1", "Login", "PASSED", 200, 30L, "", "")), "", true, "MCP");
+        RunRecord uatRun = new RunRecord("r-uat", 2000L, "Login Flow", "uat", "FAILED", "bad creds", 90L, List.of(
+                new RunStep("s1", "Login", "FAILED", 401, 45L, "unauthorized", "")), "", false, "MCP");
+
+        assertTrue(RunComparison.detectFlaky(List.of(mockRun, uatRun)).isEmpty());
+        assertTrue(RunComparison.detectFlaky(List.of(mockRun, uatRun), "uat").isEmpty());
+        assertTrue(RunComparison.compare(mockRun, uatRun, List.of(mockRun, uatRun)).flakyCandidates().isEmpty());
+
+        RunRecord uatRun2 = new RunRecord("r-uat-2", 3000L, "Login Flow", "uat", "PASSED", "", 80L, List.of(
+                new RunStep("s1", "Login", "PASSED", 200, 40L, "", "")), "", false, "MCP");
+        assertEquals(List.of("Login"), RunComparison.detectFlaky(List.of(mockRun, uatRun, uatRun2), "uat"));
+    }
 }

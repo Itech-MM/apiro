@@ -146,7 +146,7 @@ public final class RunSuiteTool implements McpTool {
                         project, env.id(), scenario, runtimeVars, List.of(), timeout.token(), ScenarioListener.NONE);
                 RunRecord record = ExecuteSupport.withMcpOrigin(
                         RunRecords.of(scenario, env.name(), startedAt, result,
-                                step -> labels.getOrDefault(step.id(), step.name()), env.mock()));
+                                step -> labels.getOrDefault(step.id(), step.name()), env.mock(), redactor));
                 ExecuteSupport.saveRunRecord(opened.file(), project.id(), scenario.id(), record);
 
                 List<RunRecord> recent = RunHistoryStore.load(opened.file(), project.id(), scenario.id());
@@ -154,7 +154,7 @@ public final class RunSuiteTool implements McpTool {
                 for (int r = recent.size() - 1; r >= 0; r--) {
                     chronological.add(recent.get(r));
                 }
-                for (String flaky : RunComparison.detectFlaky(chronological)) {
+                for (String flaky : RunComparison.detectFlaky(chronological, env.name())) {
                     flakyAll.add(scenario.name() + ": " + flaky);
                 }
 

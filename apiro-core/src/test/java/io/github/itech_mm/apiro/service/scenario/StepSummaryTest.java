@@ -5,9 +5,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.itech_mm.apiro.model.Assertion;
+import io.github.itech_mm.apiro.model.BodyType;
 import io.github.itech_mm.apiro.model.Extractor;
+import io.github.itech_mm.apiro.model.HttpMethod;
+import io.github.itech_mm.apiro.model.KeyValue;
+import io.github.itech_mm.apiro.model.RequestBody;
+import io.github.itech_mm.apiro.model.ResponseData;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.service.assist.Redactor;
+import io.github.itech_mm.apiro.service.http.ExchangeResult;
+import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class StepSummaryTest {
@@ -78,5 +87,36 @@ class StepSummaryTest {
         assertEquals("999 ms", StepSummary.duration(999));
         assertEquals("1.0 s", StepSummary.duration(1000));
         assertEquals("12.3 s", StepSummary.duration(12345));
+    }
+
+    @Test
+    void failedStepIncludesMaskedRequestAndResponseDetail() {
+        PreparedRequest prepared = new PreparedRequest(
+                HttpMethod.POST,
+                "https://api.example.com/login?token=raw-query-secret",
+                List.of(),
+                RequestBody.of(BodyType.JSON, "{\"username\":\"alice\",\"password\":\"raw-pass\",\"ref\":\"${refreshToken}\"}"),
+                null,
+                List.of());
+        ResponseData response = new ResponseData(
+                200, "OK", 25, 25, 64, 1,
+                List.of(KeyValue.of("Content-Type", "application/json")),
+                List.of(),
+                "{\"success\":false,\"message\":\"invalid credentials\",\"accessToken\":\"raw-access-tok\"}");
+        ExchangeResult exchange = ExchangeResult.mocked(response, "login-mock").withPrepared(prepared);
+        StepResult failed = new StepResult(STEP, StepResult.State.FAILED, "", 25, exchange,
+                List.of(), List.of(assertion(false, "$.success equals true")));
+        Redactor redactor = Redactor.of(Map.of("knownSecret", "raw-known"));
+
+        String text = StepSummary.describe(failed, redactor);
+        assertTrue(text.contains("Request: POST https://api.example.com/login?token=***"), text);
+        assertTrue(text.contains("Request body:"), text);
+        assertTrue(text.contains("\"username\":\"alice\""), text);
+        assertTrue(text.contains("${refreshToken}"), text);
+        assertFalse(text.contains("raw-query-secret"), text);
+        assertFalse(text.contains("raw-pass"), text);
+        assertFalse(text.contains("raw-access-tok"), text);
+        assertTrue(text.contains("Response body:"), text);
+        assertTrue(text.contains("invalid credentials"), text);
     }
 }

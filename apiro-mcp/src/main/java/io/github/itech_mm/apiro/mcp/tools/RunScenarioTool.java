@@ -173,7 +173,8 @@ public final class RunScenarioTool implements McpTool {
                 DatasetResult datasetResult = runner.runDataset(
                         project, env.id(), scenario, runtimeVars, datasetTable, datasetConfig, timeout.token(), listener);
                 record = ExecuteSupport.withMcpOrigin(
-                        RunRecords.ofDataset(scenario, env.name(), startedAt, datasetResult, labels, env.mock()));
+                        RunRecords.ofDataset(scenario, env.name(), startedAt, datasetResult, labels, env.mock(),
+                                redactor));
             } else {
                 AtomicInteger done = new AtomicInteger();
                 AtomicInteger total = new AtomicInteger(Math.max(1, scenario.steps().size()));
@@ -196,7 +197,7 @@ public final class RunScenarioTool implements McpTool {
                         project, env.id(), scenario, runtimeVars, List.of(), timeout.token(), listener);
                 record = ExecuteSupport.withMcpOrigin(
                         RunRecords.of(scenario, env.name(), startedAt, result,
-                                step -> labels.getOrDefault(step.id(), step.name()), env.mock()));
+                                step -> labels.getOrDefault(step.id(), step.name()), env.mock(), redactor));
             }
             timedOut = timeout.timedOut().get();
         }
