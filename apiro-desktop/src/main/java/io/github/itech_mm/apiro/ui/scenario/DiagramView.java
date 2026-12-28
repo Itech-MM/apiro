@@ -12,9 +12,11 @@ import java.util.function.Consumer;
 import java.util.prefs.Preferences;
 
 import io.github.itech_mm.apiro.model.Edge;
+import io.github.itech_mm.apiro.model.EdgeCondition;
 import io.github.itech_mm.apiro.model.RequestItem;
 import io.github.itech_mm.apiro.model.ScenarioItem;
 import io.github.itech_mm.apiro.model.Step;
+import io.github.itech_mm.apiro.service.scenario.BranchEvaluator;
 import io.github.itech_mm.apiro.service.scenario.RunLog;
 import io.github.itech_mm.apiro.service.scenario.ScenarioGraph;
 import io.github.itech_mm.apiro.service.scenario.StepResult;
@@ -45,6 +47,8 @@ import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.TextInputDialog;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Dragboard;
@@ -62,6 +66,7 @@ import javafx.scene.paint.Color;
 import javafx.scene.shape.Circle;
 import javafx.scene.shape.CubicCurve;
 import javafx.scene.shape.CubicCurveTo;
+import javafx.scene.shape.Line;
 import javafx.scene.shape.MoveTo;
 import javafx.scene.shape.Path;
 import javafx.scene.shape.PathElement;
@@ -93,6 +98,24 @@ final class DiagramView extends StackPane {
         void log(boolean shown);
 
         default void addEndOnFailureBranch(String fromStepId) {
+        }
+
+        default void addEndBranch(String fromStepId, Step.EndOutcome outcome) {
+            if (outcome == Step.EndOutcome.FAIL) {
+                addEndOnFailureBranch(fromStepId);
+            }
+        }
+
+        default void removeGroundOf(String fromStepId) {
+        }
+
+        default void setEndOutcome(String stepId, Step.EndOutcome outcome) {
+        }
+
+        default void setEndMessage(String stepId, String message) {
+        }
+
+        default void addElseBranch(String fromStepId, String toStepId) {
         }
 
         void focusInspector();
@@ -181,6 +204,10 @@ final class DiagramView extends StackPane {
     private int gridDpi = GridUnit.DEFAULT_DPI;
     private int gridMajorEvery = GridUnit.DEFAULT_MAJOR_EVERY;
     private VariableUsage.Result usage = VariableUsage.Result.EMPTY;
+    private Map<String, Step> stepById = Map.of();
+    private Map<String, String> groundParentByEndId = Map.of();
+    private Map<String, List<Step>> attachedGroundsByParent = Map.of();
+    private Map<String, Edge> groundEdgeByEndId = Map.of();
     private String selectedId;
     private String selectedEdgeId;
     private double zoom = 1;
@@ -456,6 +483,7 @@ final class DiagramView extends StackPane {
             String problem = cycleEdgeIds.isEmpty() ? plan.problem()
                     : plan.problem() + " — right-click a red edge to remove it";
             pendingFailureFixStepId = null;
+            validationBar.getStyleClass().remove("is-warning");
             validationBanner.setText(problem);
             fixFailureBranchButton.setVisible(false);
             fixFailureBranchButton.setManaged(false);
@@ -472,6 +500,9 @@ final class DiagramView extends StackPane {
             List<String> warnings = nextScenario == null ? List.of() : ScenarioGraph.warnings(nextScenario);
             List<String> fixable = nextScenario == null ? List.of() : ScenarioGraph.assertionFailureWarningStepIds(nextScenario);
             pendingFailureFixStepId = fixable.isEmpty() ? null : fixable.get(0);
+            if (!validationBar.getStyleClass().contains("is-warning")) {
+                validationBar.getStyleClass().add("is-warning");
+            }
             validationBanner.setText(warnings.isEmpty() ? "" : "Warning: " + String.join(" | ", warnings));
             boolean hasFix = pendingFailureFixStepId != null;
             fixFailureBranchButton.setVisible(hasFix);
@@ -480,9 +511,38 @@ final class DiagramView extends StackPane {
             validationBar.setManaged(!warnings.isEmpty());
         }
 
+        Map<String, Step> nextStepById = new LinkedHashMap<>();
+        for (Step step : steps) {
+            nextStepById.put(step.id(), step);
+        }
+        stepById = nextStepById;
+        groundParentByEndId = DiagramLayout.attachedGroundParents(nextScenario);
+        Map<String, List<Step>> nextGroundsByParent = new LinkedHashMap<>();
+        Map<String, Edge> nextGroundEdges = new HashMap<>();
+        if (!groundParentByEndId.isEmpty() && nextScenario != null) {
+            Set<String> seenEnds = new HashSet<>();
+            for (Edge edge : nextScenario.edges()) {
+                String parentId = groundParentByEndId.get(edge.to());
+                if (parentId != null && parentId.equals(edge.from())) {
+                    nextGroundEdges.putIfAbsent(edge.to(), edge);
+                    if (seenEnds.add(edge.to())) {
+                        Step endStep = nextStepById.get(edge.to());
+                        if (endStep != null) {
+                            nextGroundsByParent.computeIfAbsent(parentId, k -> new ArrayList<>()).add(endStep);
+                        }
+                    }
+                }
+            }
+        }
+        attachedGroundsByParent = nextGroundsByParent;
+        groundEdgeByEndId = nextGroundEdges;
         for (int i = 0; i < steps.size(); i++) {
-            StepNode node = new StepNode(steps.get(i), i);
-            nodes.put(steps.get(i).id(), node);
+            Step step = steps.get(i);
+            if (groundParentByEndId.containsKey(step.id())) {
+                continue;
+            }
+            StepNode node = new StepNode(step, i);
+            nodes.put(step.id(), node);
             node.resize(NODE_WIDTH, NODE_HEIGHT);
             nodeLayer.getChildren().add(node);
         }
@@ -504,6 +564,9 @@ final class DiagramView extends StackPane {
                 byPair.computeIfAbsent(edge.from() + "->" + edge.to(), k -> new ArrayList<>()).add(edge);
             }
             for (Edge edge : nextScenario.edges()) {
+                if (groundParentByEndId.containsKey(edge.to())) {
+                    continue;
+                }
                 List<Edge> outList = byFrom.getOrDefault(edge.from(), List.of());
                 List<Edge> inList = byTo.getOrDefault(edge.to(), List.of());
                 List<Edge> pairList = byPair.getOrDefault(edge.from() + "->" + edge.to(), List.of());
@@ -754,6 +817,12 @@ final class DiagramView extends StackPane {
             return;
         }
         StepNode node = nodes.get(stepId);
+        if (node == null) {
+            String parentId = groundParentByEndId.get(stepId);
+            if (parentId != null) {
+                node = nodes.get(parentId);
+            }
+        }
         if (node == null) {
             return;
         }
@@ -1016,7 +1085,7 @@ final class DiagramView extends StackPane {
                 minX = Math.min(minX, node.getLayoutX());
                 minY = Math.min(minY, node.getLayoutY());
                 maxX = Math.max(maxX, node.getLayoutX() + NODE_WIDTH);
-                maxY = Math.max(maxY, node.getLayoutY() + NODE_HEIGHT);
+                maxY = Math.max(maxY, node.getLayoutY() + NODE_HEIGHT + node.bottomDropHeight());
             }
             for (Link link : links) {
                 minX = Math.min(minX, link.curveMinX());
@@ -1664,6 +1733,16 @@ final class DiagramView extends StackPane {
         private final Circle portIn = new Circle(5);
         private final Circle portOut = new Circle(5.5);
         private final FadeTransition pulse = new FadeTransition(Duration.millis(700), pill);
+        private final Group groundSymbol = new Group();
+        private final Label groundLabel = new Label();
+        private final Label groundSub = new Label();
+        private final Group groundStub = new Group();
+        private final Group attachedGrounds = new Group();
+        private final List<GroundPin> groundPins = new ArrayList<>();
+        private final Tooltip groundTip = new Tooltip();
+        private final VBox card;
+        private boolean groundStubVisible;
+        private double attachedGroundHeight;
         private final Tooltip tip = new Tooltip();
         private boolean tipInstalled;
         private StepNode hoveredDropTarget;
@@ -1702,7 +1781,7 @@ final class DiagramView extends StackPane {
             pill.getStyleClass().add("diagram-pill");
             VBox body = new VBox(8, line, pill);
             body.getStyleClass().add("diagram-node-body");
-            VBox card = new VBox(head, body);
+            card = new VBox(head, body);
             card.getStyleClass().add("diagram-card");
             card.setMinSize(NODE_WIDTH, NODE_HEIGHT);
             card.setMaxSize(NODE_WIDTH, NODE_HEIGHT);
@@ -1711,13 +1790,28 @@ final class DiagramView extends StackPane {
             portOut.getStyleClass().addAll("diagram-port", "diagram-port-out");
             portIn.setMouseTransparent(true);
             boolean terminal = step.isEnd();
+            card.setVisible(!terminal);
+            card.setManaged(!terminal);
             portOut.setVisible(!terminal);
             portOut.setManaged(!terminal);
             portOut.setMouseTransparent(terminal);
             if (!terminal) {
                 Tooltip.install(portOut, new Tooltip("Drag to another step or drop back onto this step to add a branch or loop"));
             }
-            getChildren().addAll(card, portIn, portOut);
+
+            buildGroundSymbol();
+            groundSymbol.setVisible(terminal);
+            groundSymbol.setManaged(terminal);
+            buildGroundStub();
+            groundStub.setVisible(false);
+            groundStub.setManaged(false);
+            groundStub.setLayoutX(NODE_WIDTH / 2.0 - 22);
+            groundStub.setLayoutY(NODE_HEIGHT);
+            attachedGrounds.setManaged(false);
+            attachedGrounds.setLayoutX(0);
+            attachedGrounds.setLayoutY(NODE_HEIGHT);
+
+            getChildren().addAll(card, groundSymbol, attachedGrounds, groundStub, portIn, portOut);
 
             pulse.setFromValue(1);
             pulse.setToValue(0.35);
@@ -1727,30 +1821,64 @@ final class DiagramView extends StackPane {
             setupPortWiring();
 
             Menu branchTo = new Menu("Add branch to");
+            Menu groundMenu = new Menu("Ground fallback");
+            MenuItem addGroundFail = new MenuItem("Add Ground (Fail)");
+            addGroundFail.setOnAction(event -> actions.addEndBranch(step.id(), Step.EndOutcome.FAIL));
+            MenuItem addGroundPass = new MenuItem("Add Ground (Pass)");
+            addGroundPass.setOnAction(event -> actions.addEndBranch(step.id(), Step.EndOutcome.PASS));
+            MenuItem removeAttachedGround = new MenuItem("Remove ground");
+            removeAttachedGround.setOnAction(event -> actions.removeGroundOf(step.id()));
+            groundMenu.getItems().addAll(addGroundFail, addGroundPass, new SeparatorMenuItem(), removeAttachedGround);
+
+            MenuItem toggleOutcome = new MenuItem();
+            toggleOutcome.setOnAction(event -> {
+                Step.EndOutcome next = step.endOutcome() == Step.EndOutcome.PASS
+                        ? Step.EndOutcome.FAIL
+                        : Step.EndOutcome.PASS;
+                actions.setEndOutcome(step.id(), next);
+            });
+            MenuItem editMessage = new MenuItem("Edit message…");
+            editMessage.setOnAction(event -> {
+                TextInputDialog dialog = new TextInputDialog(step.endMessage());
+                dialog.setTitle("Ground message");
+                dialog.setHeaderText(RunLog.label(step));
+                dialog.setContentText("Log message:");
+                dialog.showAndWait().ifPresent(msg -> actions.setEndMessage(step.id(), msg.trim()));
+            });
+            MenuItem removeGround = new MenuItem("Remove ground");
+            removeGround.setOnAction(event -> support.remove(step.id()));
+
             MenuItem left = new MenuItem("Move left");
             left.setOnAction(event -> support.move(step.id(), indexOf(step.id()) - 1));
             MenuItem right = new MenuItem("Move right");
             right.setOnAction(event -> support.move(step.id(), indexOf(step.id()) + 1));
             MenuItem remove = new MenuItem("Remove step");
             remove.setOnAction(event -> support.remove(step.id()));
-            ContextMenu menu = new ContextMenu(branchTo, left, right, remove);
+            ContextMenu menu = terminal
+                    ? new ContextMenu(toggleOutcome, editMessage, new SeparatorMenuItem(), removeGround)
+                    : new ContextMenu(branchTo, groundMenu, left, right, remove);
             menu.setOnShowing(event -> {
-                branchTo.getItems().clear();
-                if (!step.isEnd()) {
-                    for (int i = 0; i < steps.size(); i++) {
-                        Step target = steps.get(i);
-                        String title = RunLog.label(target);
-                        boolean self = target.id().equals(step.id());
-                        boolean loop = self || support.isLoopTarget(step.id(), target.id());
-                        boolean allowed = support.canBranch(step.id(), target.id());
-                        String suffix = self ? " (self loop)" : loop ? " (loop)" : "";
-                        MenuItem item = new MenuItem((i + 1) + ". " + title + suffix);
-                        item.setDisable(!allowed);
-                        item.setOnAction(e -> support.addBranch(step.id(), target.id()));
-                        branchTo.getItems().add(item);
-                    }
+                if (terminal) {
+                    toggleOutcome.setText(step.endOutcome() == Step.EndOutcome.PASS
+                            ? "Switch to Ground (Fail)"
+                            : "Switch to Ground (Pass)");
+                    return;
                 }
-                branchTo.setDisable(step.isEnd() || branchTo.getItems().isEmpty());
+                branchTo.getItems().clear();
+                for (int i = 0; i < steps.size(); i++) {
+                    Step target = steps.get(i);
+                    String title = RunLog.label(target);
+                    boolean self = target.id().equals(step.id());
+                    boolean loop = self || support.isLoopTarget(step.id(), target.id());
+                    boolean allowed = support.canBranch(step.id(), target.id());
+                    String suffix = self ? " (self loop)" : loop ? " (loop)" : "";
+                    MenuItem item = new MenuItem((i + 1) + ". " + title + suffix);
+                    item.setDisable(!allowed);
+                    item.setOnAction(e -> support.addBranch(step.id(), target.id()));
+                    branchTo.getItems().add(item);
+                }
+                branchTo.setDisable(branchTo.getItems().isEmpty());
+                removeAttachedGround.setDisable(!hasAttachedGround(step.id()));
                 left.setVisible(!graphMode);
                 right.setVisible(!graphMode);
             });
@@ -1762,6 +1890,41 @@ final class DiagramView extends StackPane {
                 onSelect.accept(step.id());
                 menu.show(this, event.getScreenX(), event.getScreenY());
                 event.consume();
+            });
+
+            ContextMenu stubMenu = new ContextMenu();
+            MenuItem pinFail = new MenuItem("Pin as Ground (Fail)");
+            pinFail.setOnAction(event -> actions.addEndBranch(step.id(), Step.EndOutcome.FAIL));
+            MenuItem pinPass = new MenuItem("Pin as Ground (Pass)");
+            pinPass.setOnAction(event -> actions.addEndBranch(step.id(), Step.EndOutcome.PASS));
+            Menu elseTo = new Menu("Add Else branch to");
+            stubMenu.getItems().addAll(pinFail, pinPass, new SeparatorMenuItem(), elseTo);
+            stubMenu.setOnShowing(event -> {
+                elseTo.getItems().clear();
+                for (int i = 0; i < steps.size(); i++) {
+                    Step target = steps.get(i);
+                    if (target.id().equals(step.id())) {
+                        continue;
+                    }
+                    MenuItem item = new MenuItem((i + 1) + ". " + RunLog.label(target));
+                    item.setOnAction(e -> actions.addElseBranch(step.id(), target.id()));
+                    elseTo.getItems().add(item);
+                }
+                elseTo.setDisable(elseTo.getItems().isEmpty());
+            });
+            groundStub.setOnContextMenuRequested(event -> {
+                selectedId = step.id();
+                selectedEdgeId = null;
+                nodes.values().forEach(StepNode::syncSelected);
+                links.forEach(Link::refresh);
+                onSelect.accept(step.id());
+                stubMenu.show(groundStub, event.getScreenX(), event.getScreenY());
+                event.consume();
+            });
+            groundStub.setOnMousePressed(event -> {
+                if (event.getButton() == MouseButton.SECONDARY) {
+                    event.consume();
+                }
             });
             setOnDragDone(event -> marker.setVisible(false));
             setOnMousePressed(event -> {
@@ -1922,7 +2085,7 @@ final class DiagramView extends StackPane {
         }
 
         void placeGraphPorts() {
-            place(portIn, Pos.CENTER_LEFT);
+            place(portIn, step.isEnd() ? Pos.TOP_CENTER : Pos.CENTER_LEFT);
             if (!step.isEnd()) {
                 place(portOut, Pos.CENTER_RIGHT);
             }
@@ -1955,6 +2118,258 @@ final class DiagramView extends StackPane {
             if (step.id().equals(selectedId) && selectedEdgeId == null) {
                 getStyleClass().add("selected");
             }
+            for (GroundPin pin : groundPins) {
+                pin.group.getStyleClass().remove("selected");
+                if (pin.stepId.equals(selectedId) && selectedEdgeId == null) {
+                    pin.group.getStyleClass().add("selected");
+                }
+            }
+        }
+
+        private record GroundPin(String stepId, Group group) {
+        }
+
+        private void buildGroundSymbol() {
+            double midX = NODE_WIDTH / 2.0;
+            Line stem = new Line(midX, 0, midX, 24);
+            stem.getStyleClass().add("ground-line");
+            Line bar1 = new Line(midX - 18, 24, midX + 18, 24);
+            bar1.getStyleClass().addAll("ground-line", "ground-bar");
+            Line bar2 = new Line(midX - 12, 31, midX + 12, 31);
+            bar2.getStyleClass().addAll("ground-line", "ground-bar");
+            Line bar3 = new Line(midX - 6, 38, midX + 6, 38);
+            bar3.getStyleClass().addAll("ground-line", "ground-bar");
+            groundLabel.getStyleClass().add("ground-label");
+            groundLabel.setLayoutX(midX - 36);
+            groundLabel.setLayoutY(44);
+            groundLabel.setPrefWidth(72);
+            groundLabel.setAlignment(Pos.CENTER);
+            groundSub.getStyleClass().add("ground-sub");
+            groundSub.setLayoutX(midX - 96);
+            groundSub.setLayoutY(64);
+            groundSub.setPrefWidth(192);
+            groundSub.setAlignment(Pos.CENTER);
+            Rectangle hit = new Rectangle(NODE_WIDTH, NODE_HEIGHT, Color.TRANSPARENT);
+            groundSymbol.getChildren().addAll(hit, stem, bar1, bar2, bar3, groundLabel, groundSub);
+            groundSymbol.getStyleClass().add("ground-symbol");
+        }
+
+        private void buildGroundStub() {
+            Line stem = new Line(22, 0, 22, 38);
+            stem.getStyleClass().add("ground-stub-line");
+            Line bar1 = new Line(8, 38, 36, 38);
+            bar1.getStyleClass().addAll("ground-stub-line", "ground-bar");
+            Line bar2 = new Line(13, 44, 31, 44);
+            bar2.getStyleClass().addAll("ground-stub-line", "ground-bar");
+            Line bar3 = new Line(18, 50, 26, 50);
+            bar3.getStyleClass().addAll("ground-stub-line", "ground-bar");
+            Rectangle hit = new Rectangle(44, 58, Color.TRANSPARENT);
+            groundStub.getChildren().addAll(hit, stem, bar1, bar2, bar3);
+            groundStub.getStyleClass().add("ground-stub");
+            groundStub.setPickOnBounds(true);
+            groundStub.setCursor(Cursor.HAND);
+            groundTip.setShowDelay(Duration.millis(250));
+            Tooltip.install(groundStub, groundTip);
+        }
+
+        double bottomDropHeight() {
+            if (attachedGroundHeight > 0) {
+                return attachedGroundHeight;
+            }
+            return groundStubVisible ? 60 : 0;
+        }
+
+        private void rebuildAttachedGrounds() {
+            attachedGrounds.getChildren().clear();
+            groundPins.clear();
+            attachedGroundHeight = 0;
+            if (step.isEnd()) {
+                return;
+            }
+            List<Step> attached = attachedGroundsByParent.getOrDefault(step.id(), List.of());
+            if (attached.isEmpty()) {
+                return;
+            }
+            int count = attached.size();
+            boolean anyCaption = false;
+            for (int i = 0; i < count; i++) {
+                Step endStep = attached.get(i);
+                double cx = count == 1
+                        ? NODE_WIDTH / 2.0
+                        : NODE_WIDTH * (i + 1.0) / (count + 1.0);
+                boolean showCaption = count == 1 && hasGroundCaption(endStep);
+                if (showCaption) {
+                    anyCaption = true;
+                }
+                GroundPin pin = createGroundPin(endStep, cx, count, showCaption);
+                groundPins.add(pin);
+                attachedGrounds.getChildren().add(pin.group);
+            }
+            attachedGroundHeight = anyCaption ? 90 : 74;
+        }
+
+        private boolean hasGroundCaption(Step endStep) {
+            String raw = endStep.endMessage().isBlank() ? endStep.name() : endStep.endMessage();
+            String trimmed = raw == null ? "" : raw.trim();
+            if (trimmed.isEmpty()) {
+                return false;
+            }
+            String lower = trimmed.toLowerCase();
+            return !lower.equals("pass") && !lower.equals("fail")
+                    && !lower.equals("end (pass)") && !lower.equals("end (fail)")
+                    && !lower.equals("ground (pass)") && !lower.equals("ground (fail)")
+                    && !lower.equals("ground · pass") && !lower.equals("ground · fail");
+        }
+
+        private GroundPin createGroundPin(Step endStep, double cx, int total, boolean showCaption) {
+            boolean pass = endStep.endOutcome() == Step.EndOutcome.PASS;
+            Group pin = new Group();
+            pin.getStyleClass().addAll("ground-pin", pass ? "end-pass" : "end-fail");
+            StepResult.State state = support.state(endStep.id());
+            if (state != null) {
+                pin.getStyleClass().add("state-" + state.name().toLowerCase());
+            }
+            if (endStep.id().equals(selectedId) && selectedEdgeId == null) {
+                pin.getStyleClass().add("selected");
+            }
+            Line stem = new Line(cx, 0, cx, 38);
+            stem.getStyleClass().add("ground-pin-line");
+            Line bar1 = new Line(cx - 14, 38, cx + 14, 38);
+            bar1.getStyleClass().addAll("ground-pin-line", "ground-bar");
+            Line bar2 = new Line(cx - 9, 44, cx + 9, 44);
+            bar2.getStyleClass().addAll("ground-pin-line", "ground-bar");
+            Line bar3 = new Line(cx - 4, 50, cx + 4, 50);
+            bar3.getStyleClass().addAll("ground-pin-line", "ground-bar");
+
+            Label chip = new Label(pass ? "PASS" : "FAIL");
+            chip.getStyleClass().add("ground-pin-chip");
+            chip.setPrefWidth(42);
+            chip.setLayoutX(cx - 21);
+            chip.setLayoutY(54);
+            chip.setAlignment(Pos.CENTER);
+
+            double hitW = total == 1 ? 128 : Math.max(54, NODE_WIDTH / (total + 0.4));
+            double hitH = showCaption ? 88 : 74;
+            Rectangle hit = new Rectangle(cx - hitW / 2.0, 0, hitW, hitH);
+            hit.setFill(Color.TRANSPARENT);
+
+            pin.getChildren().addAll(hit, stem, bar1, bar2, bar3, chip);
+            String caption = endStep.endMessage().isBlank() ? endStep.name().trim() : endStep.endMessage().trim();
+            if (showCaption) {
+                Label sub = new Label(caption);
+                sub.getStyleClass().add("ground-pin-sub");
+                sub.setMaxWidth(NODE_WIDTH - 12);
+                sub.setPrefWidth(NODE_WIDTH - 12);
+                sub.setLayoutX(cx - (NODE_WIDTH - 12) / 2.0);
+                sub.setLayoutY(71);
+                sub.setAlignment(Pos.CENTER);
+                pin.getChildren().add(sub);
+            }
+            pin.setPickOnBounds(true);
+            pin.setCursor(Cursor.HAND);
+
+            Edge edge = groundEdgeByEndId.get(endStep.id());
+            StringBuilder tipText = new StringBuilder(pass ? "Ground (Pass)" : "Ground (Fail)");
+            if (edge != null && !edge.displayLabel().isBlank()) {
+                tipText.append("  ·  ").append(edge.displayLabel());
+            }
+            if (!caption.isEmpty()) {
+                tipText.append("").append(caption);
+            }
+            String detail = support.detail(endStep.id());
+            if (!detail.isEmpty()) {
+                tipText.append("").append(detail);
+            }
+            tipText.append("Click to edit · Right-click for options");
+            Tooltip tip = new Tooltip(tipText.toString());
+            tip.setShowDelay(Duration.millis(250));
+            Tooltip.install(pin, tip);
+
+            ContextMenu pinMenu = new ContextMenu();
+            MenuItem toggle = new MenuItem(pass ? "Switch to Ground (Fail)" : "Switch to Ground (Pass)");
+            toggle.setOnAction(event -> actions.setEndOutcome(endStep.id(),
+                    pass ? Step.EndOutcome.FAIL : Step.EndOutcome.PASS));
+            MenuItem editMsg = new MenuItem("Edit message…");
+            editMsg.setOnAction(event -> {
+                TextInputDialog dialog = new TextInputDialog(endStep.endMessage());
+                dialog.setTitle("Ground message");
+                dialog.setHeaderText(RunLog.label(endStep));
+                dialog.setContentText("Log message:");
+                dialog.showAndWait().ifPresent(msg -> actions.setEndMessage(endStep.id(), msg.trim()));
+            });
+            MenuItem removePin = new MenuItem("Remove ground");
+            removePin.setOnAction(event -> support.remove(endStep.id()));
+            pinMenu.getItems().addAll(toggle, editMsg, new SeparatorMenuItem(), removePin);
+
+            pin.setOnMousePressed(event -> {
+                DiagramView.this.requestFocus();
+                if (event.getButton() == MouseButton.PRIMARY) {
+                    selectedId = endStep.id();
+                    selectedEdgeId = null;
+                    nodes.values().forEach(StepNode::syncSelected);
+                    links.forEach(Link::refresh);
+                    onSelect.accept(endStep.id());
+                }
+                event.consume();
+            });
+            pin.setOnMouseDragged(event -> event.consume());
+            pin.setOnMouseReleased(event -> event.consume());
+            pin.setOnContextMenuRequested(event -> {
+                DiagramView.this.requestFocus();
+                selectedId = endStep.id();
+                selectedEdgeId = null;
+                nodes.values().forEach(StepNode::syncSelected);
+                links.forEach(Link::refresh);
+                onSelect.accept(endStep.id());
+                pinMenu.show(pin, event.getScreenX(), event.getScreenY());
+                event.consume();
+            });
+            return new GroundPin(endStep.id(), pin);
+        }
+
+        private boolean hasAttachedGround(String fromStepId) {
+            if (!attachedGroundsByParent.getOrDefault(fromStepId, List.of()).isEmpty()) {
+                return true;
+            }
+            if (scenario == null || scenario.edges().isEmpty()) {
+                return false;
+            }
+            for (Edge edge : scenario.edges()) {
+                if (edge.from().equals(fromStepId)) {
+                    Step target = stepById.get(edge.to());
+                    if (target != null && target.isEnd()) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private boolean needsImplicitGround(String fromStepId) {
+            if (step.isEnd() || scenario == null || scenario.edges().isEmpty()) {
+                return false;
+            }
+            boolean hasElse = false;
+            boolean hasConditionalData = false;
+            boolean hasGroundTarget = !attachedGroundsByParent.getOrDefault(fromStepId, List.of()).isEmpty();
+            for (Edge edge : scenario.edges()) {
+                if (!edge.from().equals(fromStepId)) {
+                    continue;
+                }
+                if (edge.condition().isElse()) {
+                    hasElse = true;
+                }
+                Step target = stepById.get(edge.to());
+                if (target != null && target.isEnd()) {
+                    hasGroundTarget = true;
+                }
+                EdgeCondition.MatchMode mode = edge.condition().mode();
+                if ((mode == EdgeCondition.MatchMode.ALL || mode == EdgeCondition.MatchMode.ANY)
+                        && !BranchEvaluator.usesStepOutcome(edge.condition())) {
+                    hasConditionalData = true;
+                }
+            }
+            return hasConditionalData && !hasElse && !hasGroundTarget;
         }
 
         void refresh() {
@@ -1964,13 +2379,21 @@ final class DiagramView extends StackPane {
             badge.getStyleClass().removeIf(style -> style.startsWith("method-") || style.startsWith("end-badge"));
             badge.getStyleClass().add("method-badge");
             name.getStyleClass().remove("step-missing");
+            rebuildAttachedGrounds();
+            groundStubVisible = needsImplicitGround(step.id());
+            groundStub.setVisible(groundStubVisible);
+            groundStub.setManaged(false);
+            if (groundStubVisible) {
+                groundTip.setText("Default ground fallback when no branch matches. Right-click to pin or add Else.");
+            }
             if (step.isEnd()) {
                 boolean pass = step.endOutcome() == Step.EndOutcome.PASS;
                 getStyleClass().addAll("diagram-node-end", pass ? "end-pass" : "end-fail");
-                badge.setText(pass ? "END PASS" : "END FAIL");
-                badge.getStyleClass().add(pass ? "end-badge-pass" : "end-badge-fail");
+                groundLabel.setText(pass ? "PASS" : "FAIL");
+                groundSub.setText(step.endMessage().isBlank() ? RunLog.label(step) : step.endMessage());
+                badge.setText(pass ? "PASS" : "FAIL");
                 name.setText(RunLog.label(step));
-                url.setText(step.endMessage().isBlank() ? "Terminal step — stops flow" : step.endMessage());
+                url.setText(step.endMessage().isBlank() ? "Ground terminal" : step.endMessage());
             } else if (request.isPresent()) {
                 String method = request.get().method().name().toLowerCase();
                 badge.setText(request.get().method().name());

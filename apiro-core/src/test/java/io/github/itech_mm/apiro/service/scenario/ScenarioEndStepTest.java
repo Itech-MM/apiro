@@ -9,6 +9,7 @@ import io.github.itech_mm.apiro.model.Assertion;
 import io.github.itech_mm.apiro.model.BranchRule;
 import io.github.itech_mm.apiro.model.Edge;
 import io.github.itech_mm.apiro.model.EdgeCondition;
+import io.github.itech_mm.apiro.model.Extractor;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
@@ -152,11 +153,15 @@ class ScenarioEndStepTest {
                 List.of(login, next),
                 List.of(Edge.of("s1", "s2", EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200")), "ok")),
                 OnFailure.STOP);
-        assertFalse(ScenarioGraph.warnings(original).isEmpty());
+        assertTrue(ScenarioGraph.warnings(original).stream()
+                .anyMatch(warning -> warning.contains("stops the scenario when an assertion fails")));
         assertEquals(List.of("s1"), ScenarioGraph.assertionFailureWarningStepIds(original));
 
         ScenarioItem fixed = ScenarioEdit.withEndOnFailureBranch(original, "s1");
-        assertTrue(ScenarioGraph.warnings(fixed).isEmpty());
+        assertTrue(ScenarioGraph.warnings(fixed).stream()
+                .noneMatch(warning -> warning.contains("stops the scenario when an assertion fails")));
+        assertTrue(ScenarioGraph.warnings(fixed).stream()
+                .anyMatch(warning -> warning.contains("no Else")));
         assertTrue(ScenarioGraph.assertionFailureWarningStepIds(fixed).isEmpty());
         assertTrue(fixed.steps().stream().anyMatch(Step::isEnd));
 
@@ -199,5 +204,39 @@ class ScenarioEndStepTest {
         assertEquals(Step.EndOutcome.PASS, restoredEnd.endOutcome());
         assertEquals("All done", restoredEnd.endMessage());
         assertEquals("", restoredEnd.requestId());
+    }
+
+    @Test
+    void skipsExtractionWhenRoutingToGround() {
+        RequestItem r1 = get("r1", "/login");
+        RequestItem r2 = get("r2", "/profile");
+        Step login = new Step("s1", "r1", "Login",
+                List.of(new Extractor("token", Extractor.Source.JSON_PATH, "$.data.token")),
+                null, 0, OnFailure.STOP, 0, 0);
+        Step ground = Step.end("g1", "Ground", Step.EndOutcome.FAIL, "Unauthorized", 0, 0);
+        Step profile = new Step("s2", "r2", "Profile", null, null, 0, null, 0, 0);
+        ScenarioItem scenario = new ScenarioItem(
+                "sc-6",
+                "Ground skips extraction",
+                null,
+                List.of(login, ground, profile),
+                List.of(
+                        Edge.of("s1", "s2", EdgeCondition.all(BranchRule.status(BranchRule.Operator.EQUALS, "200")), "ok"),
+                        Edge.of("s1", "g1", EdgeCondition.ELSE, "else")),
+                OnFailure.STOP);
+        Project project = new Project(null, 0, "p6", "Test", null, null, null, null, null, null, List.of(r1, r2, scenario));
+        FakeSender sender = new FakeSender(reply(401, "{}"));
+        ScenarioResult result = new ScenarioRunner(sender).run(project, null, scenario, new CancelToken());
+        assertEquals(ScenarioResult.State.FAILED, result.state());
+        StepResult loginResult = result.steps().stream()
+                .filter(item -> item.step().id().equals("s1"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(loginResult.extractions().isEmpty());
+        StepResult skipped = result.steps().stream()
+                .filter(item -> item.step().id().equals("s2"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(StepResult.State.SKIPPED, skipped.state());
     }
 }

@@ -82,6 +82,9 @@ public final class ProposalValidator {
         Set<String> pendingScenarioIds = new HashSet<>();
         Map<String, Set<String>> pendingScenarioStepIds = new HashMap<>();
         Map<String, Set<String>> pendingScenarioEndStepIds = new HashMap<>();
+        Map<String, Set<String>> pendingDeletedEdgeIds = new HashMap<>();
+        Map<String, Set<String>> pendingDeletedEdgePairs = new HashMap<>();
+        Map<String, Set<String>> pendingAddedEdgeSources = new HashMap<>();
         Set<String> pendingVars = new LinkedHashSet<>();
         Map<String, Set<String>> pendingScenarioVars = new HashMap<>();
         Map<String, Set<String>> pendingScenarioStepsWithExtractors = new HashMap<>();
@@ -263,6 +266,23 @@ public final class ProposalValidator {
                     validateStepKind(payload, prefix, errors);
                     validateStepOptions(payload, prefix, errors, warnings);
                     String updatedStepId = optText(payload, "stepId");
+                    String kindRaw = optText(payload, "kind");
+                    if (updatedStepId != null && !scenarioId.isBlank()) {
+                        if (isEndStep(payload)) {
+                            pendingScenarioEndStepIds.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(updatedStepId);
+                            if (hasOutgoingEdge(project, scenarioId, updatedStepId,
+                                    pendingDeletedEdgeIds.getOrDefault(scenarioId, Set.of()),
+                                    pendingDeletedEdgePairs.getOrDefault(scenarioId, Set.of()),
+                                    pendingAddedEdgeSources.getOrDefault(scenarioId, Set.of()))) {
+                                errors.add(prefix + "end step '" + updatedStepId + "' cannot have outgoing edges.");
+                            }
+                        } else if (kindRaw != null && "REQUEST".equalsIgnoreCase(kindRaw.trim())) {
+                            Set<String> ends = pendingScenarioEndStepIds.get(scenarioId);
+                            if (ends != null) {
+                                ends.remove(updatedStepId);
+                            }
+                        }
+                    }
                     Set<String> addedVars = new LinkedHashSet<>();
                     collectExtractorNames(payload, "extractors", addedVars);
                     collectExtractorNames(payload, "captures", addedVars);
@@ -283,6 +303,10 @@ public final class ProposalValidator {
                     Set<String> endSteps = knownEndStepIds(project, scenarioId, pendingScenarioEndStepIds);
                     validateEdge(payload, knownSteps, endSteps, true, prefix, errors, warnings);
                     validateEdgeFlowWarnings(project, scenarioId, payload, pendingVars, pendingScenarioVars, pendingScenarioStepsWithExtractors, prefix, warnings);
+                    String addedFrom = optText(payload, "from");
+                    if (addedFrom != null && !scenarioId.isBlank()) {
+                        pendingAddedEdgeSources.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(addedFrom);
+                    }
                 }
                 case ProposedChange.UPDATE_EDGE -> {
                     String scenarioId = firstNonBlank(change.targetId(), optText(payload, "scenarioId"));
@@ -330,6 +354,13 @@ public final class ProposalValidator {
                     String to = optText(payload, "to");
                     if (edgeId == null && (from == null || to == null)) {
                         errors.add(prefix + "specify 'edgeId' or both 'from' and 'to' to identify the edge.");
+                    } else if (!scenarioId.isBlank()) {
+                        if (edgeId != null) {
+                            pendingDeletedEdgeIds.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(edgeId);
+                        }
+                        if (from != null && to != null) {
+                            pendingDeletedEdgePairs.computeIfAbsent(scenarioId, key -> new HashSet<>()).add(from + "->" + to);
+                        }
                     }
                 }
                 case ProposedChange.ADD_ASSERTION -> {
@@ -673,6 +704,26 @@ public final class ProposalValidator {
                 errors.add(prefix + "invalid endOutcome '" + outcomeRaw + "'. Use FAIL or PASS.");
             }
         }
+    }
+
+    private static boolean hasOutgoingEdge(
+            Project project,
+            String scenarioId,
+            String stepId,
+            Set<String> deletedEdgeIds,
+            Set<String> deletedEdgePairs,
+            Set<String> pendingAddedSources) {
+        if (pendingAddedSources.contains(stepId)) {
+            return true;
+        }
+        return project.findItem(scenarioId)
+                .filter(ScenarioItem.class::isInstance)
+                .map(ScenarioItem.class::cast)
+                .map(scenario -> scenario.edges().stream().anyMatch(edge ->
+                        edge.from().equals(stepId)
+                                && !deletedEdgeIds.contains(edge.id())
+                                && !deletedEdgePairs.contains(edge.from() + "->" + edge.to())))
+                .orElse(false);
     }
 
     private static Set<String> knownEndStepIds(

@@ -89,6 +89,7 @@ public final class CliDetector {
         }
         if (windows) {
             if (localAppData != null && !localAppData.isBlank()) {
+                searchDirs.add(Path.of(localAppData, "Apiro", "cli", "current"));
                 searchDirs.add(Path.of(localAppData, "Apiro"));
                 searchDirs.add(Path.of(localAppData, "Programs", "Apiro"));
             }
@@ -100,6 +101,7 @@ public final class CliDetector {
             searchDirs.add(Path.of("/usr/local/bin"));
             if (userHome != null && !userHome.isBlank()) {
                 searchDirs.add(Path.of(userHome, ".local", "bin"));
+                searchDirs.add(Path.of(userHome, ".local", "share", "apiro", "cli", "current"));
                 searchDirs.add(Path.of(userHome, ".apiro", "bin"));
             }
         }

@@ -800,6 +800,38 @@ class ProposalToolsTest {
                 new ProposedChange("c-end-2", ProposedChange.ADD_EDGE, "Bad edge", "sc-end", badEdge)));
         assertFalse(invalid.valid());
         assertTrue(invalid.errors().stream().anyMatch(e -> e.contains("outgoing")));
+
+        // Converting a step that still has outgoing edges to END must be rejected.
+        JsonObject convertWithEdge = new JsonObject();
+        convertWithEdge.addProperty("scenarioId", "sc-end");
+        convertWithEdge.addProperty("stepId", "st-login");
+        convertWithEdge.addProperty("kind", "END");
+        Validation convertRejected = ProposalValidator.validate(applied, List.of(
+                new ProposedChange("c-end-3", ProposedChange.UPDATE_SCENARIO_STEP, "Convert step", "sc-end", convertWithEdge)));
+        assertFalse(convertRejected.valid());
+        assertTrue(convertRejected.errors().stream().anyMatch(e -> e.contains("outgoing")));
+
+        // Removing the outgoing edge first in the same proposal allows converting to END,
+        // and any subsequent ADD_EDGE from that converted step is rejected.
+        JsonObject dropEdge = new JsonObject();
+        dropEdge.addProperty("scenarioId", "sc-end");
+        dropEdge.addProperty("from", "st-login");
+        dropEdge.addProperty("to", "st-end");
+        Validation deleteThenConvert = ProposalValidator.validate(applied, List.of(
+                new ProposedChange("c-end-4", ProposedChange.DELETE_EDGE, "Remove outgoing", "sc-end", dropEdge),
+                new ProposedChange("c-end-5", ProposedChange.UPDATE_SCENARIO_STEP, "Convert step", "sc-end", convertWithEdge)));
+        assertTrue(deleteThenConvert.valid(), deleteThenConvert.errors().toString());
+
+        JsonObject edgeAfterConvert = new JsonObject();
+        edgeAfterConvert.addProperty("scenarioId", "sc-end");
+        edgeAfterConvert.addProperty("from", "st-login");
+        edgeAfterConvert.addProperty("to", "st-end");
+        Validation addAfterConvert = ProposalValidator.validate(applied, List.of(
+                new ProposedChange("c-end-6", ProposedChange.DELETE_EDGE, "Remove outgoing", "sc-end", dropEdge),
+                new ProposedChange("c-end-7", ProposedChange.UPDATE_SCENARIO_STEP, "Convert step", "sc-end", convertWithEdge),
+                new ProposedChange("c-end-8", ProposedChange.ADD_EDGE, "Bad outgoing", "sc-end", edgeAfterConvert)));
+        assertFalse(addAfterConvert.valid());
+        assertTrue(addAfterConvert.errors().stream().anyMatch(e -> e.contains("outgoing")));
     }
 
     private static JsonObject callTool(McpServer server, String name, JsonObject args) {

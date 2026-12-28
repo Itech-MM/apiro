@@ -14,6 +14,8 @@ import io.github.itech_framework.java_fx.utils.concurrent.BackgroundTaskService;
 import io.github.itech_mm.apiro.repository.AtomicFiles;
 import io.github.itech_mm.apiro.service.app.AppBuildInfo;
 import io.github.itech_mm.apiro.service.app.CliDetector;
+import io.github.itech_mm.apiro.service.app.CliInstaller;
+import io.github.itech_mm.apiro.service.update.UpdateCheckService;
 import io.github.itech_mm.apiro.service.workspace.ProjectRegistry;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.EditorStyle;
@@ -179,10 +181,13 @@ final class McpAccessPage {
     private final VBox cliBannerCard = new VBox(6);
     private final Label cliStatusTitle = new Label("Checking for Apiro CLI...");
     private final Label cliStatusMessage = new Label();
-    private final Button cliDownloadButton = new Button("Download Apiro CLI");
+    private final Button cliInstallButton = new Button("Install CLI");
+    private final Button cliDownloadButton = new Button("Download manually");
     private final Button cliRecheckButton = new Button("Check again");
     private volatile boolean cliMissing;
     private volatile boolean cliCheckRunning;
+    private volatile boolean cliInstallRunning;
+    private volatile UpdateCheckService.ReleaseInfo availableCliRelease;
 
     private String lastStateSignature = "";
     private Window watchedWindow;
@@ -290,7 +295,12 @@ final class McpAccessPage {
         cliStatusMessage.setWrapText(true);
         cliStatusMessage.getStyleClass().add("settings-page-hint");
 
-        cliDownloadButton.getStyleClass().add("mcp-primary-button");
+        cliInstallButton.getStyleClass().add("mcp-primary-button");
+        cliInstallButton.setOnAction(event -> installOrUpdateCliAsync());
+        cliInstallButton.setVisible(false);
+        cliInstallButton.setManaged(false);
+
+        cliDownloadButton.getStyleClass().add("settings-browse-button");
         cliDownloadButton.setOnAction(event ->
                 ExternalLinks.open(AppBuildInfo.current().releasesUrl(), status));
         cliDownloadButton.setVisible(false);
@@ -301,7 +311,7 @@ final class McpAccessPage {
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox topRow = new HBox(8, cliStatusTitle, spacer, cliDownloadButton, cliRecheckButton);
+        HBox topRow = new HBox(8, cliStatusTitle, spacer, cliInstallButton, cliDownloadButton, cliRecheckButton);
         topRow.setAlignment(Pos.CENTER_LEFT);
 
         cliBannerCard.getStyleClass().add("mcp-detail-card");
@@ -310,7 +320,7 @@ final class McpAccessPage {
     }
 
     private void checkCliAsync() {
-        if (cliCheckRunning) {
+        if (cliCheckRunning || cliInstallRunning) {
             return;
         }
         cliCheckRunning = true;
@@ -323,12 +333,95 @@ final class McpAccessPage {
                     cliCheckRunning = false;
                     cliRecheckButton.setDisable(false);
                     applyCliStatus(result);
+                    checkCliUpdateAsync(result);
                 },
                 error -> {
                     cliCheckRunning = false;
                     cliRecheckButton.setDisable(false);
                     applyCliStatus(CliDetector.Status.missing(
                             "Could not check for Apiro CLI: " + error.getMessage()));
+                });
+    }
+
+    private void checkCliUpdateAsync(CliDetector.Status current) {
+        if (current == null || !current.installed() || cliInstallRunning) {
+            return;
+        }
+        BackgroundTaskService.getInstance().executeTask(
+                UpdateCheckService::checkLatest,
+                check -> {
+                    if (cliInstallRunning || check.status() == UpdateCheckService.Status.ERROR) {
+                        return;
+                    }
+                    UpdateCheckService.ReleaseInfo latest = check.release();
+                    if (latest != null
+                            && CliInstaller.selectCliAsset(latest,
+                                    System.getProperty("os.name", ""),
+                                    System.getProperty("os.arch", "")).isPresent()
+                            && CliInstaller.isUpdateAvailable(current.version(), latest)) {
+                        availableCliRelease = latest;
+                        cliInstallButton.setText("Update to v" + CliInstaller.normalizeVersion(latest.version()));
+                        cliInstallButton.setVisible(true);
+                        cliInstallButton.setManaged(true);
+                        cliStatusMessage.setText("Update available (v" + CliInstaller.normalizeVersion(latest.version())
+                                + "). Updates safely alongside running AI agents.");
+                    } else {
+                        availableCliRelease = null;
+                        cliInstallButton.setVisible(false);
+                        cliInstallButton.setManaged(false);
+                    }
+                },
+                error -> {
+                    // Best-effort update check; leave installed status untouched.
+                });
+    }
+
+    private void installOrUpdateCliAsync() {
+        if (cliInstallRunning) {
+            return;
+        }
+        cliInstallRunning = true;
+        boolean updating = !cliMissing;
+        cliInstallButton.setDisable(true);
+        cliDownloadButton.setVisible(false);
+        cliDownloadButton.setManaged(false);
+        cliRecheckButton.setDisable(true);
+        cliStatusTitle.getStyleClass().remove("settings-error");
+        cliStatusTitle.setText(updating ? "Updating Apiro CLI..." : "Installing Apiro CLI...");
+        cliStatusMessage.setText("Preparing download...");
+        UpdateCheckService.ReleaseInfo targetRelease = availableCliRelease;
+        BackgroundTaskService.getInstance().executeTask(
+                () -> CliInstaller.installLatest(targetRelease,
+                        msg -> javafx.application.Platform.runLater(() -> cliStatusMessage.setText(msg))),
+                installed -> {
+                    cliInstallRunning = false;
+                    availableCliRelease = null;
+                    cliInstallButton.setDisable(false);
+                    cliInstallButton.setVisible(false);
+                    cliInstallButton.setManaged(false);
+                    cliRecheckButton.setDisable(false);
+                    cliMissing = false;
+                    cliStatusTitle.getStyleClass().remove("settings-error");
+                    cliStatusTitle.setText("Apiro CLI ready (v" + installed.version() + ")");
+                    cliStatusMessage.setText(installed.message());
+                    if (status != null) {
+                        status.show("Apiro CLI v" + installed.version() + " installed.");
+                    }
+                },
+                error -> {
+                    cliInstallRunning = false;
+                    cliInstallButton.setDisable(false);
+                    cliInstallButton.setVisible(true);
+                    cliInstallButton.setManaged(true);
+                    cliInstallButton.setText(updating ? "Retry update" : "Retry install");
+                    cliDownloadButton.setVisible(true);
+                    cliDownloadButton.setManaged(true);
+                    cliRecheckButton.setDisable(false);
+                    cliStatusTitle.getStyleClass().add("settings-error");
+                    cliStatusTitle.setText(updating ? "CLI update failed" : "CLI install failed");
+                    cliStatusMessage.setText(error.getMessage() == null || error.getMessage().isBlank()
+                            ? "Could not install Apiro CLI automatically. Use Download manually."
+                            : error.getMessage());
                 });
     }
 
@@ -342,14 +435,20 @@ final class McpAccessPage {
             cliStatusMessage.setText(result.resolvedPath() == null || result.resolvedPath().isBlank()
                     ? "MCP clients can launch 'apiro mcp serve' using your synced projects."
                     : "Detected at " + result.resolvedPath() + " · Desktop projects auto-sync to the CLI registry.");
+            cliInstallButton.setVisible(false);
+            cliInstallButton.setManaged(false);
             cliDownloadButton.setVisible(false);
             cliDownloadButton.setManaged(false);
         } else {
+            availableCliRelease = null;
             cliStatusTitle.getStyleClass().add("settings-error");
             cliStatusTitle.setText("Apiro CLI not installed");
             cliStatusMessage.setText(result == null
-                    ? "Install Apiro CLI ('apiro') so MCP clients can connect, then click Check again."
+                    ? "Click Install CLI to set up Apiro CLI for MCP clients automatically."
                     : result.message());
+            cliInstallButton.setText("Install CLI");
+            cliInstallButton.setVisible(true);
+            cliInstallButton.setManaged(true);
             cliDownloadButton.setVisible(true);
             cliDownloadButton.setManaged(true);
         }

@@ -143,8 +143,8 @@ public final class ScenarioRunner {
             if (current.auth() != null) {
                 inherited = current.auth();
             }
-            StepResult raw = execute(project, environmentId, runtimeVars, current, inherited, extracted, rowVars, token)
-                    .withPass(pass);
+            StepResult raw = execute(project, environmentId, scenario, plan, runtimeVars, current, inherited,
+                    extracted, rowVars, edgeTraversals, token).withPass(pass);
             Route route = selectRoute(project, environmentId, scenario, runtimeVars, current, raw, plan, extracted,
                     rowVars, edgeTraversals);
             List<String> missingExtractions = missingExtractionVars(raw);
@@ -437,9 +437,9 @@ public final class ScenarioRunner {
                 edge.displayLabel(), reason);
     }
 
-    private StepResult execute(Project project, String environmentId, List<Variable> runtimeVars, Step step,
-                               AuthConfig auth, Map<String, String> extracted, List<Variable> datasetRow,
-                               CancelToken token) {
+    private StepResult execute(Project project, String environmentId, ScenarioItem scenario, ScenarioGraph.Plan plan,
+                               List<Variable> runtimeVars, Step step, AuthConfig auth, Map<String, String> extracted,
+                               List<Variable> datasetRow, Map<String, Integer> edgeTraversals, CancelToken token) {
         if (!pause(step.delayMillis(), token)) {
             return StepResult.of(step, StepResult.State.CANCELLED, CANCELLED);
         }
@@ -473,26 +473,76 @@ public final class ScenarioRunner {
         if (outcome instanceof SendOutcome.Failed failure) {
             return failed(step, failure.message(), started);
         }
-        return evaluate(project, environmentId, runtimeVars, step, extracted, datasetRow,
-                ((SendOutcome.Done) outcome).result(), started);
+        return evaluate(project, environmentId, scenario, plan, runtimeVars, step, extracted, datasetRow,
+                edgeTraversals, ((SendOutcome.Done) outcome).result(), started);
     }
 
-    private static StepResult evaluate(Project project, String environmentId, List<Variable> runtimeVars, Step step,
+    private static StepResult evaluate(Project project, String environmentId, ScenarioItem scenario,
+                                       ScenarioGraph.Plan plan, List<Variable> runtimeVars, Step step,
                                        Map<String, String> extracted, List<Variable> datasetRow,
-                                       ExchangeResult exchange, long started) {
+                                       Map<String, Integer> edgeTraversals, ExchangeResult exchange, long started) {
         ResponseContext context = ResponseContext.of(exchange.response());
-        List<Extractors.Result> extractions = Extractors.extractAll(step.extractors(), context);
-        for (Extractors.Result extraction : extractions) {
-            String name = extraction.extractor().variable();
-            if (name.isEmpty()) {
-                continue;
-            }
-            if (extraction.success()) {
-                extracted.put(name, extraction.value());
+        List<Edge> outgoing = plan == null ? List.of() : plan.outgoingOf(step.id());
+        if (hasConditionalBranches(outgoing) && !step.extractors().isEmpty()) {
+            boolean needsPreExtraction = referencesExtractedVar(step, outgoing);
+            if (!needsPreExtraction) {
+                VariableResolver baseResolver = VariableResolver.forItem(project, environmentId, step.requestId(),
+                        runtimeVars, literalLayer(extracted, datasetRow));
+                List<Assertions.Result> assertions = Assertions.checkAll(step.assertions(), context,
+                        baseResolver::resolve);
+                List<String> problems = new ArrayList<>();
+                for (Assertions.Result assertion : assertions) {
+                    if (!assertion.passed()) {
+                        problems.add(assertion.message());
+                    }
+                }
+                StepResult.State tentativeState = problems.isEmpty()
+                        ? StepResult.State.PASSED
+                        : StepResult.State.FAILED;
+                StepResult tentative = new StepResult(step, tentativeState, String.join("; ", problems),
+                        elapsed(started), exchange, List.of(), assertions);
+                if (willGround(project, environmentId, scenario, runtimeVars, step, tentative, plan, extracted,
+                        datasetRow, edgeTraversals)) {
+                    return tentative;
+                }
             } else {
-                extracted.remove(name);
+                Map<String, String> candidate = new LinkedHashMap<>(extracted);
+                List<Extractors.Result> extractions = Extractors.extractAll(step.extractors(), context);
+                applyExtractions(extractions, candidate);
+                VariableResolver resolver = VariableResolver.forItem(project, environmentId, step.requestId(),
+                        runtimeVars, literalLayer(candidate, datasetRow));
+                List<Assertions.Result> assertions = Assertions.checkAll(step.assertions(), context, resolver::resolve);
+                List<String> assertionProblems = new ArrayList<>();
+                for (Assertions.Result assertion : assertions) {
+                    if (!assertion.passed()) {
+                        assertionProblems.add(assertion.message());
+                    }
+                }
+                List<String> problems = new ArrayList<>();
+                for (Extractors.Result extraction : extractions) {
+                    if (!extraction.success()) {
+                        problems.add("Extract " + extraction.extractor().variable() + ": " + extraction.error());
+                    }
+                }
+                problems.addAll(assertionProblems);
+                StepResult.State state = problems.isEmpty() ? StepResult.State.PASSED : StepResult.State.FAILED;
+                StepResult tentative = new StepResult(step, state, String.join("; ", problems), elapsed(started),
+                        exchange, extractions, assertions);
+                if (willGround(project, environmentId, scenario, runtimeVars, step, tentative, plan, candidate,
+                        datasetRow, edgeTraversals)) {
+                    StepResult.State groundedState = assertionProblems.isEmpty()
+                            ? StepResult.State.PASSED
+                            : StepResult.State.FAILED;
+                    return new StepResult(step, groundedState, String.join("; ", assertionProblems), elapsed(started),
+                            exchange, List.of(), assertions);
+                }
+                extracted.clear();
+                extracted.putAll(candidate);
+                return tentative;
             }
         }
+        List<Extractors.Result> extractions = Extractors.extractAll(step.extractors(), context);
+        applyExtractions(extractions, extracted);
         VariableResolver resolver = VariableResolver.forItem(project, environmentId, step.requestId(),
                 runtimeVars, literalLayer(extracted, datasetRow));
         List<Assertions.Result> assertions = Assertions.checkAll(step.assertions(), context, resolver::resolve);
@@ -510,6 +560,70 @@ public final class ScenarioRunner {
         StepResult.State state = problems.isEmpty() ? StepResult.State.PASSED : StepResult.State.FAILED;
         return new StepResult(step, state, String.join("; ", problems), elapsed(started), exchange, extractions,
                 assertions);
+    }
+
+    private static void applyExtractions(List<Extractors.Result> extractions, Map<String, String> target) {
+        for (Extractors.Result extraction : extractions) {
+            String name = extraction.extractor().variable();
+            if (name.isEmpty()) {
+                continue;
+            }
+            if (extraction.success()) {
+                target.put(name, extraction.value());
+            } else {
+                target.remove(name);
+            }
+        }
+    }
+
+    private static boolean willGround(Project project, String environmentId, ScenarioItem scenario,
+                                      List<Variable> runtimeVars, Step step, StepResult tentative,
+                                      ScenarioGraph.Plan plan, Map<String, String> extracted,
+                                      List<Variable> datasetRow, Map<String, Integer> edgeTraversals) {
+        Route peek = selectRoute(project, environmentId, scenario, runtimeVars, step, tentative, plan, extracted,
+                datasetRow, new HashMap<>(edgeTraversals));
+        return peek.next() == null || peek.next().isEnd();
+    }
+
+    private static boolean referencesExtractedVar(Step step, List<Edge> outgoing) {
+        Set<String> names = new LinkedHashSet<>();
+        for (io.github.itech_mm.apiro.model.Extractor extractor : step.extractors()) {
+            if (!extractor.variable().isBlank()) {
+                names.add(extractor.variable());
+            }
+        }
+        if (names.isEmpty()) {
+            return false;
+        }
+        for (io.github.itech_mm.apiro.model.Assertion assertion : step.assertions()) {
+            if (mentionsAny(assertion.expression(), names) || mentionsAny(assertion.expected(), names)) {
+                return true;
+            }
+        }
+        for (Edge edge : outgoing) {
+            for (io.github.itech_mm.apiro.model.BranchRule rule : edge.condition().rules()) {
+                if (rule.source() == io.github.itech_mm.apiro.model.BranchRule.Source.VARIABLE
+                        && names.contains(rule.expression())) {
+                    return true;
+                }
+                if (mentionsAny(rule.expression(), names) || mentionsAny(rule.expected(), names)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean mentionsAny(String text, Set<String> names) {
+        if (text == null || text.isEmpty() || !text.contains("${")) {
+            return false;
+        }
+        for (String name : names) {
+            if (text.contains("${" + name + "}")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<Variable> mergeRuntime(List<Variable> overrides, List<Variable> scenarioVars) {

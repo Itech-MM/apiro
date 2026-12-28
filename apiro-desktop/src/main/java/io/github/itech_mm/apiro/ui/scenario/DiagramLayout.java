@@ -103,12 +103,43 @@ final class DiagramLayout {
         return gap > from ? gap - 1 : gap;
     }
 
+    static Map<String, String> attachedGroundParents(ScenarioItem scenario) {
+        if (scenario == null || scenario.edges().isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Step> byId = new HashMap<>();
+        for (Step step : scenario.steps()) {
+            byId.put(step.id(), step);
+        }
+        Map<String, Set<String>> parentsByEnd = new LinkedHashMap<>();
+        for (Edge edge : scenario.edges()) {
+            Step target = byId.get(edge.to());
+            Step source = byId.get(edge.from());
+            if (target != null && target.isEnd() && source != null && !source.isEnd()) {
+                parentsByEnd.computeIfAbsent(edge.to(), k -> new HashSet<>()).add(edge.from());
+            }
+        }
+        Map<String, String> attached = new LinkedHashMap<>();
+        for (Map.Entry<String, Set<String>> entry : parentsByEnd.entrySet()) {
+            if (entry.getValue().size() == 1) {
+                attached.put(entry.getKey(), entry.getValue().iterator().next());
+            }
+        }
+        return attached;
+    }
+
     static GraphLayout graphLayout(ScenarioItem scenario, double nodeWidth, double nodeHeight, double gapX,
                                    double gapY) {
         if (scenario == null || scenario.steps().isEmpty()) {
             return new GraphLayout(Map.of(), nodeWidth, nodeHeight);
         }
-        List<Step> steps = scenario.steps();
+        Map<String, String> attachedGrounds = attachedGroundParents(scenario);
+        List<Step> steps = attachedGrounds.isEmpty()
+                ? scenario.steps()
+                : scenario.steps().stream().filter(s -> !attachedGrounds.containsKey(s.id())).toList();
+        if (steps.isEmpty()) {
+            return new GraphLayout(Map.of(), nodeWidth, nodeHeight);
+        }
         Map<String, Integer> stepOrder = new HashMap<>();
         Set<String> stepIds = new HashSet<>();
         for (int i = 0; i < steps.size(); i++) {

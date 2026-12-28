@@ -64,6 +64,10 @@ public final class ScenarioEdit {
     }
 
     public static ScenarioItem withEndOnFailureBranch(ScenarioItem scenario, String fromStepId) {
+        return withEndBranch(scenario, fromStepId, Step.EndOutcome.FAIL);
+    }
+
+    public static ScenarioItem withEndBranch(ScenarioItem scenario, String fromStepId, Step.EndOutcome outcome) {
         ScenarioItem base = withMaterializedEdges(scenario);
         Step source = null;
         for (Step candidate : base.steps()) {
@@ -75,18 +79,121 @@ public final class ScenarioEdit {
         if (source == null || source.isEnd()) {
             return scenario;
         }
+        Step.EndOutcome resolved = outcome == null ? Step.EndOutcome.FAIL : outcome;
         String label = RunLog.label(source);
-        double endX = source.hasManualPosition() ? source.x() + 300 : 0;
+        boolean hasElse = base.edges().stream()
+                .anyMatch(edge -> edge.from().equals(fromStepId) && edge.condition().isElse());
+        boolean useStepOutcome = resolved == Step.EndOutcome.FAIL && !source.assertions().isEmpty();
+        EdgeCondition condition = !useStepOutcome && !hasElse
+                ? EdgeCondition.ELSE
+                : EdgeCondition.all(resolved == Step.EndOutcome.PASS
+                        ? BranchRule.stepPassed()
+                        : BranchRule.stepFailed());
+        String edgeLabel = condition.isElse()
+                ? "else"
+                : resolved == Step.EndOutcome.PASS ? "On pass" : "On fail";
+        String endLabel = resolved == Step.EndOutcome.PASS
+                ? "Ground: " + label
+                : "Ground: " + label + " failed";
+        String endMessage = resolved == Step.EndOutcome.PASS
+                ? label + " ended cleanly"
+                : label + " failed";
+        double endX = source.hasManualPosition() ? source.x() + 260 : 0;
         double endY = source.hasManualPosition() ? source.y() + 140 : 0;
-        Step endStep = Step.end(null, "End: " + label + " failed", Step.EndOutcome.FAIL,
-                label + " failed", endX, endY);
+        Step endStep = Step.end(null, endLabel, resolved, endMessage, endX, endY);
         List<Step> steps = new ArrayList<>(base.steps());
         steps.add(endStep);
         ScenarioItem withNode = new ScenarioItem(base.id(), base.name(), base.variables(), steps, base.edges(),
                 base.onFailure(), base.dataset());
-        Edge failEdge = Edge.of(source.id(), endStep.id(), EdgeCondition.all(BranchRule.stepFailed()), "On fail");
-        ScenarioItem withEdge = withEdge(withNode, failEdge);
-        return withMovedEdge(withEdge, source.id(), failEdge.id(), 0);
+        Edge edge = Edge.of(source.id(), endStep.id(), condition, edgeLabel);
+        ScenarioItem withEdge = withEdge(withNode, edge);
+        return condition.isElse() ? withEdge : withMovedEdge(withEdge, source.id(), edge.id(), 0);
+    }
+
+    public static ScenarioItem withoutGroundOf(ScenarioItem scenario, String fromStepId) {
+        if (scenario == null || fromStepId == null || fromStepId.isBlank()) {
+            return scenario;
+        }
+        Map<String, Step> byId = new HashMap<>();
+        for (Step step : scenario.steps()) {
+            byId.put(step.id(), step);
+        }
+        Set<String> removedEdgeIds = new HashSet<>();
+        Set<String> candidateEndIds = new HashSet<>();
+        for (Edge edge : scenario.edges()) {
+            Step target = byId.get(edge.to());
+            if (edge.from().equals(fromStepId) && target != null && target.isEnd()) {
+                removedEdgeIds.add(edge.id());
+                candidateEndIds.add(target.id());
+            }
+        }
+        if (removedEdgeIds.isEmpty()) {
+            return scenario;
+        }
+        List<Edge> remainingEdges = new ArrayList<>();
+        Set<String> stillTargeted = new HashSet<>();
+        for (Edge edge : scenario.edges()) {
+            if (!removedEdgeIds.contains(edge.id())) {
+                remainingEdges.add(edge);
+                stillTargeted.add(edge.to());
+            }
+        }
+        List<Step> remainingSteps = new ArrayList<>();
+        for (Step step : scenario.steps()) {
+            if (candidateEndIds.contains(step.id()) && !stillTargeted.contains(step.id())) {
+                continue;
+            }
+            remainingSteps.add(step);
+        }
+        return new ScenarioItem(scenario.id(), scenario.name(), scenario.variables(), remainingSteps, remainingEdges,
+                scenario.onFailure(), scenario.dataset());
+    }
+
+    public static ScenarioItem withEndOutcome(ScenarioItem scenario, String stepId, Step.EndOutcome outcome) {
+        if (scenario == null || stepId == null || outcome == null) {
+            return scenario;
+        }
+        int index = indexOf(scenario.steps(), stepId);
+        if (index < 0) {
+            return scenario;
+        }
+        Step current = scenario.steps().get(index);
+        if (!current.isEnd() || current.endOutcome() == outcome) {
+            return scenario;
+        }
+        return withStep(scenario, current.withEnd(current.name(), outcome, current.endMessage()));
+    }
+
+    public static ScenarioItem withEndMessage(ScenarioItem scenario, String stepId, String message) {
+        if (scenario == null || stepId == null) {
+            return scenario;
+        }
+        int index = indexOf(scenario.steps(), stepId);
+        if (index < 0) {
+            return scenario;
+        }
+        Step current = scenario.steps().get(index);
+        if (!current.isEnd()) {
+            return scenario;
+        }
+        String normalized = message == null ? "" : message;
+        if (current.endMessage().equals(normalized)) {
+            return scenario;
+        }
+        return withStep(scenario, current.withEnd(current.name(), current.endOutcome(), normalized));
+    }
+
+    public static ScenarioItem withElseEdge(ScenarioItem scenario, String fromStepId, String toStepId) {
+        if (scenario == null || fromStepId == null || toStepId == null || fromStepId.equals(toStepId)) {
+            return scenario;
+        }
+        ScenarioItem base = withMaterializedEdges(scenario);
+        boolean hasElse = base.edges().stream()
+                .anyMatch(edge -> edge.from().equals(fromStepId) && edge.condition().isElse());
+        if (hasElse) {
+            return base;
+        }
+        return withEdge(base, Edge.of(fromStepId, toStepId, EdgeCondition.ELSE, "else"));
     }
 
     public static ScenarioItem withInserted(ScenarioItem scenario, Project project, String requestId, String name,
