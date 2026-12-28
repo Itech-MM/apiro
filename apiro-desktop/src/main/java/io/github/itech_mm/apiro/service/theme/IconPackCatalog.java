@@ -96,6 +96,8 @@ public final class IconPackCatalog {
         map.put("split-h", List.of(".icon-split-h"));
         map.put("split-v", List.of(".icon-split-v"));
         map.put("mcp", List.of(".icon-mcp"));
+        map.put("undo", List.of(".icon-undo"));
+        map.put("redo", List.of(".icon-redo"));
         return Map.copyOf(map);
     }
 

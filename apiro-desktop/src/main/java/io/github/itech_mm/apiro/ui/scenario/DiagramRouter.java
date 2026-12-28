@@ -96,9 +96,9 @@ final class DiagramRouter {
         }
         double gapRight = to.x() - from.right();
         double gapLeft = from.x() - to.right();
-        double spread = (spec.pairIndex() - (spec.pairTotal() - 1) / 2.0) * 34.0;
-        double outOff = (spec.outIndex() - (spec.outCount() - 1) / 2.0) * 14.0 + spread;
-        double inOff = (spec.inIndex() - (spec.inCount() - 1) / 2.0) * 14.0 + spread;
+        double spread = (spec.pairIndex() - (spec.pairTotal() - 1) / 2.0) * 38.0;
+        double outOff = (spec.outIndex() - (spec.outCount() - 1) / 2.0) * 20.0 + spread;
+        double inOff = (spec.inIndex() - (spec.inCount() - 1) / 2.0) * 20.0 + spread;
         if (gapRight >= MIN_GAP) {
             return flow(0, from, to, obstacles, outOff, inOff, spec, lanes);
         }
@@ -121,7 +121,7 @@ final class DiagramRouter {
         double y2 = t.cy() + clamp(inOff, -limit, limit);
         double x1 = f.right();
         double x2 = t.x();
-        double h = clamp(Math.max(x2 - x1, 12) * 0.42, 36, 120);
+        double h = clamp(Math.max(x2 - x1, 12) * 0.44, 44, 128);
         Segment direct = new Segment(x1, y1, x1 + h, y1, x2 - h, y2, x2, y2);
         List<Segment> best = List.of(direct);
         int bestHits = hits(best, o);

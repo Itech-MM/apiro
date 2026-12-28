@@ -22,6 +22,7 @@ import io.github.itech_mm.apiro.service.http.RequestPreparer;
 import io.github.itech_mm.apiro.service.http.RequestPreparer.PreparedRequest;
 import io.github.itech_mm.apiro.service.http.SendOutcome;
 import io.github.itech_mm.apiro.service.variables.VariableResolver;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -153,7 +154,7 @@ public final class ScenarioRunner {
                     && !missingExtractions.isEmpty()
                     && onlyExtractionFailures(raw)
                     && hasConditionalBranches(plan.outgoingOf(current.id()))
-                    && !usesAnyVariable(project, route.next(), missingExtractions);
+                    && !branchUsesAnyVariable(project, plan, route.next(), missingExtractions);
             StepResult effectiveRaw = extractionHandledByBranch
                     ? new StepResult(raw.step(), StepResult.State.PASSED,
                             "Missing extraction(s) skipped for branch: " + String.join(", ", missingExtractions),
@@ -484,31 +485,58 @@ public final class ScenarioRunner {
         ResponseContext context = ResponseContext.of(exchange.response());
         List<Edge> outgoing = plan == null ? List.of() : plan.outgoingOf(step.id());
         if (hasConditionalBranches(outgoing) && !step.extractors().isEmpty()) {
-            boolean needsPreExtraction = referencesExtractedVar(step, outgoing);
-            if (!needsPreExtraction) {
+            Set<String> referenced = referencedExtractedVars(step, outgoing);
+            List<io.github.itech_mm.apiro.model.Extractor> preExtract = new ArrayList<>();
+            List<io.github.itech_mm.apiro.model.Extractor> deferredExtract = new ArrayList<>();
+            for (io.github.itech_mm.apiro.model.Extractor extractor : step.extractors()) {
+                if (!extractor.variable().isBlank() && referenced.contains(extractor.variable())) {
+                    preExtract.add(extractor);
+                } else {
+                    deferredExtract.add(extractor);
+                }
+            }
+            if (preExtract.isEmpty()) {
                 VariableResolver baseResolver = VariableResolver.forItem(project, environmentId, step.requestId(),
                         runtimeVars, literalLayer(extracted, datasetRow));
                 List<Assertions.Result> assertions = Assertions.checkAll(step.assertions(), context,
                         baseResolver::resolve);
-                List<String> problems = new ArrayList<>();
+                List<String> assertionProblems = new ArrayList<>();
                 for (Assertions.Result assertion : assertions) {
                     if (!assertion.passed()) {
-                        problems.add(assertion.message());
+                        assertionProblems.add(assertion.message());
                     }
                 }
-                StepResult.State tentativeState = problems.isEmpty()
+                StepResult.State tentativeState = assertionProblems.isEmpty()
                         ? StepResult.State.PASSED
                         : StepResult.State.FAILED;
-                StepResult tentative = new StepResult(step, tentativeState, String.join("; ", problems),
+                StepResult tentative = new StepResult(step, tentativeState, String.join("; ", assertionProblems),
                         elapsed(started), exchange, List.of(), assertions);
-                if (willGround(project, environmentId, scenario, runtimeVars, step, tentative, plan, extracted,
-                        datasetRow, edgeTraversals)) {
+                Route peek = selectRoute(project, environmentId, scenario, runtimeVars, step, tentative,
+                        plan, extracted, datasetRow, new HashMap<>(edgeTraversals));
+                if (peek.next() == null || peek.next().isEnd()) {
                     return tentative;
                 }
+                List<io.github.itech_mm.apiro.model.Extractor> needed = filterNeededExtractors(project, plan,
+                        peek.next(), deferredExtract);
+                if (needed.isEmpty()) {
+                    return tentative;
+                }
+                List<Extractors.Result> extractions = Extractors.extractAll(needed, context);
+                applyExtractions(extractions, extracted);
+                List<String> problems = new ArrayList<>();
+                for (Extractors.Result extraction : extractions) {
+                    if (!extraction.success()) {
+                        problems.add("Extract " + extraction.extractor().variable() + ": " + extraction.error());
+                    }
+                }
+                problems.addAll(assertionProblems);
+                StepResult.State state = problems.isEmpty() ? StepResult.State.PASSED : StepResult.State.FAILED;
+                return new StepResult(step, state, String.join("; ", problems), elapsed(started), exchange,
+                        extractions, assertions);
             } else {
                 Map<String, String> candidate = new LinkedHashMap<>(extracted);
-                List<Extractors.Result> extractions = Extractors.extractAll(step.extractors(), context);
-                applyExtractions(extractions, candidate);
+                List<Extractors.Result> preExtractions = Extractors.extractAll(preExtract, context);
+                applyExtractions(preExtractions, candidate);
                 VariableResolver resolver = VariableResolver.forItem(project, environmentId, step.requestId(),
                         runtimeVars, literalLayer(candidate, datasetRow));
                 List<Assertions.Result> assertions = Assertions.checkAll(step.assertions(), context, resolver::resolve);
@@ -519,26 +547,44 @@ public final class ScenarioRunner {
                     }
                 }
                 List<String> problems = new ArrayList<>();
-                for (Extractors.Result extraction : extractions) {
+                for (Extractors.Result extraction : preExtractions) {
                     if (!extraction.success()) {
                         problems.add("Extract " + extraction.extractor().variable() + ": " + extraction.error());
                     }
                 }
                 problems.addAll(assertionProblems);
-                StepResult.State state = problems.isEmpty() ? StepResult.State.PASSED : StepResult.State.FAILED;
-                StepResult tentative = new StepResult(step, state, String.join("; ", problems), elapsed(started),
-                        exchange, extractions, assertions);
-                if (willGround(project, environmentId, scenario, runtimeVars, step, tentative, plan, candidate,
-                        datasetRow, edgeTraversals)) {
+                StepResult.State tentativeState = problems.isEmpty()
+                        ? StepResult.State.PASSED
+                        : StepResult.State.FAILED;
+                StepResult tentative = new StepResult(step, tentativeState, String.join("; ", problems),
+                        elapsed(started), exchange, preExtractions, assertions);
+                Route peek = selectRoute(project, environmentId, scenario, runtimeVars, step, tentative,
+                        plan, candidate, datasetRow, new HashMap<>(edgeTraversals));
+                if (peek.next() == null || peek.next().isEnd()) {
                     StepResult.State groundedState = assertionProblems.isEmpty()
                             ? StepResult.State.PASSED
                             : StepResult.State.FAILED;
                     return new StepResult(step, groundedState, String.join("; ", assertionProblems), elapsed(started),
                             exchange, List.of(), assertions);
                 }
+                List<io.github.itech_mm.apiro.model.Extractor> needed = filterNeededExtractors(project, plan,
+                        peek.next(), deferredExtract);
+                List<Extractors.Result> allExtractions = new ArrayList<>(preExtractions);
+                if (!needed.isEmpty()) {
+                    List<Extractors.Result> extraExtractions = Extractors.extractAll(needed, context);
+                    applyExtractions(extraExtractions, candidate);
+                    allExtractions.addAll(extraExtractions);
+                    for (Extractors.Result extraction : extraExtractions) {
+                        if (!extraction.success()) {
+                            problems.add("Extract " + extraction.extractor().variable() + ": " + extraction.error());
+                        }
+                    }
+                }
                 extracted.clear();
                 extracted.putAll(candidate);
-                return tentative;
+                StepResult.State state = problems.isEmpty() ? StepResult.State.PASSED : StepResult.State.FAILED;
+                return new StepResult(step, state, String.join("; ", problems), elapsed(started), exchange,
+                        allExtractions, assertions);
             }
         }
         List<Extractors.Result> extractions = Extractors.extractAll(step.extractors(), context);
@@ -576,16 +622,76 @@ public final class ScenarioRunner {
         }
     }
 
-    private static boolean willGround(Project project, String environmentId, ScenarioItem scenario,
-                                      List<Variable> runtimeVars, Step step, StepResult tentative,
-                                      ScenarioGraph.Plan plan, Map<String, String> extracted,
-                                      List<Variable> datasetRow, Map<String, Integer> edgeTraversals) {
-        Route peek = selectRoute(project, environmentId, scenario, runtimeVars, step, tentative, plan, extracted,
-                datasetRow, new HashMap<>(edgeTraversals));
-        return peek.next() == null || peek.next().isEnd();
+    private static List<io.github.itech_mm.apiro.model.Extractor> filterNeededExtractors(
+            Project project, ScenarioGraph.Plan plan, Step branchStart,
+            List<io.github.itech_mm.apiro.model.Extractor> extractors) {
+        List<io.github.itech_mm.apiro.model.Extractor> needed = new ArrayList<>();
+        for (io.github.itech_mm.apiro.model.Extractor extractor : extractors) {
+            String name = extractor.variable();
+            if (name.isBlank() || branchUsesVariable(project, plan, branchStart, name)) {
+                needed.add(extractor);
+            }
+        }
+        return needed;
     }
 
-    private static boolean referencesExtractedVar(Step step, List<Edge> outgoing) {
+    private static boolean branchUsesAnyVariable(Project project, ScenarioGraph.Plan plan, Step start,
+                                                 List<String> names) {
+        if (start == null || names == null || names.isEmpty()) {
+            return false;
+        }
+        for (String name : names) {
+            if (branchUsesVariable(project, plan, start, name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean branchUsesVariable(Project project, ScenarioGraph.Plan plan, Step start, String name) {
+        if (start == null || start.isEnd() || name == null || name.isBlank()) {
+            return false;
+        }
+        List<String> single = List.of(name);
+        Set<String> singleSet = Set.of(name);
+        Set<String> visited = new LinkedHashSet<>();
+        ArrayDeque<Step> queue = new ArrayDeque<>();
+        visited.add(start.id());
+        queue.add(start);
+        while (!queue.isEmpty()) {
+            Step node = queue.poll();
+            if (usesAnyVariable(project, node, single)) {
+                return true;
+            }
+            if (extractsVariable(node, name)) {
+                continue;
+            }
+            if (plan == null) {
+                continue;
+            }
+            for (Edge edge : plan.outgoingOf(node.id())) {
+                if (edgeReferencesAny(edge, singleSet)) {
+                    return true;
+                }
+                Step next = plan.byId().get(edge.to());
+                if (next != null && !next.isEnd() && visited.add(next.id())) {
+                    queue.add(next);
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean extractsVariable(Step step, String name) {
+        for (io.github.itech_mm.apiro.model.Extractor extractor : step.extractors()) {
+            if (name.equals(extractor.variable())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Set<String> referencedExtractedVars(Step step, List<Edge> outgoing) {
         Set<String> names = new LinkedHashSet<>();
         for (io.github.itech_mm.apiro.model.Extractor extractor : step.extractors()) {
             if (!extractor.variable().isBlank()) {
@@ -593,25 +699,48 @@ public final class ScenarioRunner {
             }
         }
         if (names.isEmpty()) {
-            return false;
+            return Set.of();
         }
+        Set<String> referenced = new LinkedHashSet<>();
         for (io.github.itech_mm.apiro.model.Assertion assertion : step.assertions()) {
-            if (mentionsAny(assertion.expression(), names) || mentionsAny(assertion.expected(), names)) {
-                return true;
-            }
+            collectMentioned(assertion.expression(), names, referenced);
+            collectMentioned(assertion.expected(), names, referenced);
         }
         for (Edge edge : outgoing) {
             for (io.github.itech_mm.apiro.model.BranchRule rule : edge.condition().rules()) {
                 if (rule.source() == io.github.itech_mm.apiro.model.BranchRule.Source.VARIABLE
-                        && names.contains(rule.expression())) {
-                    return true;
+                        && names.contains(rule.expression().trim())) {
+                    referenced.add(rule.expression().trim());
                 }
-                if (mentionsAny(rule.expression(), names) || mentionsAny(rule.expected(), names)) {
-                    return true;
-                }
+                collectMentioned(rule.expression(), names, referenced);
+                collectMentioned(rule.expected(), names, referenced);
+            }
+        }
+        return referenced;
+    }
+
+    private static boolean edgeReferencesAny(Edge edge, Set<String> names) {
+        for (io.github.itech_mm.apiro.model.BranchRule rule : edge.condition().rules()) {
+            if (rule.source() == io.github.itech_mm.apiro.model.BranchRule.Source.VARIABLE
+                    && names.contains(rule.expression().trim())) {
+                return true;
+            }
+            if (mentionsAny(rule.expression(), names) || mentionsAny(rule.expected(), names)) {
+                return true;
             }
         }
         return false;
+    }
+
+    private static void collectMentioned(String text, Set<String> names, Set<String> target) {
+        if (text == null || text.isEmpty() || !text.contains("${")) {
+            return;
+        }
+        for (String name : names) {
+            if (text.contains("${" + name + "}")) {
+                target.add(name);
+            }
+        }
     }
 
     private static boolean mentionsAny(String text, Set<String> names) {

@@ -1177,62 +1177,187 @@
 .method-text.scenario-text { -fx-text-fill: -method-patch; }
 
 .scenario-title {
-    -fx-font-size: 18px;
+    -fx-font-size: 16px;
     -fx-font-weight: bold;
 }
 
-.scenario-bar { -fx-border-color: transparent transparent -app-gutter-border transparent; }
+.scenario-step-count {
+    -fx-font-size: 11.5px;
+    -fx-text-fill: -app-muted;
+    -fx-background-color: -dg-pill-bg;
+    -fx-background-radius: 10;
+    -fx-padding: 2 8 2 8;
+}
+
+.scenario-bar {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: transparent transparent -app-gutter-border transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.scenario-bar-sep {
+    -fx-background-color: -app-gutter-border;
+}
+
+.icon-undo {
+    -fx-min-width: 14;
+    -fx-pref-width: 14;
+    -fx-max-width: 14;
+    -fx-min-height: 13;
+    -fx-pref-height: 13;
+    -fx-max-height: 13;
+}
+
+.icon-redo {
+    -fx-min-width: 14;
+    -fx-pref-width: 14;
+    -fx-max-width: 14;
+    -fx-min-height: 13;
+    -fx-pref-height: 13;
+    -fx-max-height: 13;
+}
+
+.button.scenario-icon-btn,
+.button.scenario-icon-btn:focused {
+    -fx-background-color: -fx-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 7;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 7;
+    -fx-border-width: 1;
+    -fx-min-width: 30;
+    -fx-pref-width: 30;
+    -fx-max-width: 30;
+    -fx-min-height: 30;
+    -fx-pref-height: 30;
+    -fx-max-height: 30;
+    -fx-cursor: hand;
+}
+
+.button.scenario-icon-btn:hover { -fx-background-color: -fx-row-hover; }
+.button.scenario-icon-btn:pressed { -fx-background-color: -fx-control-pressed; }
+.button.scenario-icon-btn:disabled { -fx-opacity: 0.45; }
+
 .button.scenario-run,
 .button.scenario-run:focused {
     -fx-background-color: -app-success-tint;
     -fx-background-insets: 0;
-    -fx-background-radius: 8;
-    -fx-padding: 0 14 0 14;
+    -fx-background-radius: 7;
+    -fx-padding: 0 12 0 12;
     -fx-min-height: 30;
     -fx-pref-height: 30;
     -fx-max-height: 30;
     -fx-text-fill: -fx-secondary-dark;
     -fx-font-weight: bold;
+    -fx-cursor: hand;
 }
 
+.button.scenario-run .icon { -fx-background-color: -fx-secondary-dark; }
 .button.scenario-run:hover { -fx-background-color: -app-success-tint-hover; }
-.button.scenario-run:disabled { -fx-opacity: 0.5; }
+.button.scenario-run:disabled { -fx-opacity: 0.45; }
 
 .button.scenario-stop,
 .button.scenario-stop:focused {
     -fx-background-color: -fx-surface;
     -fx-background-insets: 0;
-    -fx-background-radius: 8;
+    -fx-background-radius: 7;
     -fx-border-color: -fx-border-base;
-    -fx-border-radius: 8;
+    -fx-border-radius: 7;
     -fx-border-width: 1;
-    -fx-padding: 0 14 0 14;
+    -fx-padding: 0 12 0 12;
     -fx-min-height: 30;
     -fx-pref-height: 30;
     -fx-max-height: 30;
     -fx-text-fill: -fx-danger;
     -fx-font-weight: bold;
+    -fx-cursor: hand;
 }
 
+.button.scenario-stop .icon { -fx-background-color: -fx-danger; }
 .button.scenario-stop:hover { -fx-background-color: -fx-row-hover; }
-.button.scenario-stop:disabled { -fx-opacity: 0.5; }
+.button.scenario-stop:disabled { -fx-opacity: 0.45; }
 
 .menu-button.scenario-add,
 .menu-button.scenario-add:focused,
 .menu-button.scenario-add:showing {
     -fx-background-color: -fx-surface;
     -fx-background-insets: 0;
-    -fx-background-radius: 8;
+    -fx-background-radius: 7;
     -fx-border-color: -fx-border-base;
-    -fx-border-radius: 8;
+    -fx-border-radius: 7;
     -fx-border-width: 1;
-    -fx-padding: 0 4 0 12;
+    -fx-padding: 0 6 0 10;
     -fx-min-height: 30;
     -fx-pref-height: 30;
     -fx-max-height: 30;
+    -fx-cursor: hand;
 }
 
+.menu-button.scenario-add .icon { -fx-background-color: -fx-text-color; }
 .menu-button.scenario-add:hover { -fx-background-color: -fx-row-hover; }
+
+.context-menu .menu-item.add-step-menu-item,
+.context-menu .menu-item.add-step-menu-item:focused,
+.context-menu .menu-item.add-step-menu-item:hover {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.add-step-menu {
+    -fx-background-color: -fx-surface;
+    -fx-background-radius: 6;
+}
+
+.add-step-header {
+    -fx-padding: 8 8 6 8;
+    -fx-border-color: transparent transparent -fx-border-base transparent;
+    -fx-border-width: 0 0 1 0;
+}
+
+.add-step-count {
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+    -fx-padding: 0 2 0 2;
+}
+
+.add-step-list {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 4;
+    -fx-border-color: transparent;
+}
+
+.add-step-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-background-radius: 5;
+    -fx-padding: 6 8 6 8;
+    -fx-cursor: hand;
+}
+
+.add-step-list .list-cell:empty {
+    -fx-cursor: default;
+}
+
+.add-step-list .list-cell:filled:hover {
+    -fx-background-color: -fx-row-hover;
+}
+
+.add-step-list .list-cell:filled:selected,
+.add-step-list .list-cell:filled:selected:hover {
+    -fx-background-color: -app-tree-selected;
+}
+
+.add-step-list .method-badge {
+    -fx-min-width: 52;
+    -fx-pref-width: 52;
+    -fx-max-width: 52;
+}
+
+.add-step-item-label {
+    -fx-text-fill: -fx-text-color;
+    -fx-font-size: 12.5px;
+    -fx-text-overrun: ellipsis;
+}
 
 .combo-box.bar-combo,
 .combo-box.bar-combo:hover,
@@ -1240,9 +1365,11 @@
     -fx-min-height: 30;
     -fx-pref-height: 30;
     -fx-max-height: 30;
+    -fx-background-radius: 7;
+    -fx-border-radius: 7;
 }
 
-.combo-box.bar-combo .list-cell { -fx-padding: 0 0 0 12; }
+.combo-box.bar-combo .list-cell { -fx-padding: 0 4 0 10; }
 
 .combo-box.field-combo,
 .combo-box.field-combo:hover,
@@ -1339,9 +1466,9 @@
 
 .diagram-card {
     -fx-background-color: -app-layer;
-    -fx-background-radius: 8;
+    -fx-background-radius: 9;
     -fx-border-color: -fx-border-base;
-    -fx-border-radius: 8;
+    -fx-border-radius: 9;
     -fx-border-width: 1;
     -fx-effect: null;
 }
@@ -1350,18 +1477,22 @@
 .diagram-node.state-failed .diagram-card { -fx-border-color: -fx-danger; }
 .diagram-node.state-running .diagram-card,
 .diagram-node.state-cancelled .diagram-card { -fx-border-color: -fx-warning; }
-.diagram-node.state-skipped .diagram-card { -fx-opacity: 0.6; }
+.diagram-node.state-skipped .diagram-card {
+    -fx-opacity: 0.78;
+    -fx-border-style: segments(5, 4);
+}
 
 .diagram-node.selected .diagram-card {
     -fx-border-color: -fx-primary;
-    -fx-border-width: 1.5;
+    -fx-border-width: 1.8;
+    -fx-border-style: solid;
     -fx-effect: null;
 }
 
 .diagram-node-head {
     -fx-background-color: -dg-accent;
     -fx-background-radius: 8 8 0 0;
-    -fx-padding: 6 10 6 8;
+    -fx-padding: 7 11 7 10;
 }
 
 .diagram-node-number {
@@ -1369,6 +1500,7 @@
     -fx-background-radius: 9;
     -fx-min-width: 18;
     -fx-min-height: 18;
+    -fx-padding: 0 5 0 5;
     -fx-alignment: center;
     -fx-text-fill: -dg-head-text;
     -fx-font-size: 11px;
@@ -1377,6 +1509,7 @@
 
 .diagram-node-title {
     -fx-text-fill: -dg-head-text;
+    -fx-font-size: 12.5px;
     -fx-font-weight: bold;
     -fx-text-overrun: ellipsis;
 }
@@ -1387,7 +1520,7 @@
 }
 
 .diagram-node-body {
-    -fx-padding: 10 14 12 14;
+    -fx-padding: 11 16 12 16;
 }
 
 .diagram-node-url {
@@ -1399,7 +1532,7 @@
 
 .diagram-pill {
     -fx-font-size: 11px;
-    -fx-padding: 2 8 2 8;
+    -fx-padding: 2 9 2 9;
     -fx-background-radius: 10;
     -fx-background-color: -dg-pill-bg;
     -fx-text-fill: -app-muted;
@@ -1452,16 +1585,22 @@
 
 .diagram-tools {
     -fx-background-color: -app-layer;
-    -fx-background-radius: 6;
+    -fx-background-radius: 8;
     -fx-border-color: -fx-border-base;
-    -fx-border-radius: 6;
-    -fx-padding: 3;
+    -fx-border-radius: 8;
+    -fx-border-width: 1;
+    -fx-padding: 3 4 3 4;
+}
+
+.diagram-tool-sep {
+    -fx-background-color: -fx-border-base;
 }
 
 .diagram-tool {
     -fx-background-color: transparent;
-    -fx-background-radius: 4;
-    -fx-padding: 3 8 3 8;
+    -fx-background-radius: 5;
+    -fx-padding: 4 9 4 9;
+    -fx-font-size: 12px;
     -fx-cursor: hand;
 }
 
@@ -2696,13 +2835,13 @@
 
 .data-label {
     -fx-background-color: -app-layer;
-    -fx-background-radius: 4;
+    -fx-background-radius: 5;
     -fx-border-color: -fx-info;
-    -fx-border-radius: 4;
+    -fx-border-radius: 5;
     -fx-border-width: 1;
     -fx-text-fill: -fx-info;
-    -fx-font-size: 11px;
-    -fx-padding: 0 4 0 4;
+    -fx-font-size: 10.5px;
+    -fx-padding: 2 7 2 7;
 }
 
 .data-label.outbound { -fx-opacity: 0.7; }
@@ -2740,14 +2879,14 @@
 
 .diagram-edge-label {
     -fx-background-color: -app-layer;
-    -fx-max-width: 148px;
+    -fx-max-width: 168px;
     -fx-background-radius: 6;
     -fx-border-color: -fx-border-base;
     -fx-border-radius: 6;
     -fx-border-width: 1;
     -fx-text-fill: -fx-text-color;
     -fx-font-size: 11px;
-    -fx-padding: 2 7 2 7;
+    -fx-padding: 2 8 2 8;
     -fx-cursor: hand;
 }
 
@@ -2885,14 +3024,14 @@
 .diagram-node-end .ground-label,
 .ground-pin .ground-pin-chip {
     -fx-background-color: -dg-pill-bg;
-    -fx-text-fill: -app-muted;
+    -fx-text-fill: -fx-text-color;
     -fx-font-size: 9.5px;
     -fx-font-weight: bold;
-    -fx-padding: 1 5 1 5;
+    -fx-padding: 1 6 1 6;
     -fx-background-radius: 4;
     -fx-border-radius: 4;
     -fx-border-width: 1;
-    -fx-border-color: transparent;
+    -fx-border-color: -fx-border-base;
 }
 
 .diagram-node-end.selected .ground-label,
@@ -2904,7 +3043,7 @@
 .diagram-node-end .ground-sub,
 .ground-pin .ground-pin-sub {
     -fx-text-fill: -app-muted;
-    -fx-font-size: 10px;
+    -fx-font-size: 10.5px;
 }
 
 .ground-stub-line {
@@ -2952,16 +3091,16 @@
 }
 
 .scenario-subtabs {
-    -fx-tab-min-height: 22;
-    -fx-tab-max-height: 22;
+    -fx-tab-min-height: 28;
+    -fx-tab-max-height: 28;
 }
 
 .scenario-subtabs > .tab-header-area {
-    -fx-padding: 0 8 0 8;
+    -fx-padding: 0 10 0 10;
 }
 
 .scenario-subtabs > .tab-header-area > .headers-region > .tab {
-    -fx-padding: 2 8 2 8;
+    -fx-padding: 3 12 3 12;
     -fx-background-radius: 0;
 }
 

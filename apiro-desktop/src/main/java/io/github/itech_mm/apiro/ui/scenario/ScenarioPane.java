@@ -8,6 +8,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -60,16 +61,20 @@ import javafx.geometry.Orientation;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.CustomMenuItem;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
 import javafx.scene.control.MenuButton;
-import javafx.scene.control.MenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.Dragboard;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
 import javafx.scene.input.TransferMode;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
@@ -154,10 +159,16 @@ public final class ScenarioPane extends BorderPane {
         return thread;
     });
     private final Label title = new Label();
+    private final Tooltip titleTip = new Tooltip();
     private final Label summary = new Label();
     private final ComboBox<String> policy = new ComboBox<>(FXCollections.observableArrayList(STOP, CONTINUE));
     private final MenuButton addStep = new MenuButton("Add step");
-    private final Button dataButton = new Button("Data");
+    private final TextField addStepSearch = new TextField();
+    private final Button addStepClear = new Button();
+    private final ObservableList<ScenarioEdit.RequestRef> addStepItems = FXCollections.observableArrayList();
+    private final ListView<ScenarioEdit.RequestRef> addStepList = new ListView<>(addStepItems);
+    private final Label addStepCount = new Label();
+    private List<ScenarioEdit.RequestRef> allRequests = List.of();
     private final HBox iterationBar = new HBox(8);
     private final Label iterationStatus = new Label();
     private final Button prevIterationButton = new Button("◀");
@@ -207,8 +218,8 @@ public final class ScenarioPane extends BorderPane {
     private final StackPane verticalHost;
     private SplitPane vertical;
     private final Map<String, ScenarioHistory> histories = new HashMap<>();
-    private final Button undoButton = new Button("Undo");
-    private final Button redoButton = new Button("Redo");
+    private final Button undoButton = new Button();
+    private final Button redoButton = new Button();
 
     public ScenarioPane(Host host) {
         this.host = host;
@@ -335,26 +346,57 @@ public final class ScenarioPane extends BorderPane {
         diagram.bindGridSettings(host.appSettings());
 
         title.getStyleClass().add("scenario-title");
-        summary.getStyleClass().add("muted");
+        title.setMinWidth(60);
+        title.setTooltip(titleTip);
+        HBox.setHgrow(title, Priority.SOMETIMES);
+        summary.getStyleClass().add("scenario-step-count");
+        summary.setMinWidth(Region.USE_PREF_SIZE);
         policy.setTooltip(new Tooltip("What happens after a step fails"));
         policy.getStyleClass().add("bar-combo");
+        policy.setMinWidth(Region.USE_PREF_SIZE);
+        policy.setPrefWidth(104);
         addStep.getStyleClass().add("scenario-add");
+        addStep.setGraphic(barIcon("icon-plus", "icon-sm"));
+        addStep.setGraphicTextGap(6);
+        addStep.setMinWidth(Region.USE_PREF_SIZE);
         Label policyLabel = new Label("On failure");
         policyLabel.getStyleClass().add("muted");
+        policyLabel.setMinWidth(Region.USE_PREF_SIZE);
         run.getStyleClass().add("scenario-run");
+        run.setGraphic(barIcon("icon-play", "icon-sm"));
+        run.setGraphicTextGap(6);
+        run.setMinWidth(Region.USE_PREF_SIZE);
         stop.getStyleClass().add("scenario-stop");
+        stop.setGraphic(barIcon("icon-stop", "icon-sm"));
+        stop.setGraphicTextGap(6);
+        stop.setMinWidth(Region.USE_PREF_SIZE);
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
+        Region undoIcon = barIcon("icon-undo");
+        Region redoIcon = barIcon("icon-redo");
+        undoButton.setGraphic(undoIcon);
+        redoButton.setGraphic(redoIcon);
+        undoButton.getStyleClass().addAll("icon-button", "scenario-icon-btn");
+        redoButton.getStyleClass().addAll("icon-button", "scenario-icon-btn");
+        undoButton.setMinWidth(Region.USE_PREF_SIZE);
+        redoButton.setMinWidth(Region.USE_PREF_SIZE);
         undoButton.setTooltip(new Tooltip("Undo (Ctrl+Z)"));
         redoButton.setTooltip(new Tooltip("Redo (Ctrl+Y)"));
         undoButton.setOnAction(event -> undo());
         redoButton.setOnAction(event -> redo());
-        dataButton.getStyleClass().add("scenario-data");
-        dataButton.setOnAction(event -> openDataTab());
-        HBox bar = new HBox(8, title, summary, spacer, policyLabel, policy, undoButton, redoButton, dataButton, addStep,
-                run, stop);
+        HBox historyGroup = new HBox(4, undoButton, redoButton);
+        historyGroup.setAlignment(Pos.CENTER_LEFT);
+        historyGroup.setMinWidth(Region.USE_PREF_SIZE);
+        HBox policyGroup = new HBox(6, policyLabel, policy);
+        policyGroup.setAlignment(Pos.CENTER_LEFT);
+        policyGroup.setMinWidth(Region.USE_PREF_SIZE);
+        HBox actionGroup = new HBox(6, addStep, run, stop);
+        actionGroup.setAlignment(Pos.CENTER_LEFT);
+        actionGroup.setMinWidth(Region.USE_PREF_SIZE);
+        HBox bar = new HBox(10, title, summary, spacer, policyGroup, barSeparator(), historyGroup, barSeparator(),
+                actionGroup);
         bar.setAlignment(Pos.CENTER_LEFT);
-        bar.setPadding(new Insets(10, 12, 10, 12));
+        bar.setPadding(new Insets(8, 12, 8, 12));
         bar.getStyleClass().add("scenario-bar");
 
         list.setPlaceholder(new Label("Drag requests here or use Add step"));
@@ -491,7 +533,9 @@ public final class ScenarioPane extends BorderPane {
                         : OnFailure.STOP), false);
             }
         });
+        setupAddStepMenu();
         addStep.setOnShowing(event -> fillAddMenu());
+        addStep.setOnShown(event -> Platform.runLater(addStepSearch::requestFocus));
         run.setOnAction(event -> startRun());
         stop.setOnAction(event -> cancelRun());
         list.setOnMouseClicked(event -> {
@@ -752,13 +796,23 @@ public final class ScenarioPane extends BorderPane {
         return cols;
     }
 
-    private void openDataTab() {
-        if (views != null) {
-            views.getSelectionModel().select(dataTab);
-        }
-        if (current != null) {
-            dataPane.show(current, isRunning());
-        }
+    private static Region barIcon(String... classes) {
+        Region icon = new Region();
+        icon.getStyleClass().add("icon");
+        icon.getStyleClass().addAll(classes);
+        return icon;
+    }
+
+    private static Region barSeparator() {
+        Region separator = new Region();
+        separator.getStyleClass().add("scenario-bar-sep");
+        separator.setMinWidth(1);
+        separator.setPrefWidth(1);
+        separator.setMaxWidth(1);
+        separator.setMinHeight(18);
+        separator.setPrefHeight(18);
+        separator.setMaxHeight(18);
+        return separator;
     }
 
     private void onVariablesEdited(List<Variable> nextVars) {
@@ -818,15 +872,10 @@ public final class ScenarioPane extends BorderPane {
             badges.add(fileName);
         }
         String labelText = badges.isEmpty() ? "Data" : "Data (" + String.join(" · ", badges) + ")";
-        dataButton.setText(labelText);
         dataTabLabel.setText(labelText);
         if (badges.isEmpty()) {
-            dataButton.getStyleClass().remove("configured");
-            dataButton.setTooltip(new Tooltip("Open scenario variables and CSV / TSV dataset settings"));
+            dataTab.setTooltip(new Tooltip("Scenario variables and CSV / TSV dataset settings"));
             return;
-        }
-        if (!dataButton.getStyleClass().contains("configured")) {
-            dataButton.getStyleClass().add("configured");
         }
         List<String> tipLines = new ArrayList<>();
         if (varCount > 0) {
@@ -838,7 +887,7 @@ public final class ScenarioPane extends BorderPane {
             tipLines.add("Dataset: " + cfg.filePath());
             tipLines.add(colText);
         }
-        dataButton.setTooltip(new Tooltip(String.join("\n", tipLines)));
+        dataTab.setTooltip(new Tooltip(String.join("\n", tipLines)));
     }
 
     public void show(ScenarioItem scenario) {
@@ -863,6 +912,7 @@ public final class ScenarioPane extends BorderPane {
         }
         loading = true;
         title.setText(scenario.name());
+        titleTip.setText(scenario.name());
         policy.setValue(scenario.onFailure() == OnFailure.CONTINUE ? CONTINUE : STOP);
         loading = false;
         syncing = true;
@@ -1169,20 +1219,195 @@ public final class ScenarioPane extends BorderPane {
         return project.findItem(board.getString()).filter(RequestItem.class::isInstance).map(RequestItem.class::cast);
     }
 
-    private void fillAddMenu() {
-        addStep.getItems().clear();
-        Project project = host.project();
-        List<ScenarioEdit.RequestRef> requests = project == null ? List.of() : ScenarioEdit.requests(project);
-        if (requests.isEmpty()) {
-            MenuItem none = new MenuItem("No requests in this project");
-            none.setDisable(true);
-            addStep.getItems().add(none);
+    private void setupAddStepMenu() {
+        Region searchIcon = barIcon("icon-search", "icon-sm", "icon-muted");
+        addStepSearch.setPromptText("Search requests...");
+        addStepSearch.getStyleClass().add("tree-search-field");
+        addStepSearch.setMinWidth(0);
+        HBox.setHgrow(addStepSearch, Priority.ALWAYS);
+
+        addStepClear.setGraphic(barIcon("icon-close", "icon-sm"));
+        addStepClear.getStyleClass().addAll("icon-button", "icon-button-sm", "tree-search-clear");
+        addStepClear.setFocusTraversable(false);
+        addStepClear.setVisible(false);
+        addStepClear.setManaged(false);
+        addStepClear.setOnAction(event -> {
+            addStepSearch.clear();
+            addStepSearch.requestFocus();
+        });
+
+        HBox searchBar = new HBox(4, searchIcon, addStepSearch, addStepClear);
+        searchBar.setAlignment(Pos.CENTER_LEFT);
+        searchBar.getStyleClass().add("tree-search-bar");
+        addStepSearch.focusedProperty().addListener((obs, oldV, focused) -> {
+            if (Boolean.TRUE.equals(focused)) {
+                if (!searchBar.getStyleClass().contains("tree-search-bar-focused")) {
+                    searchBar.getStyleClass().add("tree-search-bar-focused");
+                }
+            } else {
+                searchBar.getStyleClass().remove("tree-search-bar-focused");
+            }
+        });
+
+        addStepCount.getStyleClass().add("add-step-count");
+        addStepCount.setMinWidth(Region.USE_PREF_SIZE);
+        HBox header = new HBox(6, searchBar, addStepCount);
+        header.setAlignment(Pos.CENTER_LEFT);
+        header.getStyleClass().add("add-step-header");
+        HBox.setHgrow(searchBar, Priority.ALWAYS);
+
+        addStepList.getStyleClass().add("add-step-list");
+        addStepList.setMinWidth(0);
+        addStepList.setPrefWidth(340);
+        addStepList.setMaxHeight(280);
+        addStepList.setCellFactory(view -> {
+            ListCell<ScenarioEdit.RequestRef> cell = new ListCell<>() {
+                private final Label badge = new Label();
+                private final Label label = new Label();
+                private final HBox row = new HBox(8, badge, label);
+                private final Tooltip tip = new Tooltip();
+
+                {
+                    badge.getStyleClass().add("method-badge");
+                    badge.setMinWidth(Region.USE_PREF_SIZE);
+                    label.getStyleClass().add("add-step-item-label");
+                    label.setMinWidth(0);
+                    label.setMaxWidth(Double.MAX_VALUE);
+                    HBox.setHgrow(label, Priority.ALWAYS);
+                    row.setAlignment(Pos.CENTER_LEFT);
+                }
+
+                @Override
+                protected void updateItem(ScenarioEdit.RequestRef ref, boolean empty) {
+                    super.updateItem(ref, empty);
+                    if (empty || ref == null) {
+                        setGraphic(null);
+                        setText(null);
+                        setTooltip(null);
+                        return;
+                    }
+                    String method = ref.method().name();
+                    badge.getStyleClass().removeIf(s -> s.startsWith("method-") && !s.equals("method-badge"));
+                    badge.getStyleClass().add("method-" + method.toLowerCase(Locale.ROOT));
+                    badge.setText(method);
+                    label.setText(ref.label());
+                    tip.setText(method + "  " + ref.label());
+                    setTooltip(tip);
+                    setGraphic(row);
+                    setText(null);
+                }
+            };
+            cell.setOnMouseClicked(event -> {
+                if (event.getButton() == MouseButton.PRIMARY && !cell.isEmpty() && cell.getItem() != null) {
+                    chooseAddStep(cell.getItem());
+                    event.consume();
+                }
+            });
+            return cell;
+        });
+
+        addStepSearch.textProperty().addListener((obs, oldV, text) -> {
+            boolean hasText = text != null && !text.isEmpty();
+            addStepClear.setVisible(hasText);
+            addStepClear.setManaged(hasText);
+            applyAddStepFilter(text);
+        });
+
+        addStepSearch.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.DOWN) {
+                moveAddStepSelection(1);
+                event.consume();
+            } else if (event.getCode() == KeyCode.UP) {
+                moveAddStepSelection(-1);
+                event.consume();
+            } else if (event.getCode() == KeyCode.ENTER) {
+                ScenarioEdit.RequestRef selected = addStepList.getSelectionModel().getSelectedItem();
+                if (selected != null) {
+                    chooseAddStep(selected);
+                }
+                event.consume();
+            } else if (event.getCode() == KeyCode.ESCAPE) {
+                addStep.hide();
+                event.consume();
+            }
+        });
+
+        addStepList.setOnKeyPressed(event -> {
+            if (event.getCode() == KeyCode.ENTER) {
+                ScenarioEdit.RequestRef selected = addStepList.getSelectionModel().getSelectedItem();
+                if (selected != null) {
+                    chooseAddStep(selected);
+                }
+                event.consume();
+            } else if (event.getCode() == KeyCode.ESCAPE) {
+                addStep.hide();
+                event.consume();
+            }
+        });
+
+        VBox content = new VBox(header, addStepList);
+        content.getStyleClass().add("add-step-menu");
+        content.setPrefWidth(348);
+
+        CustomMenuItem menuItem = new CustomMenuItem(content, false);
+        menuItem.getStyleClass().add("add-step-menu-item");
+        addStep.getItems().setAll(menuItem);
+    }
+
+    private void moveAddStepSelection(int delta) {
+        int size = addStepItems.size();
+        if (size == 0) {
             return;
         }
-        for (ScenarioEdit.RequestRef ref : requests) {
-            MenuItem entry = new MenuItem(ref.method().name() + "  " + ref.label());
-            entry.setOnAction(event -> append(ref.id()));
-            addStep.getItems().add(entry);
+        int currentIndex = addStepList.getSelectionModel().getSelectedIndex();
+        int next = currentIndex < 0 ? 0 : Math.max(0, Math.min(size - 1, currentIndex + delta));
+        addStepList.getSelectionModel().select(next);
+        addStepList.scrollTo(next);
+    }
+
+    private void chooseAddStep(ScenarioEdit.RequestRef ref) {
+        addStep.hide();
+        append(ref.id());
+    }
+
+    private void fillAddMenu() {
+        Project project = host.project();
+        allRequests = project == null ? List.of() : ScenarioEdit.requests(project);
+        int visibleRows = allRequests.isEmpty() ? 1 : Math.min(allRequests.size(), 8);
+        addStepList.setPrefHeight(allRequests.isEmpty() ? 64 : Math.min(280, visibleRows * 34 + 8));
+        if (!addStepSearch.getText().isEmpty()) {
+            addStepSearch.clear();
+        } else {
+            applyAddStepFilter("");
+        }
+    }
+
+    private void applyAddStepFilter(String rawQuery) {
+        String query = rawQuery == null ? "" : rawQuery.trim().toLowerCase(Locale.ROOT);
+        List<ScenarioEdit.RequestRef> filtered = new ArrayList<>();
+        for (ScenarioEdit.RequestRef ref : allRequests) {
+            if (query.isEmpty()) {
+                filtered.add(ref);
+                continue;
+            }
+            String method = ref.method().name().toLowerCase(Locale.ROOT);
+            String label = ref.label().toLowerCase(Locale.ROOT);
+            if (label.contains(query) || method.contains(query) || (method + " " + label).contains(query)) {
+                filtered.add(ref);
+            }
+        }
+        addStepItems.setAll(filtered);
+        if (allRequests.isEmpty()) {
+            addStepList.setPlaceholder(new Label("No requests in this project"));
+            addStepCount.setText("");
+        } else if (filtered.isEmpty()) {
+            addStepList.setPlaceholder(new Label("No matching requests"));
+            addStepCount.setText("0/" + allRequests.size());
+        } else {
+            addStepCount.setText(query.isEmpty() ? String.valueOf(allRequests.size())
+                    : filtered.size() + "/" + allRequests.size());
+            addStepList.getSelectionModel().select(0);
+            addStepList.scrollTo(0);
         }
     }
 
@@ -2093,11 +2318,9 @@ public final class ScenarioPane extends BorderPane {
         RunView view = viewOf(current);
         boolean running = view != null && view.running;
         run.setDisable(current == null || running || items.isEmpty());
-        dataButton.setDisable(current == null);
         dataPane.setReadOnly(running);
         clearHistoryButton.setDisable(current == null || running);
         stop.setDisable(!running);
-        diagram.syncRun(!run.isDisable(), !stop.isDisable());
         ScenarioHistory history = current == null ? null : history();
         undoButton.setDisable(history == null || !history.canUndo());
         redoButton.setDisable(history == null || !history.canRedo());

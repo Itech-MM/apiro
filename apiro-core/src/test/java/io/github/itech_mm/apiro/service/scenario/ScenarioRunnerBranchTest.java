@@ -325,4 +325,123 @@ class ScenarioRunnerBranchTest {
         assertEquals("", branch.toStepId());
         assertTrue(branch.reason().contains("supId"));
     }
+
+    @Test
+    void skipsUnusedExtractionWhenBranchMatchesEvenWithOnFailGroundEdge() {
+        Project project = project(
+                get("searchMember", "/api/members/search"),
+                get("createMember", "/api/members"),
+                get("getMember", "/api/members/${memberId}"));
+
+        Step sSearch = step("searchMember", "searchMember",
+                List.of(new Extractor("memberId", Extractor.Source.JSON_PATH, "$.data.results[0].id")),
+                List.of(new Assertion(Assertion.Source.STATUS, "", Assertion.Operator.EQUALS, "200")));
+        Step sCreate = step("createMember", "createMember", null, null);
+        Step sGet = step("getMember", "getMember", null, null);
+        Step sFail = Step.end("fail", "Search member failed", Step.EndOutcome.FAIL, "Search failed", 0, 0);
+
+        ScenarioItem flow = new ScenarioItem("sc", "SearchBranchWithOnFail", null,
+                List.of(sSearch, sCreate, sGet, sFail),
+                List.of(
+                        Edge.of("searchMember", "fail", EdgeCondition.all(BranchRule.stepFailed()), "On fail"),
+                        Edge.of("searchMember", "createMember",
+                                EdgeCondition.all(BranchRule.jsonPath("$.data.totalRecords",
+                                        BranchRule.Operator.EQUALS, "0")),
+                                "no results"),
+                        Edge.of("searchMember", "getMember", EdgeCondition.ELSE, "has results")),
+                OnFailure.STOP);
+
+        String emptyBody = "{\"success\":true,\"data\":{\"pageNo\":0,\"limit\":10,\"totalPage\":0,"
+                + "\"totalRecords\":0,\"pageCount\":0,\"hasNextPage\":false,\"results\":[]}}";
+        Fake fake = new Fake(reply(200, emptyBody), reply(201, "{\"success\":true}"));
+
+        ScenarioResult result = new ScenarioRunner(fake).run(project, "", flow, new CancelToken());
+
+        assertEquals(ScenarioResult.State.PASSED, result.state(), result.message());
+        assertEquals(2, fake.sent.size());
+        Map<String, StepResult.State> states = byStep(result);
+        assertEquals(StepResult.State.PASSED, states.get("searchMember"));
+        assertEquals(StepResult.State.PASSED, states.get("createMember"));
+        assertEquals(StepResult.State.SKIPPED, states.get("getMember"));
+        assertEquals(StepResult.State.SKIPPED, states.get("fail"));
+        StepResult searchResult = result.steps().stream()
+                .filter(item -> item.step().id().equals("searchMember"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(searchResult.extractions().isEmpty());
+    }
+
+    @Test
+    void extractsAndFailsWhenDownstreamStepOnTakenBranchUsesVariable() {
+        Project project = project(
+                get("searchMember", "/api/members/search"),
+                get("prepare", "/api/prepare"),
+                get("getMember", "/api/members/${memberId}"),
+                get("fallback", "/api/fallback"));
+
+        Step sSearch = step("searchMember", "searchMember",
+                List.of(new Extractor("memberId", Extractor.Source.JSON_PATH, "$.data.results[0].id")),
+                List.of(new Assertion(Assertion.Source.STATUS, "", Assertion.Operator.EQUALS, "200")));
+        Step sPrepare = step("prepare", "prepare", null, null);
+        Step sGet = step("getMember", "getMember", null, null);
+        Step sFallback = step("fallback", "fallback", null, null);
+
+        ScenarioItem flow = new ScenarioItem("sc", "DownstreamUsage", null,
+                List.of(sSearch, sPrepare, sGet, sFallback),
+                List.of(
+                        Edge.of("searchMember", "prepare",
+                                EdgeCondition.all(BranchRule.jsonPath("$.data.totalRecords",
+                                        BranchRule.Operator.EQUALS, "0")),
+                                "branch"),
+                        Edge.of("prepare", "getMember"),
+                        Edge.of("searchMember", "fallback", EdgeCondition.ELSE, "else")),
+                OnFailure.STOP);
+
+        String emptyBody = "{\"success\":true,\"data\":{\"totalRecords\":0,\"results\":[]}}";
+        Fake fake = new Fake(reply(200, emptyBody));
+
+        ScenarioResult result = new ScenarioRunner(fake).run(project, "", flow, new CancelToken());
+
+        assertEquals(ScenarioResult.State.FAILED, result.state());
+        assertEquals(1, fake.sent.size());
+        assertEquals(StepResult.State.FAILED, byStep(result).get("searchMember"));
+    }
+
+    @Test
+    void skipsUnreferencedExtractorWhenAnotherExtractorFeedsBranchCondition() {
+        Project project = project(
+                get("searchMember", "/api/members/search"),
+                get("createMember", "/api/members"),
+                get("getMember", "/api/members/${memberId}"));
+
+        Step sSearch = step("searchMember", "searchMember",
+                List.of(
+                        new Extractor("totalRecords", Extractor.Source.JSON_PATH, "$.data.totalRecords"),
+                        new Extractor("memberId", Extractor.Source.JSON_PATH, "$.data.results[0].id")),
+                List.of(new Assertion(Assertion.Source.STATUS, "", Assertion.Operator.EQUALS, "200")));
+        Step sCreate = step("createMember", "createMember", null, null);
+        Step sGet = step("getMember", "getMember", null, null);
+        Step sFail = Step.end("fail", "Search member failed", Step.EndOutcome.FAIL, "Search failed", 0, 0);
+
+        ScenarioItem flow = new ScenarioItem("sc", "MixedExtractors", null,
+                List.of(sSearch, sCreate, sGet, sFail),
+                List.of(
+                        Edge.of("searchMember", "fail", EdgeCondition.all(BranchRule.stepFailed()), "On fail"),
+                        Edge.of("searchMember", "createMember",
+                                EdgeCondition.all(BranchRule.variable("totalRecords",
+                                        BranchRule.Operator.EQUALS, "0")),
+                                "no results"),
+                        Edge.of("searchMember", "getMember", EdgeCondition.ELSE, "has results")),
+                OnFailure.STOP);
+
+        String emptyBody = "{\"success\":true,\"data\":{\"totalRecords\":0,\"results\":[]}}";
+        Fake fake = new Fake(reply(200, emptyBody), reply(201, "{\"success\":true}"));
+
+        ScenarioResult result = new ScenarioRunner(fake).run(project, "", flow, new CancelToken());
+
+        assertEquals(ScenarioResult.State.PASSED, result.state(), result.message());
+        assertEquals(2, fake.sent.size());
+        assertEquals(StepResult.State.PASSED, byStep(result).get("createMember"));
+        assertEquals(StepResult.State.SKIPPED, byStep(result).get("fail"));
+    }
 }

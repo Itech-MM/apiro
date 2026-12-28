@@ -123,13 +123,13 @@ final class DiagramView extends StackPane {
         void selectEdge(String edgeId);
     }
 
-    private static final double NODE_WIDTH = 230;
-    private static final double NODE_HEIGHT = 100;
-    private static final double GAP = 80;
-    private static final double ROW_GAP = 70;
-    private static final double GRAPH_GAP = 184;
-    private static final double GRAPH_ROW_GAP = 104;
-    private static final double MARGIN = 40;
+    private static final double NODE_WIDTH = 268;
+    private static final double NODE_HEIGHT = 108;
+    private static final double GAP = 84;
+    private static final double ROW_GAP = 72;
+    private static final double GRAPH_GAP = 196;
+    private static final double GRAPH_ROW_GAP = 112;
+    private static final double MARGIN = 44;
     private static final double TARGET_ZOOM = 0.8;
     private static final int MIN_COLUMNS = 2;
     private static final int MAX_COLUMNS = 8;
@@ -167,8 +167,6 @@ final class DiagramView extends StackPane {
     private String pendingFailureFixStepId;
     private final Label zoomLabel = new Label("100%");
     private final HBox zoomTools;
-    private final Button runButton = tool("▶ Run");
-    private final Button stopButton = tool("■ Stop");
     private final ToggleButton logButton = new ToggleButton("Logs");
     private final ToggleButton followButton = new ToggleButton("Follow");
     private ScenarioItem scenario;
@@ -311,8 +309,11 @@ final class DiagramView extends StackPane {
         Button zoomOut = tool("−");
         Button zoomIn = tool("+");
         Button fit = tool("Fit");
+        zoomOut.setTooltip(new Tooltip("Zoom out"));
+        zoomIn.setTooltip(new Tooltip("Zoom in"));
+        fit.setTooltip(new Tooltip("Fit diagram to view"));
         zoomLabel.getStyleClass().add("muted");
-        zoomLabel.setMinWidth(40);
+        zoomLabel.setMinWidth(44);
         zoomLabel.setAlignment(Pos.CENTER);
         zoomOut.setOnAction(event -> zoomAt(viewport.getWidth() / 2, viewport.getHeight() / 2, 1 / 1.2));
         zoomIn.setOnAction(event -> zoomAt(viewport.getWidth() / 2, viewport.getHeight() / 2, 1.2));
@@ -325,7 +326,8 @@ final class DiagramView extends StackPane {
         });
         arrangeButton.setVisible(false);
         arrangeButton.setManaged(false);
-        zoomTools = new HBox(4, zoomOut, zoomLabel, zoomIn, fit, gridButton, arrangeButton);
+        Region zoomSep = toolSeparator();
+        zoomTools = new HBox(2, zoomOut, zoomLabel, zoomIn, zoomSep, fit, gridButton, arrangeButton);
         HBox tools = zoomTools;
         tools.setAlignment(Pos.CENTER);
         tools.getStyleClass().add("diagram-tools");
@@ -333,17 +335,11 @@ final class DiagramView extends StackPane {
         StackPane.setAlignment(tools, Pos.TOP_RIGHT);
         StackPane.setMargin(tools, new Insets(10));
 
-        runButton.getStyleClass().add("run");
-        stopButton.getStyleClass().add("stop");
         logButton.getStyleClass().add("diagram-tool");
         followButton.getStyleClass().add("diagram-tool");
-        runButton.setTooltip(new Tooltip("Run the scenario"));
-        stopButton.setTooltip(new Tooltip("Stop the run"));
         logButton.setTooltip(new Tooltip("Show or hide the run log"));
         followButton.setTooltip(new Tooltip("Automatically scroll to the running step"));
         followButton.setSelected(loadFollowMode());
-        runButton.setOnAction(event -> actions.run());
-        stopButton.setOnAction(event -> actions.stop());
         logButton.setOnAction(event -> actions.log(logButton.isSelected()));
         followButton.setOnAction(event -> {
             saveFollowMode();
@@ -351,14 +347,14 @@ final class DiagramView extends StackPane {
                 scrollToCurrentRunning();
             }
         });
-        HBox runTools = new HBox(4, runButton, stopButton, logButton, followButton);
-        runTools.setAlignment(Pos.CENTER);
-        runTools.getStyleClass().add("diagram-tools");
-        runTools.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        StackPane.setAlignment(runTools, Pos.TOP_LEFT);
-        StackPane.setMargin(runTools, new Insets(10));
+        HBox viewTools = new HBox(2, logButton, followButton);
+        viewTools.setAlignment(Pos.CENTER);
+        viewTools.getStyleClass().add("diagram-tools");
+        viewTools.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        StackPane.setAlignment(viewTools, Pos.TOP_LEFT);
+        StackPane.setMargin(viewTools, new Insets(10));
 
-        getChildren().addAll(viewport, empty, validationBar, tools, runTools);
+        getChildren().addAll(viewport, empty, validationBar, tools, viewTools);
 
         setOnKeyPressed(event -> {
             if (event.isShortcutDown() && event.getCode() == KeyCode.Z && !event.isShiftDown()) {
@@ -456,6 +452,19 @@ final class DiagramView extends StackPane {
         Button button = new Button(text);
         button.getStyleClass().add("diagram-tool");
         return button;
+    }
+
+    private static Region toolSeparator() {
+        Region sep = new Region();
+        sep.getStyleClass().add("diagram-tool-sep");
+        sep.setMinWidth(1);
+        sep.setPrefWidth(1);
+        sep.setMaxWidth(1);
+        sep.setMinHeight(16);
+        sep.setPrefHeight(16);
+        sep.setMaxHeight(16);
+        HBox.setMargin(sep, new Insets(0, 3, 0, 3));
+        return sep;
     }
 
     void show(ScenarioItem nextScenario, String selectedStep, String selectedEdge, boolean refit,
@@ -893,11 +902,6 @@ final class DiagramView extends StackPane {
         }
     }
 
-    void syncRun(boolean runEnabled, boolean stopEnabled) {
-        runButton.setDisable(!runEnabled);
-        stopButton.setDisable(!stopEnabled);
-    }
-
     void syncLog(boolean shown) {
         logButton.setSelected(shown);
     }
@@ -1024,28 +1028,28 @@ final class DiagramView extends StackPane {
         }
         Label label = new Label(text);
         label.getStyleClass().addAll("data-label", inbound ? "inbound" : "outbound");
-        double width = text.length() * 6.4 + 14;
+        double width = text.length() * 6.6 + 18;
         label.setMinWidth(width);
         label.setPrefWidth(width);
         label.setMaxWidth(width);
         label.setAlignment(Pos.CENTER);
         List<double[]> occupied = new ArrayList<>(dataLabelBounds);
         for (StepNode node : nodes.values()) {
-            occupied.add(new double[] {node.getLayoutX() - 6, node.getLayoutY() - 6, NODE_WIDTH + 12,
-                    NODE_HEIGHT + 12});
+            occupied.add(new double[] {node.getLayoutX() - 8, node.getLayoutY() - 8, NODE_WIDTH + 16,
+                    NODE_HEIGHT + 16});
         }
         double lx = route.labelX() - width / 2;
-        double ly = route.labelY() - 9;
+        double ly = route.labelY() - 11;
         for (int attempt = 0; attempt < 10; attempt++) {
-            double delta = attempt == 0 ? 0 : ((attempt + 1) / 2) * 26.0 * (attempt % 2 == 1 ? 1 : -1);
-            if (!overlapsAny(lx, ly + delta, width, 18, occupied)) {
+            double delta = attempt == 0 ? 0 : ((attempt + 1) / 2) * 28.0 * (attempt % 2 == 1 ? 1 : -1);
+            if (!overlapsAny(lx, ly + delta, width, 22, occupied)) {
                 ly += delta;
                 break;
             }
         }
         label.setLayoutX(lx);
         label.setLayoutY(ly);
-        dataLabelBounds.add(new double[] { lx - 4, ly - 4, width + 8, 26 });
+        dataLabelBounds.add(new double[] { lx - 4, ly - 4, width + 8, 30 });
         dataLayer.getChildren().addAll(curve, arrow, label);
     }
 
@@ -1730,8 +1734,8 @@ final class DiagramView extends StackPane {
         private final Tooltip warnTip = new Tooltip();
         private final Label url = new Label();
         private final Label pill = new Label();
-        private final Circle portIn = new Circle(5);
-        private final Circle portOut = new Circle(5.5);
+        private final Circle portIn = new Circle(4.5);
+        private final Circle portOut = new Circle(5);
         private final FadeTransition pulse = new FadeTransition(Duration.millis(700), pill);
         private final Group groundSymbol = new Group();
         private final Label groundLabel = new Label();
@@ -1759,12 +1763,17 @@ final class DiagramView extends StackPane {
             setMaxSize(NODE_WIDTH, NODE_HEIGHT);
             number.setText((index + 1) + "");
             number.getStyleClass().add("diagram-node-number");
+            number.setMinWidth(Region.USE_PREF_SIZE);
             name.getStyleClass().add("diagram-node-title");
+            name.setMinWidth(0);
             name.setMaxWidth(Double.MAX_VALUE);
             time.getStyleClass().add("diagram-node-time");
+            time.setMinWidth(Region.USE_PREF_SIZE);
+            badge.setMinWidth(Region.USE_PREF_SIZE);
             Region spacer = new Region();
             HBox.setHgrow(spacer, Priority.ALWAYS);
             warn.getStyleClass().add("diagram-warn");
+            warn.setMinWidth(Region.USE_PREF_SIZE);
             warn.setTooltip(warnTip);
             warn.setVisible(false);
             warn.setManaged(false);
@@ -1774,12 +1783,13 @@ final class DiagramView extends StackPane {
             HBox.setHgrow(name, Priority.SOMETIMES);
 
             url.getStyleClass().add("diagram-node-url");
+            url.setMinWidth(0);
             url.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(url, Priority.ALWAYS);
-            HBox line = new HBox(6, badge, url);
+            HBox line = new HBox(8, badge, url);
             line.setAlignment(Pos.CENTER_LEFT);
             pill.getStyleClass().add("diagram-pill");
-            VBox body = new VBox(8, line, pill);
+            VBox body = new VBox(9, line, pill);
             body.getStyleClass().add("diagram-node-body");
             card = new VBox(head, body);
             card.getStyleClass().add("diagram-card");
@@ -2105,8 +2115,9 @@ final class DiagramView extends StackPane {
 
         private void place(Circle port, Pos side) {
             StackPane.setAlignment(port, side);
-            port.setTranslateX(side == Pos.CENTER_LEFT ? -5 : side == Pos.CENTER_RIGHT ? 5 : 0);
-            port.setTranslateY(side == Pos.TOP_CENTER ? -5 : side == Pos.BOTTOM_CENTER ? 5 : 0);
+            double offset = port.getRadius();
+            port.setTranslateX(side == Pos.CENTER_LEFT ? -offset : side == Pos.CENTER_RIGHT ? offset : 0);
+            port.setTranslateY(side == Pos.TOP_CENTER ? -offset : side == Pos.BOTTOM_CENTER ? offset : 0);
         }
 
         void dispose() {
@@ -2205,7 +2216,7 @@ final class DiagramView extends StackPane {
                 groundPins.add(pin);
                 attachedGrounds.getChildren().add(pin.group);
             }
-            attachedGroundHeight = anyCaption ? 90 : 74;
+            attachedGroundHeight = anyCaption ? 96 : 78;
         }
 
         private boolean hasGroundCaption(Step endStep) {
@@ -2243,13 +2254,13 @@ final class DiagramView extends StackPane {
 
             Label chip = new Label(pass ? "PASS" : "FAIL");
             chip.getStyleClass().add("ground-pin-chip");
-            chip.setPrefWidth(42);
-            chip.setLayoutX(cx - 21);
-            chip.setLayoutY(54);
+            chip.setPrefWidth(46);
+            chip.setLayoutX(cx - 23);
+            chip.setLayoutY(56);
             chip.setAlignment(Pos.CENTER);
 
-            double hitW = total == 1 ? 128 : Math.max(54, NODE_WIDTH / (total + 0.4));
-            double hitH = showCaption ? 88 : 74;
+            double hitW = total == 1 ? 136 : Math.max(58, NODE_WIDTH / (total + 0.4));
+            double hitH = showCaption ? 94 : 76;
             Rectangle hit = new Rectangle(cx - hitW / 2.0, 0, hitW, hitH);
             hit.setFill(Color.TRANSPARENT);
 
@@ -2261,7 +2272,7 @@ final class DiagramView extends StackPane {
                 sub.setMaxWidth(NODE_WIDTH - 12);
                 sub.setPrefWidth(NODE_WIDTH - 12);
                 sub.setLayoutX(cx - (NODE_WIDTH - 12) / 2.0);
-                sub.setLayoutY(71);
+                sub.setLayoutY(76);
                 sub.setAlignment(Pos.CENTER);
                 pin.getChildren().add(sub);
             }
@@ -2274,13 +2285,13 @@ final class DiagramView extends StackPane {
                 tipText.append("  ·  ").append(edge.displayLabel());
             }
             if (!caption.isEmpty()) {
-                tipText.append("").append(caption);
+                tipText.append("\n").append(caption);
             }
             String detail = support.detail(endStep.id());
             if (!detail.isEmpty()) {
-                tipText.append("").append(detail);
+                tipText.append("\n").append(detail);
             }
-            tipText.append("Click to edit · Right-click for options");
+            tipText.append("\nClick to edit · Right-click for options");
             Tooltip tip = new Tooltip(tipText.toString());
             tip.setShowDelay(Duration.millis(250));
             Tooltip.install(pin, tip);
