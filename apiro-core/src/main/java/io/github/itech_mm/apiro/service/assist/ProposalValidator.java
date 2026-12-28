@@ -13,6 +13,7 @@ import io.github.itech_mm.apiro.model.BranchRule;
 import io.github.itech_mm.apiro.model.EdgeCondition;
 import io.github.itech_mm.apiro.model.Extractor;
 import io.github.itech_mm.apiro.model.FieldOverride;
+import io.github.itech_mm.apiro.model.Folder;
 import io.github.itech_mm.apiro.model.HttpMethod;
 import io.github.itech_mm.apiro.model.OnFailure;
 import io.github.itech_mm.apiro.model.Project;
@@ -111,9 +112,46 @@ public final class ProposalValidator {
                 case ProposedChange.CREATE_FOLDER -> {
                     requireText(payload, "name", prefix, errors);
                     validateKeyValues(payload, "headers", prefix, errors);
+                    rejectSecretVariables(payload, "variables", prefix, errors);
+                    validateAuth(payload, prefix, errors);
                     String id = optText(payload, "id");
                     if (id != null) {
                         pendingFolderIds.add(id);
+                    }
+                }
+                case ProposedChange.UPDATE_FOLDER -> {
+                    String folderId = firstNonBlank(change.targetId(), optText(payload, "folderId"));
+                    if (folderId.isBlank()) {
+                        errors.add(prefix + "missing target folderId.");
+                    } else if (!hasFolder(project, folderId) && !pendingFolderIds.contains(folderId)) {
+                        errors.add(prefix + "folder '" + folderId + "' does not exist.");
+                    }
+                    if (payload.has("name") && !payload.get("name").isJsonNull() && optText(payload, "name") == null) {
+                        errors.add(prefix + "field 'name' cannot be blank.");
+                    }
+                    validateKeyValues(payload, "headers", prefix, errors);
+                    rejectSecretVariables(payload, "variables", prefix, errors);
+                    validateAuth(payload, prefix, errors);
+                    String nextParent = optText(payload, "parentId");
+                    if (nextParent != null && !nextParent.isBlank()
+                            && isInvalidFolderMove(project, folderId, nextParent)) {
+                        errors.add(prefix + "cannot move folder '" + folderId + "' into '" + nextParent + "'.");
+                    }
+                }
+                case ProposedChange.MOVE_ITEM -> {
+                    String itemId = firstNonBlank(change.targetId(), optText(payload, "itemId"));
+                    if (itemId.isBlank()) {
+                        errors.add(prefix + "missing target itemId.");
+                    } else if (project.findItem(itemId).isEmpty()
+                            && !pendingFolderIds.contains(itemId)
+                            && !pendingRequestIds.contains(itemId)
+                            && !pendingScenarioIds.contains(itemId)) {
+                        errors.add(prefix + "item '" + itemId + "' does not exist.");
+                    }
+                    String nextParent = optText(payload, "parentId");
+                    if (nextParent != null && !nextParent.isBlank()
+                            && isInvalidFolderMove(project, itemId, nextParent)) {
+                        errors.add(prefix + "cannot move folder '" + itemId + "' into '" + nextParent + "'.");
                     }
                 }
                 case ProposedChange.CREATE_REQUEST -> {
@@ -466,10 +504,12 @@ public final class ProposalValidator {
             }
 
             String parentId = optText(payload, "parentId");
-            if (parentId != null && !parentId.isBlank()
-                    && project.findItem(parentId).isEmpty()
-                    && !pendingFolderIds.contains(parentId)) {
-                errors.add(prefix + "parent folder '" + parentId + "' does not exist.");
+            if (parentId != null && !parentId.isBlank() && !pendingFolderIds.contains(parentId)) {
+                if (project.findItem(parentId).isEmpty()) {
+                    errors.add(prefix + "parent folder '" + parentId + "' does not exist.");
+                } else if (!hasFolder(project, parentId)) {
+                    errors.add(prefix + "parentId '" + parentId + "' is not a folder.");
+                }
             }
         }
 
@@ -1339,6 +1379,24 @@ public final class ProposalValidator {
             return trimmed.substring(2, trimmed.length() - 1).trim();
         }
         return trimmed;
+    }
+
+    private static boolean hasFolder(Project project, String id) {
+        return project.findItem(id).filter(Folder.class::isInstance).isPresent();
+    }
+
+    private static boolean isInvalidFolderMove(Project project, String itemId, String parentId) {
+        if (itemId == null || itemId.isBlank()) {
+            return false;
+        }
+        if (itemId.equals(parentId)) {
+            return true;
+        }
+        return project.findItem(itemId)
+                .filter(Folder.class::isInstance)
+                .map(Folder.class::cast)
+                .map(folder -> folder.find(parentId).isPresent())
+                .orElse(false);
     }
 
     private static boolean hasRequest(Project project, String id) {

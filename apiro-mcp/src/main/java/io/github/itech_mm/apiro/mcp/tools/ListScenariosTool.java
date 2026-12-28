@@ -9,6 +9,7 @@ import io.github.itech_mm.apiro.mcp.ToolContext;
 import io.github.itech_mm.apiro.mcp.ToolResult;
 import io.github.itech_mm.apiro.model.DatasetConfig;
 import io.github.itech_mm.apiro.model.Project;
+import io.github.itech_mm.apiro.service.project.ProjectTree;
 import io.github.itech_mm.apiro.service.workspace.ProjectLookup;
 import java.util.List;
 
@@ -72,6 +73,7 @@ public final class ListScenariosTool implements McpTool {
             obj.addProperty("id", found.scenario().id());
             obj.addProperty("name", found.scenario().name());
             obj.addProperty("path", found.path());
+            obj.addProperty("folderId", ProjectTree.parentOf(project, found.scenario().id()).orElse(""));
             obj.addProperty("stepCount", found.scenario().steps().size());
             if (dataset != null && dataset.isConfigured()) {
                 obj.addProperty("dataset", dataset.filePath());

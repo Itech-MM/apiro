@@ -112,13 +112,44 @@ public final class ProposalApplier {
                 Folder folder = new Folder(
                         opt(p, "id"),
                         str(p, "name", "New Folder"),
-                        null,
+                        p.has("auth") ? parseAuth(p) : null,
                         keyValues(p, "headers"),
                         variables(p, "variables"),
                         null,
                         List.of(),
                         List.of());
                 yield ProjectTree.withAdded(project, opt(p, "parentId"), folder);
+            }
+            case ProposedChange.UPDATE_FOLDER -> {
+                String folderId = first(change.targetId(), opt(p, "folderId"));
+                Optional<ProjectItem> existing = project.findItem(folderId);
+                if (existing.isEmpty() || !(existing.get() instanceof Folder folder)) {
+                    yield project;
+                }
+                Folder updated = new Folder(
+                        folder.id(),
+                        opt(p, "name") == null ? folder.name() : opt(p, "name"),
+                        p.has("auth") ? parseAuth(p) : folder.auth(),
+                        p.has("headers") ? keyValues(p, "headers") : folder.headers(),
+                        p.has("variables") ? variables(p, "variables") : folder.variables(),
+                        folder.settings(),
+                        folder.items(),
+                        folder.computed(),
+                        folder.prerequisites());
+                Project next = ProjectTree.withFolder(project, updated);
+                if (p.has("parentId")) {
+                    String nextParent = opt(p, "parentId");
+                    next = ProjectTree.withMoved(next, folder.id(), nextParent == null ? "" : nextParent, "", false);
+                }
+                yield next;
+            }
+            case ProposedChange.MOVE_ITEM -> {
+                String itemId = first(change.targetId(), opt(p, "itemId"));
+                if (project.findItem(itemId).isEmpty()) {
+                    yield project;
+                }
+                String nextParent = opt(p, "parentId");
+                yield ProjectTree.withMoved(project, itemId, nextParent == null ? "" : nextParent, "", false);
             }
             case ProposedChange.CREATE_REQUEST -> {
                 RequestItem req = new RequestItem(

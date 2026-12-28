@@ -46,7 +46,7 @@ public final class ProposeChangesTool implements McpTool {
 
     @Override
     public String description() {
-        return "Validate, optionally verify in-memory against a mock/allowed environment, and submit a ProposalSet (including conditional scenario edges/branches via CreateScenario, AddEdge, and UpdateEdge, and scenario cleanup via DeleteScenario, DeleteScenarioStep, and DeleteEdge). Projects with writeMode='auto-apply' apply valid changes immediately with a one-click undo backup unless previewOnly is true; otherwise changes are saved for human review.";
+        return "Validate, optionally verify in-memory against a mock/allowed environment, and submit a ProposalSet (including folder creation/updates via CreateFolder, UpdateFolder, and MoveItem, conditional scenario edges/branches via CreateScenario, AddEdge, and UpdateEdge, and scenario cleanup via DeleteScenario, DeleteScenarioStep, and DeleteEdge). Projects with writeMode='auto-apply' apply valid changes immediately with a one-click undo backup unless previewOnly is true; otherwise changes are saved for human review.";
     }
 
     @Override
@@ -85,6 +85,8 @@ public final class ProposeChangesTool implements McpTool {
                         + "Use SetVariable with targetId or payload.scenarioId (plus key or name, and value) to add or update scenario-scoped variables (non-secret only), "
                         + "or with payload.environment for environment variables (omit both for project scope). "
                         + "Use AddEdge or UpdateEdge (targetId or payload.scenarioId; UpdateEdge matches by edgeId or from+to) to add or edit branches on existing scenarios. "
+                        + "CreateFolder, CreateRequest, and CreateScenario accept payload.parentId (folder id from apiro_list_folders or an earlier CreateFolder id in the same proposal; omit or '' for project root). "
+                        + "Use UpdateFolder (targetId or payload.folderId; optional name, headers, variables, auth, parentId to move) to modify or move folders, and MoveItem (targetId or payload.itemId, plus parentId or '' for root) to move any scenario, request, or folder. "
                         + "Use DeleteScenario (targetId or payload.scenarioId), DeleteScenarioStep (scenarioId + stepId), or DeleteEdge (scenarioId + edgeId or from+to) to remove scenarios, steps, or edges (undo backup is always saved)."));
         props.add("evidence", Schemas.array("Optional array of {kind, reference} evidence objects."));
         props.add("verifyEnvironment", Schemas.string("Optional environment name or id to run new scenarios against in-memory."));

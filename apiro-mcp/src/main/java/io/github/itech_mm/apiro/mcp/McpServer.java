@@ -27,6 +27,7 @@ import io.github.itech_mm.apiro.mcp.tools.GetRunReportTool;
 import io.github.itech_mm.apiro.mcp.tools.GetStepDetailTool;
 import io.github.itech_mm.apiro.mcp.tools.LicenseStatusTool;
 import io.github.itech_mm.apiro.mcp.tools.ListEnvironmentsTool;
+import io.github.itech_mm.apiro.mcp.tools.ListFoldersTool;
 import io.github.itech_mm.apiro.mcp.tools.ListProjectsTool;
 import io.github.itech_mm.apiro.mcp.tools.ListRequestsTool;
 import io.github.itech_mm.apiro.mcp.tools.ListScenariosTool;
@@ -162,6 +163,7 @@ public final class McpServer {
                 new LicenseStatusTool(),
                 new ListRequestsTool(),
                 new ShowRequestTool(),
+                new ListFoldersTool(),
                 new ListScenariosTool(),
                 new ShowScenarioTool(),
                 new ListEnvironmentsTool(),

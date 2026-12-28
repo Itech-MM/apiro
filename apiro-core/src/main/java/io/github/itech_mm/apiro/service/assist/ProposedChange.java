@@ -15,6 +15,8 @@ public record ProposedChange(
         JsonObject payload) {
 
     public static final String CREATE_FOLDER = "CreateFolder";
+    public static final String UPDATE_FOLDER = "UpdateFolder";
+    public static final String MOVE_ITEM = "MoveItem";
     public static final String CREATE_REQUEST = "CreateRequest";
     public static final String UPDATE_REQUEST = "UpdateRequest";
     public static final String CREATE_ENVIRONMENT = "CreateEnvironment";
@@ -38,6 +40,8 @@ public record ProposedChange(
 
     public static final Set<String> ALLOWED_TYPES = Set.of(
             CREATE_FOLDER,
+            UPDATE_FOLDER,
+            MOVE_ITEM,
             CREATE_REQUEST,
             UPDATE_REQUEST,
             CREATE_ENVIRONMENT,

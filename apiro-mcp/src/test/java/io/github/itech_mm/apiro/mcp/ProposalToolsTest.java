@@ -158,10 +158,10 @@ class ProposalToolsTest {
 
     @Test
     void gatesAuthorToolsByProfileAndMcpWriteFeature() throws Exception {
-        assertEquals(19, createFixture(Profile.EXPLORE, true).server().registry().list().size());
-        assertEquals(25, createFixture(Profile.TEST, true).server().registry().list().size());
-        assertEquals(25, createFixture(Profile.BUILD, false).server().registry().list().size());
-        assertEquals(32, createFixture(Profile.BUILD, true).server().registry().list().size());
+        assertEquals(20, createFixture(Profile.EXPLORE, true).server().registry().list().size());
+        assertEquals(26, createFixture(Profile.TEST, true).server().registry().list().size());
+        assertEquals(26, createFixture(Profile.BUILD, false).server().registry().list().size());
+        assertEquals(33, createFixture(Profile.BUILD, true).server().registry().list().size());
     }
 
     @Test
@@ -832,6 +832,106 @@ class ProposalToolsTest {
                 new ProposedChange("c-end-8", ProposedChange.ADD_EDGE, "Bad outgoing", "sc-end", edgeAfterConvert)));
         assertFalse(addAfterConvert.valid());
         assertTrue(addAfterConvert.errors().stream().anyMatch(e -> e.contains("outgoing")));
+    }
+
+    @Test
+    void listsFoldersSupportsCreateScenarioInFolderUpdateFolderAndMoveItem() throws Exception {
+        Fixture fx = createFixture(Profile.BUILD, true);
+        Folder authFolder = new Folder("f-auth", "Auth", null, List.of(), List.of(), null, List.of(), List.of());
+        Folder nestedFolder = new Folder("f-oauth", "OAuth", null, List.of(), List.of(), null, List.of(), List.of());
+        Folder parentFolder = authFolder.withItems(List.of(nestedFolder));
+        ProjectStore.Opened opened = ProjectStore.open(fx.projectFile());
+        List<io.github.itech_mm.apiro.model.ProjectItem> nextItems = new java.util.ArrayList<>(opened.project().items());
+        nextItems.add(parentFolder);
+        ProjectStore.save(opened.project().withItems(nextItems), opened.state(), fx.projectFile());
+
+        JsonObject listArgs = new JsonObject();
+        listArgs.addProperty("project", "shop");
+        JsonObject listed = callTool(fx.server(), "apiro_list_folders", listArgs)
+                .getAsJsonObject("structuredContent");
+        assertEquals(2, listed.get("total").getAsInt());
+        JsonArray folders = listed.getAsJsonArray("folders");
+        assertEquals("f-auth", folders.get(0).getAsJsonObject().get("id").getAsString());
+        assertEquals("f-oauth", folders.get(1).getAsJsonObject().get("id").getAsString());
+        assertEquals("f-auth", folders.get(1).getAsJsonObject().get("parentId").getAsString());
+
+        Project current = ProjectStore.open(fx.projectFile()).project();
+
+        JsonObject badParent = new JsonObject();
+        badParent.addProperty("name", "Wrong Parent");
+        badParent.addProperty("parentId", "r-health");
+        Validation badParentResult = ProposalValidator.validate(current,
+                List.of(new ProposedChange("bad-p", ProposedChange.CREATE_SCENARIO, "Bad", "", badParent)));
+        assertFalse(badParentResult.valid());
+        assertTrue(badParentResult.errors().stream().anyMatch(e -> e.contains("not a folder")));
+
+        JsonObject newFolderPayload = new JsonObject();
+        newFolderPayload.addProperty("id", "f-new");
+        newFolderPayload.addProperty("name", "Scenarios");
+        JsonObject newScenarioPayload = new JsonObject();
+        newScenarioPayload.addProperty("id", "sc-nested");
+        newScenarioPayload.addProperty("name", "Nested Flow");
+        newScenarioPayload.addProperty("parentId", "f-new");
+        List<ProposedChange> createInFolder = List.of(
+                new ProposedChange("cf", ProposedChange.CREATE_FOLDER, "Create folder", "", newFolderPayload),
+                new ProposedChange("cs", ProposedChange.CREATE_SCENARIO, "Create scenario", "", newScenarioPayload));
+        Validation validCreate = ProposalValidator.validate(current, createInFolder);
+        assertTrue(validCreate.valid(), validCreate.errors().toString());
+        Project afterCreate = ProposalApplier.applyAll(current, createInFolder);
+        Folder createdFolder = (Folder) afterCreate.findItem("f-new").orElseThrow();
+        assertTrue(createdFolder.items().stream().anyMatch(item -> item.id().equals("sc-nested")));
+
+        JsonObject listScenArgs = new JsonObject();
+        listScenArgs.addProperty("project", "shop");
+        ProjectStore.save(afterCreate, opened.state(), fx.projectFile());
+        JsonArray scenarios = callTool(fx.server(), "apiro_list_scenarios", listScenArgs)
+                .getAsJsonObject("structuredContent").getAsJsonArray("scenarios");
+        boolean foundFolderId = false;
+        for (int i = 0; i < scenarios.size(); i++) {
+            JsonObject s = scenarios.get(i).getAsJsonObject();
+            if ("sc-nested".equals(s.get("id").getAsString())) {
+                foundFolderId = "f-new".equals(s.get("folderId").getAsString());
+            }
+        }
+        assertTrue(foundFolderId);
+
+        JsonObject badMove = new JsonObject();
+        badMove.addProperty("folderId", "f-auth");
+        badMove.addProperty("parentId", "f-oauth");
+        Validation cycleRejected = ProposalValidator.validate(afterCreate,
+                List.of(new ProposedChange("cyc", ProposedChange.UPDATE_FOLDER, "Cycle", "f-auth", badMove)));
+        assertFalse(cycleRejected.valid());
+
+        JsonObject updateFolder = new JsonObject();
+        updateFolder.addProperty("folderId", "f-new");
+        updateFolder.addProperty("name", "Member Scenarios");
+        updateFolder.addProperty("parentId", "f-auth");
+        JsonObject header = new JsonObject();
+        header.addProperty("key", "X-Scope");
+        header.addProperty("value", "members");
+        JsonArray headers = new JsonArray();
+        headers.add(header);
+        updateFolder.add("headers", headers);
+        ProposedChange updateChange = new ProposedChange("uf", ProposedChange.UPDATE_FOLDER, "Rename & move", "f-new", updateFolder);
+        assertTrue(ProposalValidator.validate(afterCreate, List.of(updateChange)).valid());
+        Project afterUpdate = ProposalApplier.applyAll(afterCreate, List.of(updateChange));
+        Folder updatedAuth = (Folder) afterUpdate.findItem("f-auth").orElseThrow();
+        Folder movedFolder = updatedAuth.items().stream()
+                .filter(Folder.class::isInstance)
+                .map(Folder.class::cast)
+                .filter(f -> f.id().equals("f-new"))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("Member Scenarios", movedFolder.name());
+        assertEquals("X-Scope", movedFolder.headers().get(0).key());
+
+        JsonObject moveToRoot = new JsonObject();
+        moveToRoot.addProperty("itemId", "sc-nested");
+        moveToRoot.addProperty("parentId", "");
+        ProposedChange moveChange = new ProposedChange("mv", ProposedChange.MOVE_ITEM, "Move to root", "sc-nested", moveToRoot);
+        assertTrue(ProposalValidator.validate(afterUpdate, List.of(moveChange)).valid());
+        Project afterMove = ProposalApplier.applyAll(afterUpdate, List.of(moveChange));
+        assertTrue(afterMove.items().stream().anyMatch(item -> item.id().equals("sc-nested")));
     }
 
     private static JsonObject callTool(McpServer server, String name, JsonObject args) {

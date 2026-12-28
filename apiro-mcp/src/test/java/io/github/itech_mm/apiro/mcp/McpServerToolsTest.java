@@ -232,7 +232,7 @@ class McpServerToolsTest {
 
         JsonObject list = JsonParser.parseString(lines[2]).getAsJsonObject();
         JsonArray tools = list.getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(19, tools.size());
+        assertEquals(20, tools.size());
         assertTrue(list.getAsJsonObject("result").has("_cache"));
         String previousName = "";
         for (int i = 0; i < tools.size(); i++) {

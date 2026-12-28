@@ -136,10 +136,10 @@ class MockToolsAndPromptsTest {
     @Test
     void gatesMockToolsByProfileAndRunsLoopbackLifecycle() throws Exception {
         McpServer explore = createServer(Profile.EXPLORE, null);
-        assertEquals(19, explore.registry().list().size());
+        assertEquals(20, explore.registry().list().size());
 
         McpServer test = createServer(Profile.TEST, null);
-        assertEquals(25, test.registry().list().size());
+        assertEquals(26, test.registry().list().size());
 
         try {
             JsonObject startArgs = new JsonObject();
