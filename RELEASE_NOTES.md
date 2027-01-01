@@ -2,6 +2,11 @@
 - **Pre-release (`1.2.0` line):** Introduces the headless Apiro MCP server (`apiro-mcp`), signed license and quota enforcement, CLI updater/sync, and scenario auto-layout and navigation improvements.
 - **Note for existing MCP users:** Rebuild or update `apiro-cli` alongside Apiro Desktop and restart active MCP sessions to pick up the new MCP tools, license checks, and `autoApplySkipReason` diagnostics.
 
+### Fixes since `v1.2.0-rc.1`
+- **Windows CLI detection:** Opening **Settings > MCP access** when Apiro CLI is not installed no longer launches a second Apiro Desktop window.
+- **Pre-release CLI install & updates:** Pre-release Desktop builds now install and update to the matching CLI pre-release tag instead of falling back to an older stable release.
+- **CLI version & banner status:** CLI detection now reads the installed CLI version from `help` output, waits until MCP is activated before checking, and clears the error indicator immediately after installing CLI.
+
 ### MCP server & tools (`apiro-mcp`)
 - **New headless MCP module:** Added orient, inspect, debug, mock, execute, proposal, coverage, and folder tools plus built-in prompts, secret redaction, policy engine, and audit logging.
 - **CLI integration:** Added `apiro mcp` commands (`serve`, `status`, `config`, `doctor`, `fingerprint`) and shared workspace helpers.
