@@ -214,6 +214,7 @@ final class McpAccessPage {
     private final Button cliDownloadButton = new Button("Download manually");
     private final Button cliRecheckButton = new Button("Check again");
     private volatile boolean cliMissing;
+    private volatile boolean cliChecked;
     private volatile boolean cliCheckRunning;
     private volatile boolean cliInstallRunning;
     private volatile UpdateCheckService.ReleaseInfo availableCliRelease;
@@ -365,7 +366,9 @@ final class McpAccessPage {
                     rebuildProjectWriteModeRows();
                     loadingBox.setVisible(false);
                     loadingBox.setManaged(false);
-                    checkCliAsync();
+                    if (state.accessStatus().unlocked()) {
+                        checkCliAsync();
+                    }
                 },
                 error -> {
                     initialLoadDone = true;
@@ -373,7 +376,9 @@ final class McpAccessPage {
                     loadingBox.setManaged(false);
                     refreshAccessView();
                     loadPolicy();
-                    checkCliAsync();
+                    if (McpLicenseAccess.isUnlocked()) {
+                        checkCliAsync();
+                    }
                 });
     }
 
@@ -457,6 +462,7 @@ final class McpAccessPage {
         if (cliCheckRunning || cliInstallRunning) {
             return;
         }
+        cliChecked = true;
         cliCheckRunning = true;
         cliRecheckButton.setDisable(true);
         cliStatusTitle.getStyleClass().remove("settings-error");
@@ -482,7 +488,7 @@ final class McpAccessPage {
             return;
         }
         BackgroundTaskService.getInstance().executeTask(
-                UpdateCheckService::checkLatest,
+                () -> CliInstaller.checkPreferredRelease(current.version()),
                 check -> {
                     if (cliInstallRunning || check.status() == UpdateCheckService.Status.ERROR) {
                         return;
@@ -535,6 +541,9 @@ final class McpAccessPage {
                     cliInstallButton.setManaged(false);
                     cliRecheckButton.setDisable(false);
                     cliMissing = false;
+                    cliStatusDot.getStyleClass().removeAll("mcp-status-dot-ok", "mcp-status-dot-error");
+                    cliStatusDot.getStyleClass().add("mcp-status-dot-ok");
+                    cliBannerCard.getStyleClass().remove("mcp-compact-banner-error");
                     cliStatusTitle.getStyleClass().remove("settings-error");
                     cliStatusTitle.setText("Apiro CLI ready (v" + installed.version() + ")");
                     cliStatusMessage.setText(installed.message());
@@ -619,7 +628,7 @@ final class McpAccessPage {
                 } else {
                     refreshProjectChoices();
                 }
-                if (cliMissing) {
+                if (cliMissing && !signInScroll.isVisible()) {
                     checkCliAsync();
                 }
             }
@@ -875,6 +884,9 @@ final class McpAccessPage {
                 signOutButton.setVisible(current.localFileExists());
                 signOutButton.setManaged(current.localFileExists());
                 signOutButton.setText("Sign out");
+            }
+            if (initialLoadDone && !cliChecked && !cliCheckRunning && !cliInstallRunning) {
+                checkCliAsync();
             }
         }
     }

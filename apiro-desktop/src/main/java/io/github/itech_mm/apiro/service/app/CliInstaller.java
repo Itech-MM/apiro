@@ -87,6 +87,30 @@ public final class CliInstaller {
         return matcher.find() ? matcher.group(1) : "";
     }
 
+    public static boolean shouldOfferMatchingPreRelease(String desktopVersionRaw, String installedVersionRaw) {
+        Optional<SemVer> desktop = SemVer.parse(normalizeVersion(desktopVersionRaw));
+        if (desktop.isEmpty() || !desktop.get().isPreRelease()) {
+            return false;
+        }
+        String installedNorm = normalizeVersion(installedVersionRaw);
+        if (installedNorm.isBlank()) {
+            return true;
+        }
+        Optional<SemVer> installed = SemVer.parse(installedNorm);
+        return installed.isPresent() && desktop.get().isNewerThan(installed.get());
+    }
+
+    public static UpdateCheckService.CheckResult checkPreferredRelease(String installedVersionRaw) {
+        AppBuildInfo info = AppBuildInfo.current();
+        if (shouldOfferMatchingPreRelease(info.version(), installedVersionRaw)) {
+            UpdateCheckService.CheckResult tagCheck = UpdateCheckService.checkTag(info.displayVersion());
+            if (tagCheck.status() == UpdateCheckService.Status.ERROR || tagCheck.release() != null) {
+                return tagCheck;
+            }
+        }
+        return UpdateCheckService.checkLatest();
+    }
+
     public static boolean isUpdateAvailable(String installedVersionRaw, ReleaseInfo latest) {
         if (latest == null || latest.version() == null || latest.version().isBlank()) {
             return false;
@@ -201,8 +225,8 @@ public final class CliInstaller {
 
         ReleaseInfo release = providedRelease;
         if (release == null) {
-            report.accept("Checking latest Apiro CLI release…");
-            UpdateCheckService.CheckResult check = UpdateCheckService.checkLatest();
+            report.accept("Checking matching Apiro CLI release…");
+            UpdateCheckService.CheckResult check = checkPreferredRelease(null);
             if (check.status() == UpdateCheckService.Status.ERROR) {
                 throw new IOException(check.errorMessage());
             }

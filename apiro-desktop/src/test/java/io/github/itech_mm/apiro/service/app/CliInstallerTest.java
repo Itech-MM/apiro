@@ -97,4 +97,15 @@ class CliInstallerTest {
         assertFalse(Files.exists(oldVer));
         assertTrue(Files.isRegularFile(activeVer.resolve("apiro.exe")));
     }
+
+    @Test
+    void offersMatchingPreReleaseCliWhenMissingOrOlder() {
+        assertTrue(CliInstaller.shouldOfferMatchingPreRelease("1.2.0-rc.1", ""));
+        assertTrue(CliInstaller.shouldOfferMatchingPreRelease("1.2.0-rc.1", null));
+        assertTrue(CliInstaller.shouldOfferMatchingPreRelease("1.2.0-rc.1", "1.1.0"));
+        assertFalse(CliInstaller.shouldOfferMatchingPreRelease("1.2.0-rc.1", "1.2.0-rc.1"));
+        assertFalse(CliInstaller.shouldOfferMatchingPreRelease("1.2.0-rc.1", "1.2.0"));
+        assertFalse(CliInstaller.shouldOfferMatchingPreRelease("1.2.0", ""));
+        assertFalse(CliInstaller.shouldOfferMatchingPreRelease("1.2.0", "1.1.0"));
+    }
 }

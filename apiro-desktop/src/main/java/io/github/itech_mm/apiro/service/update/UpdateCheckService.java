@@ -91,6 +91,18 @@ public final class UpdateCheckService {
         return checkLatest(info.version(), info.latestReleaseApiUrl(), info.userAgent());
     }
 
+    public static CheckResult checkTag(String tagName) {
+        AppBuildInfo info = AppBuildInfo.current();
+        String normalizedTag = tagName == null ? "" : tagName.trim();
+        if (normalizedTag.isEmpty()) {
+            return CheckResult.upToDate(info.version(), null);
+        }
+        if (!normalizedTag.startsWith("v") && !normalizedTag.startsWith("V")) {
+            normalizedTag = "v" + normalizedTag;
+        }
+        return checkLatest(info.version(), info.releaseByTagApiUrl(normalizedTag), info.userAgent());
+    }
+
     public static CheckResult checkLatest(String currentVersion, String endpointUrl, String userAgent) {
         try {
             HttpClient client = HttpClient.newBuilder()

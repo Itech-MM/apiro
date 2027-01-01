@@ -71,6 +71,10 @@ public final class AppBuildInfo {
         return "https://api.github.com/repos/" + repository + "/releases/latest";
     }
 
+    public String releaseByTagApiUrl(String tag) {
+        return "https://api.github.com/repos/" + repository + "/releases/tags/" + tag;
+    }
+
     public String userAgent() {
         return "Apiro-Desktop/" + version + " (" + System.getProperty("os.name", "unknown")
                 + "; Java " + System.getProperty("java.version", "17") + ")";
