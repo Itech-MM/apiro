@@ -18,7 +18,7 @@ public record McpServerConfig(
         UsageBudget budget) {
 
     public static final int DEFAULT_OUTPUT_BYTES = 65536;
-    public static final String DEFAULT_VERSION = "1.0.1";
+    public static final String DEFAULT_VERSION = "1.2.0";
 
     public McpServerConfig {
         profile = profile == null ? Profile.TEST : profile;

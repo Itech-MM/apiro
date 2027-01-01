@@ -1,24 +1,31 @@
-### New features
-- **Code editor settings (`Settings > Editor`):** You can now set the font family and size, tab size, spaces or tabs, line numbers, current-line highlighting, per-language formatters, custom keywords, and syntax and UI color overrides that follow the theme. Edit them in a card-based form, or in the `JSON (settings)` tab, which has syntax highlighting and live diagnostics.
-- **XML and HTML support:** Added syntax highlighting, pretty-printing (`XmlPretty`) and formatting for XML and HTML on Desktop and in the CLI (`send` output and body editors).
-- **Header autocompletion:** Header names and values are now suggested in request headers, mock rules, scenario headers and header settings.
-- **Body validation:** Request, mock and scenario body editors now show diagnostics as you type.
-- **Scenario Data page:** A new page for managing scenario variables and datasets.
+### Highlights
+- **Pre-release (`1.2.0` line):** Introduces the headless Apiro MCP server (`apiro-mcp`), signed MCP licensing and quota enforcement, CLI updater/sync, and scenario auto-layout and navigation improvements.
+- **Note for existing MCP users:** Rebuild or update `apiro-cli` alongside Apiro Desktop and restart active MCP sessions to pick up the new MCP tools, licensing checks, and `autoApplySkipReason` diagnostics.
 
-### Scenarios and diagram
-- **Arrow-key navigation:** Use the arrow keys to move the active step in the scenario diagram.
-- **Snapshot override and links:** Snapshot override is now on by default. Variable data links are limited to direct outgoing steps and active inbound links.
-- **Branching and step auth:**
-  - A branching step can now take the `else` branch when the only problem is an extractor miss on a response that doesn't feed that branch.
-  - Stale extracted values are cleared when extraction fails.
-  - When a step overrides auth, inherited `API_KEY` headers are removed.
-- **Stop indicator:** A step that stops on an error no longer highlights a branch as taken.
+### MCP server & tools (`apiro-mcp`)
+- **New headless MCP module:** Added orient, inspect, debug, mock, execute, proposal, coverage, and folder tools plus built-in prompts, secret redaction, policy engine, and audit logging.
+- **CLI integration:** Added `apiro mcp` commands (`serve`, `status`, `doctor`) and moved shared workspace helpers into `apiro-core/service/workspace`.
+- **Proposal validation & snapshots:** Added pre-flight body validation, `resolvedSteps` snapshots, token mismatch warnings, and explicit `autoApplySkipReason` diagnostics instead of silently falling back to `PENDING`.
+- **Execution & insight fixes:**
+  - Masked literal passwords, tokens, form fields, and query secrets while preserving `${var}` placeholders.
+  - Skipped `END` steps in `MISSING_STEP_REQUEST` checks and counted variables used via inherited/carried auth, overrides, and branch conditions.
+  - Added redacted request/response details on failed scenario steps and timing breakdowns (`totalMillis`, `stepSumMillis`, `overheadMillis`, `configuredDelayMillis`, `wallMillis`).
+  - Scoped flaky step detection to the same environment.
+  - Added coverage manifest status (`manifestLoaded`, `linkedManifestEndpoints`, `manifestNote`) and optional doc-route/pattern exclusions.
+  - Added mock token revocation on 2xx logout/revoke calls (returning `401` until reset).
 
-### Fixes and improvements
-- **Project Doctor:** Now reports more errors and warnings, both on Desktop and through `apiro doctor`.
-- **Query encoding and XML variables:** Fixed query parameter encoding and variable reference resolution in XML bodies.
-- **Body validation:** Fixed validation so it behaves consistently across all body editors.
-- **Copy and paste:** Added `SafePaste` handling to fix copy and paste problems in code editors.
-- **Open on create:** New requests, imports and scenarios now open right away.
-- **Plugin themes:** If a plugin theme names an unknown `editorBase` (such as `nord`), the editor falls back to a registered dark or light base theme. Theme IDs are cached only after registration succeeds.
-- **Installer and update dialog:** The Windows installer now installs per user and no longer asks for a directory. Also fixed display issues in the Update dialog.
+### MCP licensing, quotas & security
+- **RS256 licensing & key rotation:** Verified signed `.fxs` license tokens using classpath `license/keys.json` and bundled public key PEMs (`apiro-default.pem`) for Java-free key rotation.
+- **Signed limits & v2 features:** Enforced numeric ceilings, restriction flags, `maxProjects`, and v2 granular features (`mcp-mock`, `mcp-execute`, `mcp-auto-apply`, `mcp-unsafe`) while keeping legacy v1 compatibility.
+- **Hardened daily quotas & concurrency:** Added file-locked `~/.apiro-cli/mcp-usage.json` with UTC rollover, `ClockGuard` rollback floor, and SHA-256 integrity checks; enforced tool-wide rate limits, concurrent client slot locks (`ClientSlotLock`), and `ONLINE` token `exp` TTL.
+
+### Desktop & MCP Access UX
+- **Settings & MCP Access redesign:** Enlarged Settings dialog (`1000×600`), added card-based MCP Access layout with semantic license badges, limit chips, daily usage meters, numbered setup flow, framed quick-setup snippet with copy feedback, and viewport scroll padding so borders and `Save policy` never clip.
+- **Faster Settings & live refresh:** Lazy-loaded `Editor`, `Plugins`, and `MCP access` tabs with centered loading spinners, moved MCP loading off the JavaFX thread, deferred `policyEditor` creation, and added a compact `Refresh` button with timestamp in `Today (UTC)`.
+- **CLI detector, updater & notifications:** Added `CliInstaller` / Desktop-to-CLI update checks (supporting `windows-x64`, `macos-arm64`, and `linux-amd64`), plus in-app and tray notifications for MCP proposals.
+- **Consistent auto-apply gating:** Aligned `McpAccessPage` and `ProposalReviewDialog` with runtime `mcp-auto-apply` entitlement checks and clear inline warnings/tooltips.
+
+### Scenarios & canvas
+- **Flow & variables:** Added `END`/ground flow support, scenario overrides, and updated scenario variable definitions for MCP.
+- **Auto-layout modes:** Added `WRAP`, `HORIZONTAL`, and `VERTICAL` scenario auto-layout modes with a persisted toolbar toggle, wrap gutter routing, and vertical right-side back arcs.
+- **Figma-style canvas controls:** Scroll/two-finger trackpad pans horizontally and vertically, `Shift+scroll` pans horizontally, and `Ctrl/Cmd+scroll` or pinch zooms smoothly toward the cursor.
