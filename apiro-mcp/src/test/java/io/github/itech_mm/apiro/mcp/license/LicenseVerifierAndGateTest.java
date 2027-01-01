@@ -2,11 +2,14 @@ package io.github.itech_mm.apiro.mcp.license;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.github.itech_mm.apiro.mcp.ExecutionContext;
+import io.github.itech_mm.apiro.mcp.ExecutionGuard;
 import io.github.itech_mm.apiro.mcp.Level;
 import io.github.itech_mm.apiro.mcp.McpServer;
 import io.github.itech_mm.apiro.mcp.McpServerConfig;
@@ -15,6 +18,7 @@ import io.github.itech_mm.apiro.mcp.Profile;
 import io.github.itech_mm.apiro.mcp.ToolContext;
 import io.github.itech_mm.apiro.mcp.ToolRegistry;
 import io.github.itech_mm.apiro.mcp.ToolResult;
+import io.github.itech_mm.apiro.mcp.audit.AuditLog;
 import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.mcp.policy.PolicyContext;
 import io.github.itech_mm.apiro.mcp.tools.LicenseStatusTool;
@@ -516,5 +520,508 @@ class LicenseVerifierAndGateTest {
         EntitlementResult afterSignOut = service.check(Feature.MCP_SERVER);
         assertFalse(afterSignOut.allowed());
         assertEquals(EntitlementResult.Reason.MISSING, afterSignOut.reason());
+    }
+
+    @Test
+    void parsesSignedLimitsAndNormalizesUnlimitedValuesAndRejectsInvalidLimits() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Rs256TokenVerifier verifier = strictVerifier(now, false);
+
+        JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        JsonObject limits = new JsonObject();
+        limits.addProperty("maxOutputBytes", 16384);
+        limits.addProperty("maxSendsPerSession", 200);
+        limits.addProperty("maxRatePerMinute", -1);
+        limits.addProperty("maxConcurrentRuns", 1);
+        limits.addProperty("maxTimeoutSeconds", 60);
+        limits.addProperty("maxProjects", 2);
+        limits.addProperty("allowCustomLimits", false);
+        limits.addProperty("allowAutoApply", false);
+        limits.addProperty("allowLiveUnsafe", false);
+        limits.addProperty("forceSuppressBodies", true);
+        payload.add("limits", limits);
+
+        VerifiedToken verified = verifier.verify(signJwt(primaryKeys, "RS256", null, payload));
+        assertEquals(Integer.valueOf(16384), verified.limits().maxOutputBytes());
+        assertEquals(Integer.valueOf(200), verified.limits().maxSendsPerSession());
+        assertNull(verified.limits().maxRatePerMinute());
+        assertEquals(Integer.valueOf(1), verified.limits().maxConcurrentRuns());
+        assertEquals(Integer.valueOf(60), verified.limits().maxTimeoutSeconds());
+        assertEquals(Integer.valueOf(2), verified.limits().maxProjects());
+        assertEquals(Integer.valueOf(2), verified.limits().maxClients());
+        assertFalse(verified.limits().allowsCustomLimits());
+        assertFalse(verified.limits().allowsAutoApply());
+        assertFalse(verified.limits().allowsLiveUnsafe());
+        assertTrue(verified.limits().forcesSuppressBodies());
+        assertTrue(verified.limits().hasAnyCap());
+
+        assertEquals(8192, LicenseLimits.clamp(8192, verified.limits().maxOutputBytes()));
+        assertEquals(16384, LicenseLimits.clamp(65536, verified.limits().maxOutputBytes()));
+        assertEquals(65536, LicenseLimits.clamp(65536, null));
+        assertEquals(60_000L, LicenseLimits.clampMillis(120_000L, verified.limits().maxTimeoutSeconds()));
+        assertEquals(45_000L, LicenseLimits.clampMillis(45_000L, verified.limits().maxTimeoutSeconds()));
+
+        JsonObject negativeLimit = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        JsonObject badNum = new JsonObject();
+        badNum.addProperty("maxOutputBytes", -2);
+        negativeLimit.add("limits", badNum);
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> verifier.verify(signJwt(primaryKeys, "RS256", null, negativeLimit))).reason());
+
+        JsonObject nonObjectLimits = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        nonObjectLimits.addProperty("limits", "invalid");
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> verifier.verify(signJwt(primaryKeys, "RS256", null, nonObjectLimits))).reason());
+
+        JsonObject nonBooleanFlag = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        JsonObject badBool = new JsonObject();
+        badBool.addProperty("forceSuppressBodies", "yes");
+        nonBooleanFlag.add("limits", badBool);
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> verifier.verify(signJwt(primaryKeys, "RS256", null, nonBooleanFlag))).reason());
+    }
+
+    @Test
+    void fallsBackToLegacyDefaultsWhenLimitsClaimIsAbsentAndPreservesMaxClients() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        VerifiedToken verified = strictVerifier(now, false).verify(signJwt(primaryKeys, "RS256", null, payload));
+        assertNull(verified.limits().maxOutputBytes());
+        assertNull(verified.limits().maxSendsPerSession());
+        assertEquals(Integer.valueOf(2), verified.limits().maxClients());
+        assertTrue(verified.limits().allowsCustomLimits());
+        assertTrue(verified.limits().allowsAutoApply());
+        assertTrue(verified.limits().allowsLiveUnsafe());
+        assertFalse(verified.limits().forcesSuppressBodies());
+    }
+
+    @Test
+    void selectsKeyByKidAllowsFallbackWithoutKidAndRejectsUnknownKid() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+        Rs256TokenVerifier verifier = new Rs256TokenVerifier(
+                Map.of(Rs256TokenVerifier.DEFAULT_KEY_ID, primaryKeys.getPublic(), "k2", secondaryKeys.getPublic()),
+                List.of(primaryKeys.getPublic()),
+                ClaimMapping.prime(),
+                clock,
+                Duration.ofMinutes(5),
+                LicenseRules.strict(false),
+                () -> DEVICE);
+        JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+
+        String matchingKid = signJwt(secondaryKeys, "RS256", "k2", payload);
+        assertEquals("LIC-000123", verifier.verify(matchingKid).licenseId());
+
+        String noKidLegacy = signJwt(primaryKeys, "RS256", null, payload);
+        assertEquals("LIC-000123", verifier.verify(noKidLegacy).licenseId());
+
+        String unknownKid = signJwt(primaryKeys, "RS256", "unknown-key", payload);
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> verifier.verify(unknownKid)).reason());
+    }
+
+    @Test
+    void propagatesLimitsThroughEntitlementResultAndLicenseStatusTool() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Clock fixed = Clock.fixed(now, ZoneOffset.UTC);
+        JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        JsonObject limits = new JsonObject();
+        limits.addProperty("maxOutputBytes", 8192);
+        limits.addProperty("maxSendsPerSession", 50);
+        limits.addProperty("allowAutoApply", false);
+        limits.addProperty("forceSuppressBodies", true);
+        payload.add("limits", limits);
+        String token = signJwt(primaryKeys, "RS256", "k1", payload);
+        Rs256TokenVerifier verifier = new Rs256TokenVerifier(
+                Map.of("k1", primaryKeys.getPublic()),
+                List.of(),
+                ClaimMapping.prime(),
+                fixed,
+                Duration.ofMinutes(5),
+                LicenseRules.strict(false),
+                () -> DEVICE);
+        DefaultEntitlementService service = new DefaultEntitlementService(
+                new ChainedTokenSource(List.of(() -> Optional.of(token))),
+                verifier,
+                new ClockGuard(tempDir.resolve("clock-limits"), Duration.ofMinutes(5)),
+                fixed,
+                Duration.ofMinutes(5));
+
+        EntitlementResult ent = service.check(Feature.MCP_SERVER);
+        assertTrue(ent.allowed());
+        assertEquals(Integer.valueOf(8192), ent.limits().maxOutputBytes());
+        assertEquals(Integer.valueOf(50), ent.limits().maxSendsPerSession());
+        assertFalse(ent.limits().allowsAutoApply());
+        assertTrue(ent.limits().forcesSuppressBodies());
+
+        ToolContext ctx = new ToolContext(
+                ProjectWorkspace.at(tempDir.resolve("home-limits")),
+                new DefaultPolicyEngine(),
+                new PolicyContext(Set.of("shop"), false, Set.of(), Map.of(), 8192, Map.of(), Set.of(), true, Set.of()),
+                Profile.EXPLORE,
+                "1.0.1",
+                service,
+                "env");
+        ToolResult status = new LicenseStatusTool().execute(new JsonObject(), ctx);
+        assertFalse(status.isError());
+        JsonObject sc = status.structuredContent();
+        assertEquals(2, sc.get("maxClients").getAsInt());
+        assertEquals(8192, sc.getAsJsonObject("limits").get("maxOutputBytes").getAsInt());
+        assertEquals(50, sc.getAsJsonObject("limits").get("maxSendsPerSession").getAsInt());
+        assertFalse(sc.getAsJsonObject("limits").get("allowAutoApply").getAsBoolean());
+        assertTrue(sc.getAsJsonObject("limits").get("forceSuppressBodies").getAsBoolean());
+        assertEquals(8192, sc.getAsJsonObject("effectiveLimits").get("outputBytes").getAsInt());
+        assertTrue(sc.getAsJsonObject("effectiveLimits").get("globalSuppressBodies").getAsBoolean());
+        assertEquals(1, sc.getAsJsonObject("effectiveLimits").get("exposedProjectCount").getAsInt());
+        assertTrue(sc.getAsJsonObject("effectiveLimits").has("timeoutSeconds"));
+        assertTrue(sc.getAsJsonObject("effectiveLimits").has("toolRateLimitPerMinute"));
+        assertTrue(sc.has("usageToday"));
+        assertTrue(sc.has("resetsAt"));
+    }
+
+    @Test
+    void gatesGranularFeaturesStrictlyForV2TokensAndPreservesLegacyV1Compatibility() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Rs256TokenVerifier verifier = strictVerifier(now, false);
+
+        JsonObject legacyV1 = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        VerifiedToken v1Token = verifier.verify(signJwt(primaryKeys, "RS256", null, legacyV1));
+        assertEquals(1, v1Token.schemaVersion());
+        assertTrue(v1Token.hasFeature(Feature.MCP_MOCK));
+        assertTrue(v1Token.hasFeature(Feature.MCP_EXECUTE));
+        assertTrue(v1Token.hasFeature(Feature.MCP_UNSAFE));
+        assertFalse(v1Token.hasFeature(Feature.MCP_AUTO_APPLY));
+
+        JsonArray v1Write = new JsonArray();
+        v1Write.add("mcp");
+        v1Write.add("mcp-write");
+        legacyV1.add("features", v1Write);
+        VerifiedToken v1WriteToken = verifier.verify(signJwt(primaryKeys, "RS256", null, legacyV1));
+        assertTrue(v1WriteToken.hasFeature(Feature.MCP_AUTO_APPLY));
+
+        JsonObject v2Payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        v2Payload.addProperty("v", 2);
+        JsonArray v2Features = new JsonArray();
+        v2Features.add("mcp");
+        v2Features.add("mcp-mock");
+        v2Payload.add("features", v2Features);
+        VerifiedToken v2Token = verifier.verify(signJwt(primaryKeys, "RS256", null, v2Payload));
+        assertEquals(2, v2Token.schemaVersion());
+        assertTrue(v2Token.hasFeature(Feature.MCP_SERVER));
+        assertTrue(v2Token.hasFeature(Feature.MCP_MOCK));
+        assertFalse(v2Token.hasFeature(Feature.MCP_EXECUTE));
+        assertFalse(v2Token.hasFeature(Feature.MCP_PROPOSALS));
+        assertFalse(v2Token.hasFeature(Feature.MCP_AUTO_APPLY));
+        assertFalse(v2Token.hasFeature(Feature.MCP_UNSAFE));
+
+        JsonObject badVersion = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        badVersion.addProperty("v", 0);
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> verifier.verify(signJwt(primaryKeys, "RS256", null, badVersion))).reason());
+    }
+
+    @Test
+    void persistsDailyUsageLedgerHandlesUtcRolloverAndBlocksClockRollbackReset() {
+        Path ledgerHome = tempDir.resolve("usage-home");
+        AtomicReference<Instant> current = new AtomicReference<>(Instant.parse("2026-12-20T23:55:00Z"));
+        Clock mutableClock = new Clock() {
+            @Override
+            public ZoneOffset getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(java.time.ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return current.get();
+            }
+        };
+
+        UsageLedger ledger = UsageLedger.at(ledgerHome, "LIC-1", mutableClock);
+        assertEquals("2026-12-21T00:00:00Z", ledger.resetsAt());
+        assertTrue(ledger.tryConsumeSend(1, 2));
+        assertTrue(ledger.tryConsumeSend(1, 2));
+        assertFalse(ledger.tryConsumeSend(1, 2));
+        assertTrue(ledger.tryConsumeProposal(1, 1));
+        assertFalse(ledger.tryConsumeProposal(1, 1));
+        assertFalse(ledger.tryConsumeProposal(1, 0));
+        assertTrue(ledger.tryRecordToolOutput(100L, 150));
+        assertFalse(ledger.tryRecordToolOutput(100L, 150));
+
+        UsageLedger.Snapshot snap = ledger.snapshot();
+        assertEquals("2026-12-20", snap.date());
+        assertEquals(2, snap.sends());
+        assertEquals(1, snap.proposals());
+        assertEquals(100L, snap.outputBytes());
+        assertEquals(25L, snap.estimatedTokens());
+        assertEquals(2, snap.toolCalls());
+
+        current.set(Instant.parse("2026-12-19T12:00:00Z"));
+        assertFalse(ledger.tryConsumeSend(1, 2));
+        assertEquals(2, ledger.snapshot().sends());
+
+        current.set(Instant.parse("2026-12-21T00:01:00Z"));
+        assertTrue(ledger.tryConsumeSend(1, 2));
+        UsageLedger.Snapshot rolled = ledger.snapshot();
+        assertEquals("2026-12-21", rolled.date());
+        assertEquals(1, rolled.sends());
+        assertEquals(0, rolled.proposals());
+        assertEquals(0L, rolled.outputBytes());
+    }
+
+    @Test
+    void enforcesToolRateLimitAndDailyOutputQuotaWhileExemptingLicenseStatus() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Clock fixed = Clock.fixed(now, ZoneOffset.UTC);
+        JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        payload.addProperty("v", 2);
+        JsonArray features = new JsonArray();
+        features.add("mcp");
+        payload.add("features", features);
+        JsonObject limits = new JsonObject();
+        limits.addProperty("maxDailyOutputBytes", 30);
+        limits.addProperty("maxToolCallsPerMinute", 2);
+        payload.add("limits", limits);
+        String token = signJwt(primaryKeys, "RS256", "k1", payload);
+        Rs256TokenVerifier verifier = new Rs256TokenVerifier(
+                Map.of("k1", primaryKeys.getPublic()),
+                List.of(),
+                ClaimMapping.prime(),
+                fixed,
+                Duration.ofMinutes(5),
+                LicenseRules.strict(false),
+                () -> DEVICE);
+        DefaultEntitlementService service = new DefaultEntitlementService(
+                new ChainedTokenSource(List.of(() -> Optional.of(token))),
+                verifier,
+                new ClockGuard(tempDir.resolve("clock-quota"), Duration.ofMinutes(5)),
+                fixed,
+                Duration.ofMinutes(5));
+
+        McpTool readTool = new McpTool() {
+            @Override
+            public String name() {
+                return "apiro_test_read";
+            }
+
+            @Override
+            public String title() {
+                return "Test Read";
+            }
+
+            @Override
+            public String description() {
+                return "Returns test payload.";
+            }
+
+            @Override
+            public Level level() {
+                return Level.ORIENT;
+            }
+
+            @Override
+            public boolean readOnly() {
+                return true;
+            }
+
+            @Override
+            public JsonObject inputSchema() {
+                return emptySchema();
+            }
+
+            @Override
+            public JsonObject outputSchema() {
+                return emptySchema();
+            }
+
+            @Override
+            public ToolResult execute(JsonObject args, ToolContext context) {
+                JsonObject out = new JsonObject();
+                out.addProperty("data", "1234567890");
+                return ToolResult.ok("ok", out);
+            }
+        };
+
+        McpTool mockTool = new McpTool() {
+            @Override
+            public String name() {
+                return "apiro_mock_start";
+            }
+
+            @Override
+            public String title() {
+                return "Mock";
+            }
+
+            @Override
+            public String description() {
+                return "Mock tool.";
+            }
+
+            @Override
+            public Level level() {
+                return Level.MOCK;
+            }
+
+            @Override
+            public boolean readOnly() {
+                return false;
+            }
+
+            @Override
+            public JsonObject inputSchema() {
+                return emptySchema();
+            }
+
+            @Override
+            public JsonObject outputSchema() {
+                return emptySchema();
+            }
+
+            @Override
+            public ToolResult execute(JsonObject args, ToolContext context) {
+                return ToolResult.ok("ok", new JsonObject());
+            }
+        };
+
+        ToolRegistry registry = new ToolRegistry(
+                List.of(new LicenseStatusTool(), readTool, mockTool), Profile.FULL, service);
+        assertEquals(List.of("apiro_license_status", "apiro_test_read"),
+                registry.list().stream().map(McpTool::name).toList());
+
+        UsageLedger ledger = UsageLedger.at(tempDir.resolve("quota-home"), "LIC-000123", fixed);
+        ExecutionGuard guard = new ExecutionGuard(10_000L, 1, 10, 10, () -> 1_000L, 2);
+        ExecutionContext exec = new ExecutionContext(null, guard, AuditLog.noop(), null, ledger);
+        ToolContext ctx = new ToolContext(
+                ProjectWorkspace.at(tempDir.resolve("quota-home")),
+                new DefaultPolicyEngine(),
+                new PolicyContext(Set.of("shop"), false, Set.of(), Map.of(), 65536),
+                Profile.FULL,
+                "1.0.1",
+                service,
+                "env",
+                exec,
+                null,
+                null);
+
+        ToolResult first = registry.call("apiro_test_read", new JsonObject(), ctx);
+        assertFalse(first.isError());
+        ToolResult second = registry.call("apiro_test_read", new JsonObject(), ctx);
+        assertTrue(second.isError());
+        assertEquals("QUOTA_EXCEEDED", second.error().code());
+        ToolResult third = registry.call("apiro_test_read", new JsonObject(), ctx);
+        assertTrue(third.isError());
+        assertEquals("RATE_LIMITED", third.error().code());
+
+        ToolResult status = registry.call("apiro_license_status", new JsonObject(), ctx);
+        assertFalse(status.isError());
+        assertEquals(2, status.structuredContent().getAsJsonObject("usageToday").get("toolCalls").getAsInt());
+        assertEquals("2026-12-21T00:00:00Z", status.structuredContent().get("resetsAt").getAsString());
+    }
+
+    @Test
+    void loadsBundledPublicKeysFromClasspathResources() throws Exception {
+        Rs256TokenVerifier.EmbeddedKeySet keySet = Rs256TokenVerifier.loadEmbeddedKeySet();
+        assertEquals(Rs256TokenVerifier.DEFAULT_KEY_ID, keySet.defaultKeyId());
+        assertTrue(keySet.keysById().containsKey(Rs256TokenVerifier.DEFAULT_KEY_ID));
+        assertFalse(keySet.fallbackKeys().isEmpty());
+        assertEquals(keySet.keysById().get(Rs256TokenVerifier.DEFAULT_KEY_ID), keySet.fallbackKeys().get(0));
+
+        Rs256TokenVerifier embedded = Rs256TokenVerifier.withEmbeddedKeys(true, () -> DEVICE);
+        Instant now = Instant.now();
+        JsonObject payload = icpmsStylePayload(now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        String wrongKey = signJwt(secondaryKeys, "RS256", Rs256TokenVerifier.DEFAULT_KEY_ID, payload);
+        assertEquals(EntitlementResult.Reason.INVALID,
+                assertThrows(TokenException.class, () -> embedded.verify(wrongKey)).reason());
+    }
+
+    @Test
+    void enforcesConcurrentClientSlotsAndReleasesOnClose() {
+        Path home = tempDir.resolve("slots-home");
+        assertFalse(ClientSlotLock.acquire(home, null).isHeld());
+        assertThrows(IllegalStateException.class, () -> ClientSlotLock.acquire(home, 0));
+
+        try (ClientSlotLock first = ClientSlotLock.acquire(home, 2);
+             ClientSlotLock second = ClientSlotLock.acquire(home, 2)) {
+            assertTrue(first.isHeld());
+            assertTrue(second.isHeld());
+            assertEquals(0, first.slotIndex());
+            assertEquals(1, second.slotIndex());
+            assertThrows(IllegalStateException.class, () -> ClientSlotLock.acquire(home, 2));
+        }
+
+        try (ClientSlotLock reopened = ClientSlotLock.acquire(home, 2)) {
+            assertTrue(reopened.isHeld());
+            assertEquals(0, reopened.slotIndex());
+        }
+    }
+
+    @Test
+    void blocksUsageLedgerTamperingAndRespectsClockGuardHighWaterMark() throws Exception {
+        Path home = tempDir.resolve("usage-hardened");
+        Clock dayOne = Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC);
+        UsageLedger ledger = UsageLedger.at(home, "LIC-SECURE", dayOne);
+        assertTrue(ledger.tryConsumeSend(1, 5));
+
+        Path usageFile = home.resolve(UsageLedger.FILE_NAME);
+        String raw = Files.readString(usageFile, StandardCharsets.UTF_8);
+        assertTrue(raw.contains("\"integrity\""));
+        String tampered = raw.replace("\"sends\": 1", "\"sends\": 0");
+        Files.writeString(usageFile, tampered, StandardCharsets.UTF_8);
+
+        assertFalse(ledger.tryConsumeSend(1, 5));
+        assertFalse(ledger.tryConsumeProposal(1, 5));
+        assertFalse(ledger.tryRecordToolOutput(10L, 1000));
+
+        Files.deleteIfExists(usageFile);
+        Clock dayTwo = Clock.fixed(Instant.parse("2026-12-21T10:00:00Z"), ZoneOffset.UTC);
+        ClockGuard guard = new ClockGuard(home, Duration.ofMinutes(5));
+        assertTrue(guard.checkAndRecord(dayTwo.instant()));
+        assertTrue(guard.lastSeen().isPresent());
+
+        UsageLedger rolledBackLedger = UsageLedger.at(home, "LIC-SECURE", dayOne);
+        assertEquals("2026-12-21", rolledBackLedger.snapshot().date());
+        assertTrue(rolledBackLedger.tryConsumeSend(1, 5));
+        assertEquals("2026-12-21", rolledBackLedger.snapshot().date());
+    }
+
+    @Test
+    void validatesOnlineTokenModeAndShortExpirationWithoutBypassingFingerprint() throws Exception {
+        Instant now = Instant.parse("2026-12-20T00:00:00Z");
+        Rs256TokenVerifier verifier = strictVerifier(now, false);
+
+        JsonObject validOnline = icpmsStylePayload(
+                now.minus(Duration.ofHours(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        validOnline.addProperty("mode", "ONLINE");
+        validOnline.addProperty("cid", "client-1");
+        validOnline.addProperty("exp", now.plus(Duration.ofHours(72)).getEpochSecond());
+        VerifiedToken verified = verifier.verify(signJwt(primaryKeys, "RS256", null, validOnline));
+        assertEquals(now.plus(Duration.ofHours(72)), verified.validUntil());
+        assertEquals(0, verified.graceDays());
+
+        JsonObject missingExp = icpmsStylePayload(
+                now.minus(Duration.ofHours(1)), now.plus(Duration.ofDays(30)), DEVICE);
+        missingExp.addProperty("mode", "ONLINE");
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> verifier.verify(signJwt(primaryKeys, "RS256", null, missingExp))).reason());
+
+        JsonObject expiredOnline = icpmsStylePayload(
+                now.minus(Duration.ofDays(5)), now.plus(Duration.ofDays(30)), DEVICE);
+        expiredOnline.addProperty("mode", "ONLINE");
+        expiredOnline.addProperty("exp", now.minus(Duration.ofHours(1)).getEpochSecond());
+        assertEquals(EntitlementResult.Reason.EXPIRED, assertThrows(TokenException.class,
+                () -> verifier.verify(signJwt(primaryKeys, "RS256", null, expiredOnline))).reason());
+
+        JsonObject anyFpOnline = icpmsStylePayload(
+                now.minus(Duration.ofHours(1)), now.plus(Duration.ofDays(30)), LicenseRules.ANY_FINGERPRINT);
+        anyFpOnline.addProperty("mode", "ONLINE");
+        anyFpOnline.addProperty("exp", now.plus(Duration.ofHours(72)).getEpochSecond());
+        assertEquals(EntitlementResult.Reason.INVALID, assertThrows(TokenException.class,
+                () -> verifier.verify(signJwt(primaryKeys, "RS256", null, anyFpOnline))).reason());
+        assertEquals("LIC-000123", strictVerifier(now, true).verify(signJwt(primaryKeys, "RS256", null, anyFpOnline)).licenseId());
     }
 }

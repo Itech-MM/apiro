@@ -7,6 +7,7 @@ import io.github.itech_mm.apiro.mcp.audit.AuditEntry;
 import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
 import io.github.itech_mm.apiro.mcp.license.EntitlementService;
 import io.github.itech_mm.apiro.mcp.license.Feature;
+import io.github.itech_mm.apiro.mcp.license.UsageLedger;
 import io.github.itech_mm.apiro.mcp.policy.Decision;
 import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.mcp.policy.ToolCall;
@@ -14,6 +15,7 @@ import io.github.itech_mm.apiro.model.Environment;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.ProjectStore;
 import io.github.itech_mm.apiro.service.workspace.WorkspaceException;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -44,23 +46,34 @@ public final class ToolRegistry {
 
     public List<McpTool> list() {
         boolean serverAllowed = entitlements == null || entitlements.check(Feature.MCP_SERVER).allowed();
+        boolean mockAllowed = serverAllowed
+                && (entitlements == null || entitlements.check(Feature.MCP_MOCK).allowed());
+        boolean executeAllowed = serverAllowed
+                && (entitlements == null || entitlements.check(Feature.MCP_EXECUTE).allowed());
         boolean proposalsAllowed = serverAllowed
                 && (entitlements == null || entitlements.check(Feature.MCP_PROPOSALS).allowed());
         return tools.values().stream()
-                .filter(tool -> isVisible(tool, serverAllowed, proposalsAllowed))
+                .filter(tool -> isVisible(tool, serverAllowed, mockAllowed, executeAllowed, proposalsAllowed))
                 .sorted(Comparator.comparing(McpTool::name))
                 .toList();
     }
 
-    private static boolean isVisible(McpTool tool, boolean serverAllowed, boolean proposalsAllowed) {
+    private static boolean isVisible(
+            McpTool tool,
+            boolean serverAllowed,
+            boolean mockAllowed,
+            boolean executeAllowed,
+            boolean proposalsAllowed) {
         Feature required = tool.requiredFeature();
         if (required == null) {
             return true;
         }
-        if (required == Feature.MCP_PROPOSALS) {
-            return proposalsAllowed;
-        }
-        return serverAllowed;
+        return switch (required) {
+            case MCP_PROPOSALS -> proposalsAllowed;
+            case MCP_MOCK -> mockAllowed;
+            case MCP_EXECUTE -> executeAllowed;
+            default -> serverAllowed;
+        };
     }
 
     public ToolResult call(String name, JsonObject args, ToolContext context) {
@@ -97,10 +110,40 @@ public final class ToolRegistry {
         }
 
         try {
+            boolean isStatusTool = "apiro_license_status".equals(tool.name());
+            if (!isStatusTool) {
+                context.execution().guard().checkToolRateLimit();
+            }
             if (tool.level() == Level.EXECUTE && !tool.readOnly()) {
                 context.execution().guard().checkRateLimit();
             }
             ToolResult result = tool.execute(safeArgs, context);
+            if (!isStatusTool && context.execution().usageLedger() != null) {
+                UsageLedger ledger = context.execution().usageLedger();
+                if (result.isError()) {
+                    ledger.recordToolCall();
+                } else {
+                    Integer maxDailyOutputBytes = null;
+                    if (context.entitlements() != null) {
+                        EntitlementResult serverEnt = context.entitlements().check(Feature.MCP_SERVER);
+                        if (serverEnt.allowed()) {
+                            maxDailyOutputBytes = serverEnt.limits().maxDailyOutputBytes();
+                        }
+                    }
+                    long bytes = result.structuredContent() == null
+                            ? 0L
+                            : result.structuredContent().toString().getBytes(StandardCharsets.UTF_8).length;
+                    if (!ledger.tryRecordToolOutput(bytes, maxDailyOutputBytes)) {
+                        McpError quotaError = McpError.quotaExceeded(
+                                "Daily output limit reached (" + maxDailyOutputBytes + " bytes/day).",
+                                "Use the 'low' budget preset, narrow the request, or wait until "
+                                        + ledger.resetsAt() + ".");
+                        audit(context, tool.name(), project, environment, itemIds, "DENY",
+                                quotaError.code(), startedAt, "ERROR");
+                        return ToolResult.error(quotaError);
+                    }
+                }
+            }
             String decisionLabel = result.isError() && result.error() != null
                     && "POLICY_DENIED".equals(result.error().code()) ? "DENY" : "ALLOW";
             String code = result.isError() && result.error() != null ? result.error().code() : "";
@@ -201,9 +244,14 @@ public final class ToolRegistry {
                     result.message(),
                     "Ask the user to import a renewed license token from PRIME.");
         }
-        String hint = required == Feature.MCP_PROPOSALS
-                ? "This tool requires the 'mcp-write' license feature. Call apiro_license_status for details."
-                : "Ask the user to set APIRO_LICENSE_TOKEN or pass --license-file <path>. Call apiro_license_status for details.";
+        String hint = switch (required) {
+            case MCP_PROPOSALS -> "This tool requires the 'mcp-write' license feature. Call apiro_license_status for details.";
+            case MCP_MOCK -> "This tool requires the 'mcp-mock' license feature. Call apiro_license_status for details.";
+            case MCP_EXECUTE -> "This tool requires the 'mcp-execute' license feature. Call apiro_license_status for details.";
+            case MCP_AUTO_APPLY -> "This capability requires the 'mcp-auto-apply' license feature. Call apiro_license_status for details.";
+            case MCP_UNSAFE -> "This capability requires the 'mcp-unsafe' license feature. Call apiro_license_status for details.";
+            default -> "Ask the user to set APIRO_LICENSE_TOKEN or pass --license-file <path>. Call apiro_license_status for details.";
+        };
         return McpError.licenseRequired(result.message(), hint);
     }
 

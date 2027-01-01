@@ -150,6 +150,7 @@ final class ExecuteSupport {
             @Override
             public SendOutcome send(PreparedRequest request, CancelToken token) {
                 checkRequestPolicy(context, toolName, projectName, env, request.method(), request.url(), envBaseHost);
+                checkAndConsumeDailySend(context);
                 guard.consumeSendBudget(1);
                 return delegate.send(request, token);
             }
@@ -159,6 +160,26 @@ final class ExecuteSupport {
                 delegate.reset();
             }
         };
+    }
+
+    static void checkAndConsumeDailySend(ToolContext context) {
+        if (context == null || context.execution() == null || context.execution().usageLedger() == null) {
+            return;
+        }
+        Integer maxSendsPerDay = null;
+        if (context.entitlements() != null) {
+            io.github.itech_mm.apiro.mcp.license.EntitlementResult ent =
+                    context.entitlements().check(io.github.itech_mm.apiro.mcp.license.Feature.MCP_SERVER);
+            if (ent.allowed()) {
+                maxSendsPerDay = ent.limits().maxSendsPerDay();
+            }
+        }
+        io.github.itech_mm.apiro.mcp.license.UsageLedger ledger = context.execution().usageLedger();
+        if (!ledger.tryConsumeSend(1, maxSendsPerDay)) {
+            throw new McpException(McpError.quotaExceeded(
+                    "Daily send quota exhausted (" + maxSendsPerDay + " sends/day).",
+                    "Wait until " + ledger.resetsAt() + " or upgrade your license tier."));
+        }
     }
 
     static String envBaseHost(Project project, String envId) {

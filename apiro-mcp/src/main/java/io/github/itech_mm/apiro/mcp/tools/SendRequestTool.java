@@ -131,6 +131,7 @@ public final class SendRequestTool implements McpTool {
                 context, name(), opened.name(), env, prepared.method(), prepared.url(), envBaseHost);
 
         ExecutionGuard guard = context.execution().guard();
+        ExecuteSupport.checkAndConsumeDailySend(context);
         guard.consumeSendBudget(1);
         RequestTransport transport = ExecuteSupport.selectTransport(context, project, env.id(), new MockState());
         Redactor redactor = opened.redactor();

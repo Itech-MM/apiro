@@ -40,6 +40,13 @@ public final class ClockGuard {
         return true;
     }
 
+    public Optional<Instant> lastSeen() {
+        if (file == null) {
+            return Optional.empty();
+        }
+        return readLastSeen();
+    }
+
     private Optional<Instant> readLastSeen() {
         if (!Files.isRegularFile(file)) {
             return Optional.empty();

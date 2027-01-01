@@ -3,6 +3,7 @@ package io.github.itech_mm.apiro.ui.page.mcp;
 import io.github.itech_framework.code_editor.CodeEditor;
 import io.github.itech_framework.java_fx.ui.dialog.AbstractFxDialog;
 import io.github.itech_framework.java_fx.utils.FxThread;
+import io.github.itech_framework.java_fx.utils.concurrent.BackgroundTaskService;
 import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.model.Project;
 import io.github.itech_mm.apiro.repository.ProjectStore;
@@ -17,6 +18,7 @@ import io.github.itech_mm.apiro.session.OpenProject;
 import io.github.itech_mm.apiro.session.ProjectSession;
 import io.github.itech_mm.apiro.ui.AppStatus;
 import io.github.itech_mm.apiro.ui.EditorStyle;
+import io.github.itech_mm.apiro.ui.settings.McpLicenseAccess;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -241,8 +243,29 @@ public final class ProposalReviewDialog extends AbstractFxDialog {
 
         trustProjectCheck.getStyleClass().add("settings-page-hint");
         trustProjectCheck.setWrapText(true);
-        trustProjectCheck.setDisable(!canDecide || !hasTargetFile);
-        show(trustProjectCheck, canDecide && hasTargetFile);
+        trustProjectCheck.setDisable(true);
+        boolean showTrust = canDecide && hasTargetFile;
+        show(trustProjectCheck, showTrust);
+        if (showTrust) {
+            BackgroundTaskService.getInstance().executeTask(
+                    McpLicenseAccess::status,
+                    licenseStatus -> {
+                        if (licenseStatus.autoApplyAllowed()) {
+                            trustProjectCheck.setDisable(false);
+                            trustProjectCheck.setTooltip(null);
+                        } else {
+                            trustProjectCheck.setSelected(false);
+                            trustProjectCheck.setDisable(true);
+                            String reason = !licenseStatus.unlocked()
+                                    ? "An active MCP license is required for auto-apply."
+                                    : !licenseStatus.result().limits().allowsAutoApply()
+                                            ? "Your license limits do not permit auto-apply mode."
+                                            : "Your license does not include the 'mcp-auto-apply' feature.";
+                            trustProjectCheck.setTooltip(new Tooltip(reason));
+                        }
+                    },
+                    error -> trustProjectCheck.setDisable(true));
+        }
 
         rejectButton.getStyleClass().addAll("plugin-action-button", "plugin-danger-button");
         rejectButton.setMinWidth(Region.USE_PREF_SIZE);

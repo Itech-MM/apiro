@@ -1002,3 +1002,195 @@
     -fx-font-size: 11.5px;
     -fx-text-fill: -fx-danger;
 }
+
+.mcp-compact-banner {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 8 12 8 12;
+}
+
+.mcp-compact-banner-error {
+    -fx-border-color: -fx-danger;
+}
+
+.mcp-access-card {
+    -fx-background-color: -fx-surface;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 8;
+    -fx-background-radius: 8;
+    -fx-padding: 12 14 12 14;
+}
+
+.mcp-card-heading {
+    -fx-font-size: 12.5px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+}
+
+.mcp-badge-active {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-success;
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-success;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-padding: 2 8 2 8;
+}
+
+.mcp-badge-grace {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-warning;
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-warning;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-padding: 2 8 2 8;
+}
+
+.mcp-status-dot {
+    -fx-min-width: 8;
+    -fx-pref-width: 8;
+    -fx-max-width: 8;
+    -fx-min-height: 8;
+    -fx-pref-height: 8;
+    -fx-max-height: 8;
+    -fx-background-radius: 999;
+    -fx-background-color: -app-muted;
+}
+
+.mcp-status-dot-ok {
+    -fx-background-color: -fx-success;
+}
+
+.mcp-status-dot-error {
+    -fx-background-color: -fx-danger;
+}
+
+.mcp-cap-chip {
+    -fx-font-size: 11px;
+    -fx-text-fill: -fx-text-color;
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 5;
+    -fx-background-radius: 5;
+    -fx-padding: 2 7 2 7;
+}
+
+.mcp-cap-chip-locked {
+    -fx-text-fill: -fx-warning;
+    -fx-border-color: -fx-warning;
+}
+
+.mcp-meta-label {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -app-muted;
+}
+
+.mcp-meta-value {
+    -fx-font-size: 12px;
+    -fx-text-fill: -fx-text-color;
+}
+
+.mcp-usage-meter {
+    -fx-background-color: -app-layer;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-background-radius: 6;
+    -fx-padding: 7 10 7 10;
+}
+
+.mcp-usage-bar {
+    -fx-pref-height: 6;
+    -fx-min-height: 6;
+    -fx-max-height: 6;
+}
+
+.mcp-usage-bar > .track {
+    -fx-background-color: -fx-grid-line;
+    -fx-background-radius: 4;
+}
+
+.mcp-usage-bar > .bar {
+    -fx-background-color: -fx-primary;
+    -fx-background-radius: 4;
+    -fx-background-insets: 0;
+}
+
+.mcp-usage-bar-warn > .bar {
+    -fx-background-color: -fx-warning;
+}
+
+.mcp-snippet-header {
+    -fx-background-color: -app-chrome;
+    -fx-border-color: -fx-border-base -fx-border-base transparent -fx-border-base;
+    -fx-border-radius: 6 6 0 0;
+    -fx-background-radius: 6 6 0 0;
+    -fx-padding: 5 8 5 10;
+}
+
+.toggle-button.mcp-section-toggle,
+.toggle-button.mcp-section-toggle:focused {
+    -fx-background-color: -fx-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 6;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 6;
+    -fx-padding: 7 12 7 12;
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-text-color;
+    -fx-alignment: CENTER_LEFT;
+    -fx-cursor: hand;
+}
+
+.toggle-button.mcp-section-toggle:hover {
+    -fx-background-color: -fx-control-hover;
+}
+
+.mcp-step-number {
+    -fx-font-size: 11px;
+    -fx-font-weight: bold;
+    -fx-text-fill: -fx-primary;
+    -fx-background-color: -app-accent-wash;
+    -fx-border-color: -fx-primary;
+    -fx-border-radius: 999;
+    -fx-background-radius: 999;
+    -fx-min-width: 20;
+    -fx-pref-width: 20;
+    -fx-max-width: 20;
+    -fx-min-height: 20;
+    -fx-pref-height: 20;
+    -fx-max-height: 20;
+    -fx-alignment: center;
+}
+
+.mcp-cap-note {
+    -fx-font-size: 11px;
+    -fx-text-fill: -app-muted;
+}
+
+.button.mcp-mini-button,
+.button.mcp-mini-button:focused {
+    -fx-background-color: -fx-surface;
+    -fx-background-insets: 0;
+    -fx-background-radius: 4;
+    -fx-border-color: -fx-border-base;
+    -fx-border-radius: 4;
+    -fx-padding: 2 8 2 8;
+    -fx-font-size: 11px;
+    -fx-text-fill: -fx-text-color;
+    -fx-cursor: hand;
+}
+
+.button.mcp-mini-button:hover {
+    -fx-background-color: -fx-control-hover;
+}
+
+.button.mcp-mini-button:disabled {
+    -fx-opacity: 0.6;
+}

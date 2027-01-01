@@ -539,6 +539,7 @@ class ProposalToolsTest {
         JsonObject reviewData = reviewRes.getAsJsonObject("structuredContent");
         assertEquals("PENDING", reviewData.get("status").getAsString());
         assertFalse(reviewData.get("applied").getAsBoolean());
+        assertFalse(reviewData.has("autoApplySkipReason"));
         assertEquals(originalHash, ProposalValidator.projectHash(ProjectStore.open(f.projectFile()).project()));
 
         // 2. Enable auto-apply in mcp-policy.json (takes effect immediately without server restart)
@@ -552,6 +553,7 @@ class ProposalToolsTest {
         JsonObject previewData = previewRes.getAsJsonObject("structuredContent");
         assertEquals("PENDING", previewData.get("status").getAsString());
         assertFalse(previewData.get("applied").getAsBoolean());
+        assertEquals("preview_only", previewData.get("autoApplySkipReason").getAsString());
 
         // 4. Invalid proposal stays PENDING even when auto-apply is enabled
         JsonObject invalidArgs = new JsonObject();
@@ -569,6 +571,7 @@ class ProposalToolsTest {
         JsonObject invalidData = invalidRes.getAsJsonObject("structuredContent");
         assertEquals("PENDING", invalidData.get("status").getAsString());
         assertFalse(invalidData.get("applied").getAsBoolean());
+        assertEquals("invalid_proposal", invalidData.get("autoApplySkipReason").getAsString());
 
         // 5. Valid proposal auto-applies, creates backup, and backup restores exact original project
         JsonObject autoRes = callTool(f.server(), "apiro_propose_changes", validArgs);

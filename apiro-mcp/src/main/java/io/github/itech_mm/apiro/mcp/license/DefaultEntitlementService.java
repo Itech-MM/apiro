@@ -103,7 +103,9 @@ public final class DefaultEntitlementService implements EntitlementService {
                     "License expired on " + token.validUntil() + ". Import a renewed token from PRIME.",
                     false,
                     0,
-                    token.features());
+                    token.features(),
+                    token.limits(),
+                    token.licenseId());
         }
         boolean inGrace = now.isAfter(token.validUntil());
         int graceRemaining = 0;
@@ -120,7 +122,9 @@ public final class DefaultEntitlementService implements EntitlementService {
                     "License does not include feature '" + feature.claimValue() + "'.",
                     inGrace,
                     graceRemaining,
-                    token.features());
+                    token.features(),
+                    token.limits(),
+                    token.licenseId());
         }
         String message = inGrace
                 ? "License expired on " + token.validUntil() + "; " + graceRemaining
@@ -134,7 +138,9 @@ public final class DefaultEntitlementService implements EntitlementService {
                 message,
                 inGrace,
                 graceRemaining,
-                token.features());
+                token.features(),
+                token.limits(),
+                token.licenseId());
     }
 
     private void ensureLoaded() {

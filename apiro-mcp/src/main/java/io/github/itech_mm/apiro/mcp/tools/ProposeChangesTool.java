@@ -6,9 +6,14 @@ import com.google.gson.JsonObject;
 import io.github.itech_framework.api_client.utils.CancelToken;
 import io.github.itech_mm.apiro.mcp.ExecutionGuard;
 import io.github.itech_mm.apiro.mcp.Level;
+import io.github.itech_mm.apiro.mcp.McpError;
+import io.github.itech_mm.apiro.mcp.McpException;
 import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.ToolContext;
 import io.github.itech_mm.apiro.mcp.ToolResult;
+import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
+import io.github.itech_mm.apiro.mcp.license.Feature;
+import io.github.itech_mm.apiro.mcp.license.UsageLedger;
 import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.model.AuthConfig;
 import io.github.itech_mm.apiro.model.Environment;
@@ -111,6 +116,7 @@ public final class ProposeChangesTool implements McpTool {
         props.add("status", Schemas.string("Proposal status."));
         props.add("applied", Schemas.bool("True when changes were auto-applied directly to the project."));
         props.add("backupId", Schemas.string("Backup identifier for one-click undo when auto-applied."));
+        props.add("autoApplySkipReason", Schemas.string("Reason auto-apply was skipped when not applied in auto-apply mode."));
         props.add("validation", Schemas.openObject(new JsonObject()));
         props.add("verification", Schemas.openObject(new JsonObject()));
         props.add("resolvedSteps", Schemas.array("Final snapshotted fields for new scenario steps, including copiedFields."));
@@ -153,25 +159,40 @@ public final class ProposeChangesTool implements McpTool {
                 "",
                 List.of());
 
+        checkAndConsumeDailyProposal(context);
+
         boolean applied = false;
         String autoApplyNote = "";
-        if (!previewOnly && validation.valid() && !changes.isEmpty() && isAutoApplyEnabled(context, opened.name())) {
-            try {
-                ProjectStore.Opened latest = ProjectStore.open(opened.file());
-                if (ProposalValidator.isStale(set, latest.project())) {
-                    set = set.withStatus(ProposalSet.Status.STALE);
-                    autoApplyNote = " Project changed on disk before auto-apply; saved as STALE.";
-                } else {
-                    Path home = context.workspace().registry().home();
-                    ProposalBackupStore.at(home).save(opened.name(), set.id(), latest.project(), latest.state());
-                    Project updated = ProposalApplier.applyAll(latest.project(), changes);
-                    ProjectStore.save(updated, latest.state(), opened.file());
-                    List<String> allIds = changes.stream().map(ProposedChange::id).toList();
-                    set = set.withStatus(ProposalSet.Status.AUTO_APPLIED, allIds, Instant.now().toString());
-                    applied = true;
+        String autoApplySkipReason = "";
+        if (!validation.valid() || changes.isEmpty()) {
+            autoApplySkipReason = !validation.valid() ? "invalid_proposal" : "no_changes";
+        } else {
+            String skipReason = autoApplySkipReason(context, opened.name(), previewOnly);
+            if (skipReason.isEmpty()) {
+                try {
+                    ProjectStore.Opened latest = ProjectStore.open(opened.file());
+                    if (ProposalValidator.isStale(set, latest.project())) {
+                        set = set.withStatus(ProposalSet.Status.STALE);
+                        autoApplySkipReason = "stale";
+                        autoApplyNote = " Project changed on disk before auto-apply; saved as STALE.";
+                    } else {
+                        Path home = context.workspace().registry().home();
+                        ProposalBackupStore.at(home).save(opened.name(), set.id(), latest.project(), latest.state());
+                        Project updated = ProposalApplier.applyAll(latest.project(), changes);
+                        ProjectStore.save(updated, latest.state(), opened.file());
+                        List<String> allIds = changes.stream().map(ProposedChange::id).toList();
+                        set = set.withStatus(ProposalSet.Status.AUTO_APPLIED, allIds, Instant.now().toString());
+                        applied = true;
+                    }
+                } catch (IOException | RuntimeException error) {
+                    autoApplySkipReason = "apply_error";
+                    autoApplyNote = " Auto-apply skipped (" + error.getMessage() + "); saved as PENDING for review.";
                 }
-            } catch (IOException | RuntimeException error) {
-                autoApplyNote = " Auto-apply skipped (" + error.getMessage() + "); saved as PENDING for review.";
+            } else {
+                autoApplySkipReason = skipReason;
+                if (!"policy_review".equals(skipReason)) {
+                    autoApplyNote = " Auto-apply skipped (" + skipReason + "); saved as PENDING for review.";
+                }
             }
         }
 
@@ -182,6 +203,8 @@ public final class ProposeChangesTool implements McpTool {
         root.addProperty("applied", applied);
         if (applied) {
             root.addProperty("backupId", set.id());
+        } else if (!autoApplySkipReason.isEmpty() && !"policy_review".equals(autoApplySkipReason)) {
+            root.addProperty("autoApplySkipReason", autoApplySkipReason);
         }
         JsonArray resolvedSteps = buildResolvedSteps(project, changes, opened.redactor());
         if (!resolvedSteps.isEmpty()) {
@@ -199,13 +222,57 @@ public final class ProposeChangesTool implements McpTool {
         return ToolResult.ok(summary, root);
     }
 
-    private static boolean isAutoApplyEnabled(ToolContext context, String projectName) {
+    private static void checkAndConsumeDailyProposal(ToolContext context) {
+        if (context == null || context.execution() == null || context.execution().usageLedger() == null) {
+            return;
+        }
+        Integer maxProposalsPerDay = null;
+        if (context.entitlements() != null) {
+            EntitlementResult ent = context.entitlements().check(Feature.MCP_SERVER);
+            if (ent.allowed()) {
+                maxProposalsPerDay = ent.limits().maxProposalsPerDay();
+            }
+        }
+        UsageLedger ledger = context.execution().usageLedger();
+        if (!ledger.tryConsumeProposal(1, maxProposalsPerDay)) {
+            throw new McpException(McpError.quotaExceeded(
+                    "Daily proposal limit reached (" + maxProposalsPerDay + " proposals/day).",
+                    "Wait until " + ledger.resetsAt() + " or upgrade your license tier."));
+        }
+    }
+
+    private static String autoApplySkipReason(ToolContext context, String projectName, boolean previewOnly) {
         Path home = context.workspace() == null ? null : context.workspace().registry().home();
         Path policyFile = McpPolicyFile.pathFor(home);
+        boolean policyAutoApply;
         if (policyFile != null && Files.isRegularFile(policyFile)) {
-            return McpPolicyFile.isAutoApply(home, projectName);
+            McpPolicyFile.LoadResult loaded = McpPolicyFile.load(home);
+            if (!loaded.ok()) {
+                return "policy_invalid: " + loaded.error();
+            }
+            policyAutoApply = McpPolicyFile.WRITE_MODE_AUTO_APPLY.equals(loaded.policy().writeModeFor(projectName));
+        } else {
+            policyAutoApply = context.policyContext() != null && context.policyContext().isAutoApply(projectName);
         }
-        return context.policyContext() != null && context.policyContext().isAutoApply(projectName);
+        if (!policyAutoApply) {
+            return "policy_review";
+        }
+        if (previewOnly) {
+            return "preview_only";
+        }
+        if (context.entitlements() != null) {
+            EntitlementResult serverEnt = context.entitlements().check(Feature.MCP_SERVER);
+            if (!serverEnt.allowed()) {
+                return "license_inactive";
+            }
+            if (!serverEnt.limits().allowsAutoApply()) {
+                return "license_limits_disable_auto_apply";
+            }
+            if (!context.entitlements().check(Feature.MCP_AUTO_APPLY).allowed()) {
+                return "license_missing_mcp_auto_apply_feature";
+            }
+        }
+        return "";
     }
 
     private Verification tryVerify(

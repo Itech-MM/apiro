@@ -1,0 +1,9 @@
+{
+  "defaultKeyId": "apiro-default",
+  "keys": {
+    "apiro-default": "apiro-default.pem"
+  },
+  "fallbackKeyIds": [
+    "apiro-default"
+  ]
+}

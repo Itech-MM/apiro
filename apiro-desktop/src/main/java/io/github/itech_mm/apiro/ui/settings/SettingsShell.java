@@ -27,9 +27,9 @@ import javafx.util.Duration;
  */
 public final class SettingsShell extends VBox {
 
-	private static final double WIDTH = 900;
+	private static final double WIDTH = 1000;
 
-	private static final double HEIGHT = 520;
+	private static final double HEIGHT = 600;
 
 	private static final String NAV_SECTION = "PROJECT";
 

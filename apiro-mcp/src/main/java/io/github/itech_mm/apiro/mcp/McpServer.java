@@ -2,7 +2,11 @@ package io.github.itech_mm.apiro.mcp;
 
 import io.github.itech_mm.apiro.mcp.audit.AuditLog;
 import io.github.itech_mm.apiro.mcp.license.DefaultEntitlementService;
+import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
 import io.github.itech_mm.apiro.mcp.license.EntitlementService;
+import io.github.itech_mm.apiro.mcp.license.Feature;
+import io.github.itech_mm.apiro.mcp.license.LicenseLimits;
+import io.github.itech_mm.apiro.mcp.license.UsageLedger;
 import io.github.itech_mm.apiro.mcp.policy.DefaultPolicyEngine;
 import io.github.itech_mm.apiro.mcp.policy.McpPolicyFile;
 import io.github.itech_mm.apiro.mcp.policy.PolicyContext;
@@ -110,6 +114,15 @@ public final class McpServer {
                 ? ProjectWorkspace.standard()
                 : ProjectWorkspace.at(config.workspaceHome());
         Path home = workspace.registry().home();
+        DefaultEntitlementService entitlements = DefaultEntitlementService.standard(home, config.licenseFile());
+        EntitlementResult entitlement = entitlements.check(Feature.MCP_SERVER);
+        LicenseLimits licenseLimits = entitlement.allowed() ? entitlement.limits() : LicenseLimits.legacyDefaults();
+        if (entitlement.allowed() && licenseLimits.maxProjects() != null
+                && config.exposedProjects().size() > licenseLimits.maxProjects()) {
+            throw new IllegalArgumentException(
+                    "License allows at most " + licenseLimits.maxProjects() + " exposed project(s), but "
+                            + config.exposedProjects().size() + " requested.");
+        }
         McpPolicyFile.LoadResult loadedPolicy = McpPolicyFile.load(home);
         McpPolicyFile policyFile = loadedPolicy.policy();
         McpPolicyFile.Limits limits = policyFile.limits();
@@ -127,30 +140,55 @@ public final class McpServer {
         int sendBudget = applyBudget
                 ? Math.min(limits.effectiveSendBudget(), cliBudget.maxSendsPerSession())
                 : limits.effectiveSendBudget();
+        int baseOutputCap = config.outputBytes() <= 0 ? McpServerConfig.DEFAULT_OUTPUT_BYTES : config.outputBytes();
         int outputCap = applyBudget
-                ? Math.min(config.outputBytes(), cliBudget.outputBytes())
-                : config.outputBytes();
-        DefaultEntitlementService entitlements = DefaultEntitlementService.standard(home, config.licenseFile());
+                ? Math.min(baseOutputCap, cliBudget.outputBytes())
+                : baseOutputCap;
+        if (entitlement.allowed()) {
+            timeoutMillis = LicenseLimits.clampMillis(timeoutMillis, licenseLimits.maxTimeoutSeconds());
+            maxConcurrency = LicenseLimits.clamp(maxConcurrency, licenseLimits.maxConcurrentRuns());
+            rateLimit = LicenseLimits.clamp(rateLimit, licenseLimits.maxRatePerMinute());
+            sendBudget = LicenseLimits.clamp(sendBudget, licenseLimits.maxSendsPerSession());
+            outputCap = LicenseLimits.clamp(outputCap, licenseLimits.maxOutputBytes());
+        }
+        int toolRateLimit = entitlement.allowed() && licenseLimits.maxToolCallsPerMinute() != null
+                && licenseLimits.maxToolCallsPerMinute() > 0
+                ? licenseLimits.maxToolCallsPerMinute()
+                : ExecutionGuard.DEFAULT_TOOL_RATE_LIMIT_PER_MINUTE;
+        boolean allowLiveUnsafeByLicense = !entitlement.allowed()
+                || (licenseLimits.allowsLiveUnsafe() && entitlements.check(Feature.MCP_UNSAFE).allowed());
+        boolean allowUnsafe = config.allowUnsafe() && allowLiveUnsafeByLicense;
         ExecutionGuard guard = new ExecutionGuard(
                 timeoutMillis,
                 maxConcurrency,
                 rateLimit,
                 sendBudget,
-                System::currentTimeMillis);
-        ExecutionContext execution = new ExecutionContext(transport, guard, AuditLog.at(home));
+                System::currentTimeMillis,
+                toolRateLimit);
+        UsageLedger usageLedger = UsageLedger.at(home, entitlement.allowed() ? entitlement.licenseId() : "");
+        ExecutionContext execution = new ExecutionContext(
+                transport, guard, AuditLog.at(home), new MockServerManager(), usageLedger);
         PolicyContext basePolicy = policyFile.toPolicyContext(
-                config.exposedProjects(), config.allowUnsafe(), config.allowedHosts(), outputCap);
-        PolicyContext policyContext = applyBudget && cliBudget.suppressBodies() && !basePolicy.globalSuppressBodies()
+                config.exposedProjects(), allowUnsafe, config.allowedHosts(), outputCap);
+        boolean forceSuppress = (applyBudget && cliBudget.suppressBodies())
+                || (entitlement.allowed() && licenseLimits.forcesSuppressBodies());
+        boolean disallowAutoApply = entitlement.allowed()
+                && (!licenseLimits.allowsAutoApply() || !entitlements.check(Feature.MCP_AUTO_APPLY).allowed());
+        boolean disallowLiveUnsafe = entitlement.allowed() && !allowLiveUnsafeByLicense;
+        boolean needsOverride = (forceSuppress && !basePolicy.globalSuppressBodies())
+                || (disallowAutoApply && !basePolicy.autoApplyProjects().isEmpty())
+                || (disallowLiveUnsafe && (basePolicy.allowUnsafe() || !basePolicy.environmentAllowUnsafe().isEmpty()));
+        PolicyContext policyContext = needsOverride
                 ? new PolicyContext(
                         basePolicy.exposedProjects(),
-                        basePolicy.allowUnsafe(),
+                        disallowLiveUnsafe ? false : basePolicy.allowUnsafe(),
                         basePolicy.allowedHosts(),
                         basePolicy.environmentAccess(),
                         basePolicy.outputBytes(),
-                        basePolicy.environmentAllowUnsafe(),
+                        disallowLiveUnsafe ? Map.of() : basePolicy.environmentAllowUnsafe(),
                         basePolicy.suppressBodiesProjects(),
-                        true,
-                        basePolicy.autoApplyProjects())
+                        basePolicy.globalSuppressBodies() || forceSuppress,
+                        disallowAutoApply ? java.util.Set.of() : basePolicy.autoApplyProjects())
                 : basePolicy;
         return new McpServer(config, workspace, new DefaultPolicyEngine(), entitlements,
                 entitlements.tokenSourceName(), execution, policyContext);

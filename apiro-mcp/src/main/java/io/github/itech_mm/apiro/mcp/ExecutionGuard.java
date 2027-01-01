@@ -12,6 +12,7 @@ public final class ExecutionGuard {
     public static final long DEFAULT_TIMEOUT_MILLIS = 120_000L;
     public static final int DEFAULT_MAX_CONCURRENCY = 2;
     public static final int DEFAULT_RATE_LIMIT_PER_MINUTE = 60;
+    public static final int DEFAULT_TOOL_RATE_LIMIT_PER_MINUTE = 240;
     public static final int DEFAULT_SEND_BUDGET = 500;
     private static final long WINDOW_MILLIS = 60_000L;
 
@@ -30,22 +31,31 @@ public final class ExecutionGuard {
     private final long timeoutMillis;
     private final int maxConcurrency;
     private final int rateLimitPerMinute;
+    private final int toolRateLimitPerMinute;
     private final int sendBudget;
     private final LongSupplier clock;
     private final Semaphore concurrency;
     private final Deque<Long> callTimestamps = new ArrayDeque<>();
+    private final Deque<Long> toolCallTimestamps = new ArrayDeque<>();
     private final AtomicInteger sendsUsed = new AtomicInteger();
 
     public ExecutionGuard() {
         this(DEFAULT_TIMEOUT_MILLIS, DEFAULT_MAX_CONCURRENCY, DEFAULT_RATE_LIMIT_PER_MINUTE,
-                DEFAULT_SEND_BUDGET, System::currentTimeMillis);
+                DEFAULT_SEND_BUDGET, System::currentTimeMillis, DEFAULT_TOOL_RATE_LIMIT_PER_MINUTE);
     }
 
     public ExecutionGuard(long timeoutMillis, int maxConcurrency, int rateLimitPerMinute,
                           int sendBudget, LongSupplier clock) {
+        this(timeoutMillis, maxConcurrency, rateLimitPerMinute, sendBudget, clock,
+                DEFAULT_TOOL_RATE_LIMIT_PER_MINUTE);
+    }
+
+    public ExecutionGuard(long timeoutMillis, int maxConcurrency, int rateLimitPerMinute,
+                          int sendBudget, LongSupplier clock, int toolRateLimitPerMinute) {
         this.timeoutMillis = Math.max(50L, timeoutMillis);
         this.maxConcurrency = Math.max(1, maxConcurrency);
         this.rateLimitPerMinute = Math.max(1, rateLimitPerMinute);
+        this.toolRateLimitPerMinute = Math.max(1, toolRateLimitPerMinute);
         this.sendBudget = Math.max(1, sendBudget);
         this.clock = clock == null ? System::currentTimeMillis : clock;
         this.concurrency = new Semaphore(this.maxConcurrency, true);
@@ -63,6 +73,10 @@ public final class ExecutionGuard {
         return rateLimitPerMinute;
     }
 
+    public int toolRateLimitPerMinute() {
+        return toolRateLimitPerMinute;
+    }
+
     public int sendBudget() {
         return sendBudget;
     }
@@ -72,15 +86,23 @@ public final class ExecutionGuard {
     }
 
     public synchronized boolean tryAcquireRateSlot() {
+        return tryAcquireWindow(callTimestamps, rateLimitPerMinute);
+    }
+
+    public synchronized boolean tryAcquireToolRateSlot() {
+        return tryAcquireWindow(toolCallTimestamps, toolRateLimitPerMinute);
+    }
+
+    private boolean tryAcquireWindow(Deque<Long> timestamps, int limit) {
         long now = clock.getAsLong();
         long cutoff = now - WINDOW_MILLIS;
-        while (!callTimestamps.isEmpty() && callTimestamps.peekFirst() <= cutoff) {
-            callTimestamps.removeFirst();
+        while (!timestamps.isEmpty() && timestamps.peekFirst() <= cutoff) {
+            timestamps.removeFirst();
         }
-        if (callTimestamps.size() >= rateLimitPerMinute) {
+        if (timestamps.size() >= limit) {
             return false;
         }
-        callTimestamps.addLast(now);
+        timestamps.addLast(now);
         return true;
     }
 
@@ -89,6 +111,14 @@ public final class ExecutionGuard {
             throw new McpException(McpError.rateLimited(
                     "Rate limit exceeded (" + rateLimitPerMinute + " execute calls per minute).",
                     "Wait briefly before retrying."));
+        }
+    }
+
+    public void checkToolRateLimit() {
+        if (!tryAcquireToolRateSlot()) {
+            throw new McpException(McpError.rateLimited(
+                    "Rate limit exceeded (" + toolRateLimitPerMinute + " tool calls per minute).",
+                    "Wait briefly before retrying or reduce request frequency."));
         }
     }
 

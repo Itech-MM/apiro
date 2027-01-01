@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
@@ -17,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,18 +28,13 @@ import java.util.Set;
 public final class Rs256TokenVerifier implements TokenVerifier {
 
     private static final String REQUIRED_ALG = "RS256";
-    private static final List<String> EMBEDDED_PUBLIC_KEYS_PEM = List.of("""
------BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjJsu9iA7FFNp7oy7Ohwz
-O1mMe+ji6N1FaN1fStgwOUSqD5Kf4nocpMbA7/hJVuFGcGZ/DuDNNXV5diDO0HWo
-pPLB0ZzeosKBUKFCcOOdS2HoOyTGMLp5alDgN9zrtld0JPiFfSdyi4ovCkTcEG7Q
-1ynQL3E/TG/7AouuLDK2uGR9m+ysa0ACnAkH7gl1YL65w00LEv/FYbbqYCob+QR7
-LIfWbijhTONEl4+wY58/B3gSku7bYdocmSq0FV2VaNxoiMQMjf9InDocVbaFaXTd
-1PnZfJzjNaxZrYz7WyWz3qyWTS5BprkTnw12Qe4nA/ihM4Ne68+9Ia779bKibUOA
-lQIDAQAB
------END PUBLIC KEY-----
-            """);
+    public static final String DEFAULT_KEY_ID = "apiro-default";
+    private static final String EMBEDDED_KEYS_DIR = "/license/";
+    private static final String EMBEDDED_KEYS_MANIFEST = EMBEDDED_KEYS_DIR + "keys.json";
     public static final Duration DEFAULT_CLOCK_SKEW = Duration.ofMinutes(5);
+
+    public record EmbeddedKeySet(String defaultKeyId, Map<String, PublicKey> keysById, List<PublicKey> fallbackKeys) {
+    }
 
     private final Map<String, PublicKey> keysById;
     private final List<PublicKey> fallbackKeys;
@@ -84,7 +82,86 @@ lQIDAQAB
     }
 
     public static Rs256TokenVerifier withEmbeddedKeys(boolean allowAnyFingerprint, DeviceFingerprintProvider fingerprints) {
-        return strict(loadPemPublicKeys(EMBEDDED_PUBLIC_KEYS_PEM), allowAnyFingerprint, fingerprints);
+        EmbeddedKeySet keySet = loadEmbeddedKeySet();
+        return new Rs256TokenVerifier(
+                keySet.keysById(),
+                keySet.fallbackKeys(),
+                ClaimMapping.prime(),
+                Clock.systemUTC(),
+                DEFAULT_CLOCK_SKEW,
+                LicenseRules.strict(allowAnyFingerprint),
+                fingerprints);
+    }
+
+    public static EmbeddedKeySet loadEmbeddedKeySet() {
+        String manifestJson = readClasspathResource(EMBEDDED_KEYS_MANIFEST);
+        JsonObject manifest;
+        try {
+            JsonElement parsed = JsonParser.parseString(manifestJson);
+            if (!parsed.isJsonObject()) {
+                throw new IllegalStateException("License key manifest must be a JSON object.");
+            }
+            manifest = parsed.getAsJsonObject();
+        } catch (JsonParseException error) {
+            throw new IllegalStateException("Invalid license key manifest JSON.", error);
+        }
+        if (!manifest.has("keys") || !manifest.get("keys").isJsonObject()) {
+            throw new IllegalStateException("License key manifest is missing 'keys' object.");
+        }
+        Map<String, PublicKey> keysById = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> entry : manifest.getAsJsonObject("keys").entrySet()) {
+            String keyId = entry.getKey() == null ? "" : entry.getKey().trim();
+            if (keyId.isEmpty() || !entry.getValue().isJsonPrimitive()
+                    || !entry.getValue().getAsJsonPrimitive().isString()) {
+                throw new IllegalStateException("Invalid entry in license key manifest.");
+            }
+            String fileName = entry.getValue().getAsString().trim();
+            if (fileName.isEmpty() || fileName.contains("/") || fileName.contains("\\") || fileName.contains("..")) {
+                throw new IllegalStateException("Invalid key file name in license key manifest: " + fileName);
+            }
+            keysById.put(keyId, parsePublicKeyPem(readClasspathResource(EMBEDDED_KEYS_DIR + fileName)));
+        }
+        if (keysById.isEmpty()) {
+            throw new IllegalStateException("License key manifest defines no public keys.");
+        }
+        String defaultKeyId = optionalString(manifest, "defaultKeyId").trim();
+        if (defaultKeyId.isEmpty()) {
+            defaultKeyId = keysById.containsKey(DEFAULT_KEY_ID)
+                    ? DEFAULT_KEY_ID
+                    : keysById.keySet().iterator().next();
+        } else if (!keysById.containsKey(defaultKeyId)) {
+            throw new IllegalStateException("Default key ID '" + defaultKeyId + "' not found in license key manifest.");
+        }
+        List<PublicKey> fallbackKeys = new ArrayList<>();
+        if (manifest.has("fallbackKeyIds") && !manifest.get("fallbackKeyIds").isJsonNull()) {
+            if (!manifest.get("fallbackKeyIds").isJsonArray()) {
+                throw new IllegalStateException("License key manifest 'fallbackKeyIds' must be an array.");
+            }
+            for (JsonElement element : manifest.getAsJsonArray("fallbackKeyIds")) {
+                if (element == null || !element.isJsonPrimitive() || !element.getAsJsonPrimitive().isString()) {
+                    throw new IllegalStateException("Invalid fallback key ID in license key manifest.");
+                }
+                String fallbackId = element.getAsString().trim();
+                PublicKey fallbackKey = keysById.get(fallbackId);
+                if (fallbackKey == null) {
+                    throw new IllegalStateException(
+                            "Fallback key ID '" + fallbackId + "' not found in license key manifest.");
+                }
+                fallbackKeys.add(fallbackKey);
+            }
+        }
+        return new EmbeddedKeySet(defaultKeyId, Map.copyOf(keysById), List.copyOf(fallbackKeys));
+    }
+
+    private static String readClasspathResource(String resourcePath) {
+        try (InputStream in = Rs256TokenVerifier.class.getResourceAsStream(resourcePath)) {
+            if (in == null) {
+                throw new IllegalStateException("Missing bundled license resource: " + resourcePath);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            throw new IllegalStateException("Failed to read bundled license resource: " + resourcePath, error);
+        }
     }
 
     public static Rs256TokenVerifier strict(
@@ -109,6 +186,21 @@ lQIDAQAB
             }
         }
         return List.copyOf(keys);
+    }
+
+    public static Map<String, PublicKey> loadPemPublicKeysById(Map<String, String> pemById) {
+        Map<String, PublicKey> keys = new LinkedHashMap<>();
+        if (pemById == null) {
+            return Map.of();
+        }
+        for (Map.Entry<String, String> entry : pemById.entrySet()) {
+            String keyId = entry.getKey();
+            String pem = entry.getValue();
+            if (keyId != null && !keyId.isBlank() && pem != null && !pem.isBlank()) {
+                keys.put(keyId.trim(), parsePublicKeyPem(pem));
+            }
+        }
+        return Map.copyOf(keys);
     }
 
     public static PublicKey parsePublicKeyPem(String pem) {
@@ -208,9 +300,32 @@ lQIDAQAB
         Instant validUntil = requiredInstant(payload, claims.validUntil(), "License token is missing validUntil.");
         Integer graceObj = optionalInt(payload, claims.graceDays());
         int graceDays = graceObj == null ? 0 : Math.max(0, graceObj);
+        String mode = optionalString(payload, "mode").trim();
+        Instant exp = optionalInstant(payload, "exp");
+        if ("ONLINE".equalsIgnoreCase(mode)) {
+            if (exp == null) {
+                throw new TokenException(EntitlementResult.Reason.INVALID, "Online license token is missing exp.");
+            }
+            if (validFrom != null && !exp.isAfter(validFrom)) {
+                throw new TokenException(EntitlementResult.Reason.INVALID, "Online license token expiration is invalid.");
+            }
+        }
+        if (exp != null) {
+            Instant graceEnd = validUntil.plus(Duration.ofDays(graceDays));
+            if (exp.isBefore(graceEnd)) {
+                validUntil = exp;
+                graceDays = 0;
+            }
+        }
+        Integer versionObj = optionalInt(payload, claims.version());
+        if (versionObj != null && versionObj < 1) {
+            throw new TokenException(EntitlementResult.Reason.INVALID, "Invalid token schema version.");
+        }
+        int schemaVersion = versionObj == null ? 1 : versionObj;
+        LicenseLimits limits = parseLimits(payload, claims.limits(), maxClients);
         return new VerifiedToken(
                 licenseId, customerId, product, tier, features, maxClients,
-                fingerprint, validFrom, validUntil, graceDays);
+                fingerprint, validFrom, validUntil, graceDays, limits, schemaVersion);
     }
 
     private void validateClaims(VerifiedToken token) throws TokenException {
@@ -339,6 +454,83 @@ lQIDAQAB
         } catch (NumberFormatException error) {
             throw new TokenException(EntitlementResult.Reason.INVALID, "Invalid numeric claim '" + key + "'.");
         }
+    }
+
+    private static LicenseLimits parseLimits(JsonObject payload, String key, Integer topLevelMaxClients)
+            throws TokenException {
+        if (key == null || key.isBlank() || !payload.has(key) || payload.get(key).isJsonNull()) {
+            return LicenseLimits.legacyDefaults().withMaxClients(topLevelMaxClients);
+        }
+        JsonElement element = payload.get(key);
+        if (!element.isJsonObject()) {
+            throw new TokenException(EntitlementResult.Reason.INVALID, "Invalid claim '" + key + "'.");
+        }
+        JsonObject obj = element.getAsJsonObject();
+        Integer maxOutputBytes = optionalNonNegativeIntOrUnlimited(obj, "maxOutputBytes");
+        Integer maxDailyOutputBytes = optionalNonNegativeIntOrUnlimited(obj, "maxDailyOutputBytes");
+        Integer maxSendsPerSession = optionalNonNegativeIntOrUnlimited(obj, "maxSendsPerSession");
+        Integer maxSendsPerDay = optionalNonNegativeIntOrUnlimited(obj, "maxSendsPerDay");
+        Integer maxRatePerMinute = optionalNonNegativeIntOrUnlimited(obj, "maxRatePerMinute");
+        Integer maxToolCallsPerMinute = optionalNonNegativeIntOrUnlimited(obj, "maxToolCallsPerMinute");
+        Integer maxConcurrentRuns = optionalNonNegativeIntOrUnlimited(obj, "maxConcurrentRuns");
+        Integer maxTimeoutSeconds = optionalNonNegativeIntOrUnlimited(obj, "maxTimeoutSeconds");
+        Integer maxProjects = optionalNonNegativeIntOrUnlimited(obj, "maxProjects");
+        Integer maxProposalsPerDay = optionalNonNegativeIntOrUnlimited(obj, "maxProposalsPerDay");
+        Integer maxClients = optionalNonNegativeIntOrUnlimited(obj, "maxClients");
+        if (maxClients == null) {
+            maxClients = topLevelMaxClients;
+        }
+        Boolean allowCustomLimits = optionalBoolean(obj, "allowCustomLimits");
+        Boolean allowAutoApply = optionalBoolean(obj, "allowAutoApply");
+        Boolean allowLiveUnsafe = optionalBoolean(obj, "allowLiveUnsafe");
+        Boolean forceSuppressBodies = optionalBoolean(obj, "forceSuppressBodies");
+        return new LicenseLimits(
+                maxOutputBytes,
+                maxDailyOutputBytes,
+                maxSendsPerSession,
+                maxSendsPerDay,
+                maxRatePerMinute,
+                maxToolCallsPerMinute,
+                maxConcurrentRuns,
+                maxTimeoutSeconds,
+                maxProjects,
+                maxProposalsPerDay,
+                maxClients,
+                allowCustomLimits,
+                allowAutoApply,
+                allowLiveUnsafe,
+                forceSuppressBodies);
+    }
+
+    private static Integer optionalNonNegativeIntOrUnlimited(JsonObject obj, String key) throws TokenException {
+        if (!obj.has(key) || obj.get(key).isJsonNull()) {
+            return null;
+        }
+        JsonElement element = obj.get(key);
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            throw new TokenException(EntitlementResult.Reason.INVALID, "Invalid numeric limit '" + key + "'.");
+        }
+        int value;
+        try {
+            value = element.getAsBigDecimal().intValueExact();
+        } catch (ArithmeticException | NumberFormatException error) {
+            throw new TokenException(EntitlementResult.Reason.INVALID, "Invalid numeric limit '" + key + "'.");
+        }
+        if (value < -1) {
+            throw new TokenException(EntitlementResult.Reason.INVALID, "Invalid numeric limit '" + key + "'.");
+        }
+        return value == -1 ? null : value;
+    }
+
+    private static Boolean optionalBoolean(JsonObject obj, String key) throws TokenException {
+        if (!obj.has(key) || obj.get(key).isJsonNull()) {
+            return null;
+        }
+        JsonElement element = obj.get(key);
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isBoolean()) {
+            throw new TokenException(EntitlementResult.Reason.INVALID, "Invalid boolean limit '" + key + "'.");
+        }
+        return element.getAsBoolean();
     }
 
     private static Instant optionalInstant(JsonObject obj, String key) throws TokenException {

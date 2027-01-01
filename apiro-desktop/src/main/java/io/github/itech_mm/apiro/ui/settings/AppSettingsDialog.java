@@ -80,16 +80,29 @@ public final class AppSettingsDialog {
         RequestsPage requests = new RequestsPage(initial);
         HistoryPage history = new HistoryPage(initial);
         DiagramPage diagram = new DiagramPage(initial);
-        EditorSettingsPage editor = new EditorSettingsPage();
-        PluginsPage plugins = new PluginsPage(owner, router, status);
-        McpAccessPage mcpAccess = new McpAccessPage(owner, status, onMcpAccessChanged);
-        List<SettingsPage> pages = List.of(general.page(), editor.page(), requests.page(), history.page(),
-                diagram.page(), plugins.page(), mcpAccess.page());
+        EditorSettingsPage[] editorRef = new EditorSettingsPage[1];
+        PluginsPage[] pluginsRef = new PluginsPage[1];
+        SettingsPage editorPage = lazyPage("Editor", () -> {
+            EditorSettingsPage created = new EditorSettingsPage();
+            editorRef[0] = created;
+            return created.page();
+        });
+        SettingsPage pluginsPage = lazyPage("Plugins", () -> {
+            PluginsPage created = new PluginsPage(owner, router, status);
+            pluginsRef[0] = created;
+            return created.page();
+        });
+        SettingsPage mcpPage = lazyPage("MCP access", () ->
+                new McpAccessPage(owner, status, onMcpAccessChanged).page());
+        List<SettingsPage> pages = List.of(general.page(), editorPage, requests.page(), history.page(),
+                diagram.page(), pluginsPage, mcpPage);
         SettingsShell shell = new SettingsShell("Settings", "Application preferences", "PREFERENCES", pages);
         ChangeListener<PluginScanResult> pluginListener = (obs, previous, next) -> {
             general.refreshThemes();
             general.refreshIconPacks();
-            plugins.render(next);
+            if (pluginsRef[0] != null) {
+                pluginsRef[0].render(next);
+            }
         };
         ThemeManager.get().pluginsProperty().addListener(pluginListener);
         try {
@@ -97,11 +110,51 @@ public final class AppSettingsDialog {
                     List.of(AppSettingsDialog.class.getResource(APP_STYLESHEET).toExternalForm(),
                             AppSettingsDialog.class.getResource(DIALOG_STYLESHEET).toExternalForm(),
                             AppSettingsDialog.class.getResource(STYLESHEET).toExternalForm()),
-                    shell, "Save", () -> save(settings, router, status, pages, shell, general, editor, requests, history, diagram),
+                    shell, "Save", () -> save(settings, router, status, pages, shell, general, editorRef[0], requests, history, diagram),
                     "Close").show();
         } finally {
             ThemeManager.get().pluginsProperty().removeListener(pluginListener);
         }
+    }
+
+    private static SettingsPage lazyPage(String title, Supplier<SettingsPage> factory) {
+        StackPane host = new StackPane();
+        host.setAlignment(Pos.CENTER);
+        ProgressIndicator spinner = new ProgressIndicator();
+        spinner.setMaxSize(24, 24);
+        Label loadingLabel = new Label("Loading " + title + "...");
+        loadingLabel.getStyleClass().add("settings-page-hint");
+        VBox loading = new VBox(8, spinner, loadingLabel);
+        loading.setAlignment(Pos.CENTER);
+        host.getChildren().setAll(loading);
+
+        SettingsPage[] built = new SettingsPage[1];
+        boolean[] scheduled = new boolean[1];
+        host.sceneProperty().addListener((obs, oldScene, newScene) -> {
+            if (newScene == null || built[0] != null || scheduled[0]) {
+                return;
+            }
+            scheduled[0] = true;
+            Platform.runLater(() -> {
+                if (built[0] != null) {
+                    return;
+                }
+                SettingsPage page = factory.get();
+                built[0] = page;
+                host.setAlignment(Pos.TOP_LEFT);
+                host.getChildren().setAll(page.content());
+            });
+        });
+
+        return new SettingsPage(
+                title,
+                host,
+                () -> {
+                    if (built[0] != null) {
+                        built[0].commit().run();
+                    }
+                },
+                () -> built[0] == null ? "" : built[0].problem().get());
     }
 
     private static void save(AppSettings settings, Router router, AppStatus status, List<SettingsPage> pages,
@@ -131,7 +184,9 @@ public final class AppSettingsDialog {
         settings.save(next);
         settings.setCheckUpdatesOnStartup(general.checkUpdatesOnStartup());
         settings.setLogLevel(general.logLevel());
-        editor.commit();
+        if (editor != null) {
+            editor.commit();
+        }
         closeCurrent();
         if (themeChanged && router != null) {
             router.refreshTheme();

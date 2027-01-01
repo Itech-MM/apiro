@@ -16,10 +16,25 @@ public final class McpLicenseAccess {
             String source,
             boolean envSet,
             boolean localFileExists,
-            String fingerprint) {
+            String fingerprint,
+            boolean autoApplyFeatureAllowed) {
+
+        public Status(
+                EntitlementResult result,
+                String source,
+                boolean envSet,
+                boolean localFileExists,
+                String fingerprint) {
+            this(result, source, envSet, localFileExists, fingerprint,
+                    result != null && result.allowed() && result.limits().allowsAutoApply());
+        }
 
         public boolean unlocked() {
             return result != null && result.allowed();
+        }
+
+        public boolean autoApplyAllowed() {
+            return unlocked() && result.limits().allowsAutoApply() && autoApplyFeatureAllowed;
         }
     }
 
@@ -55,12 +70,14 @@ public final class McpLicenseAccess {
         Path file = LocalLicenseManager.tokenFile(workspaceHome);
         DefaultEntitlementService service = DefaultEntitlementService.standard(workspaceHome, null);
         EntitlementResult result = service.check(Feature.MCP_SERVER);
+        boolean autoApplyFeatureAllowed = result.allowed() && service.check(Feature.MCP_AUTO_APPLY).allowed();
         return new Status(
                 result,
                 service.tokenSourceName(),
                 LocalLicenseManager.isEnvSet(),
                 file != null && Files.isRegularFile(file),
-                LocalLicenseManager.deviceId());
+                LocalLicenseManager.deviceId(),
+                autoApplyFeatureAllowed);
     }
 
     public static EntitlementResult verify(String rawToken) {

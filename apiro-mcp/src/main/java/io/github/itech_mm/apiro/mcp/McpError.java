@@ -38,6 +38,10 @@ public record McpError(String code, String message, String hint) {
         return new McpError("RATE_LIMITED", message, hint);
     }
 
+    public static McpError quotaExceeded(String message, String hint) {
+        return new McpError("QUOTA_EXCEEDED", message, hint);
+    }
+
     public static McpError cancelled(String message, String hint) {
         return new McpError("CANCELLED", message, hint);
     }

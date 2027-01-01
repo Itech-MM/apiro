@@ -8,6 +8,7 @@ import io.github.itech_mm.apiro.mcp.McpServer;
 import io.github.itech_mm.apiro.mcp.McpServerConfig;
 import io.github.itech_mm.apiro.mcp.McpTool;
 import io.github.itech_mm.apiro.mcp.Profile;
+import io.github.itech_mm.apiro.mcp.license.ClientSlotLock;
 import io.github.itech_mm.apiro.mcp.license.EntitlementResult;
 import io.github.itech_mm.apiro.mcp.license.Feature;
 import io.github.itech_mm.apiro.mcp.license.SystemDeviceFingerprint;
@@ -124,15 +125,20 @@ public final class McpCommand implements Command {
         System.setOut(err);
         try {
             McpServer server = McpServer.create(config, executor);
-            if (config.requireLicense()) {
-                EntitlementResult entitlement = server.context().entitlements().check(Feature.MCP_SERVER);
-                if (!entitlement.allowed()) {
-                    err.println("apiro: license error (" + entitlement.reason().name() + "): " + entitlement.message());
-                    return McpServer.EXIT_LICENSE_ERROR;
-                }
+            EntitlementResult entitlement = server.context().entitlements().check(Feature.MCP_SERVER);
+            if (config.requireLicense() && !entitlement.allowed()) {
+                err.println("apiro: license error (" + entitlement.reason().name() + "): " + entitlement.message());
+                return McpServer.EXIT_LICENSE_ERROR;
             }
-            server.serveStdio(System.in, out, err);
-            return 0;
+            Integer maxClients = entitlement.allowed() ? entitlement.limits().maxClients() : null;
+            Path home = server.context().workspace().registry().home();
+            try (ClientSlotLock ignored = ClientSlotLock.acquire(home, maxClients)) {
+                server.serveStdio(System.in, out, err);
+                return 0;
+            } catch (IllegalStateException error) {
+                err.println("apiro: license limit: " + error.getMessage());
+                return McpServer.EXIT_LICENSE_ERROR;
+            }
         } finally {
             System.setOut(previousOut);
         }

@@ -24,7 +24,12 @@ public interface McpTool {
     }
 
     default Feature requiredFeature() {
-        return level() == Level.AUTHOR ? Feature.MCP_PROPOSALS : Feature.MCP_SERVER;
+        return switch (level()) {
+            case AUTHOR -> Feature.MCP_PROPOSALS;
+            case MOCK -> Feature.MCP_MOCK;
+            case EXECUTE -> readOnly() ? Feature.MCP_SERVER : Feature.MCP_EXECUTE;
+            default -> Feature.MCP_SERVER;
+        };
     }
 
     JsonObject inputSchema();
